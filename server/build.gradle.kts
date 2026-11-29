@@ -35,6 +35,16 @@ tasks.processResources {
     from(webDist) { into("web") }
 }
 
+// The meditation scripts as JSON, for tools/meditation-audio/render.py to record:
+// `./gradlew :server:meditationScripts` writes server/build/meditation-scripts.json.
+tasks.register<JavaExec>("meditationScripts") {
+    group = "tools"
+    description = "Writes the meditation scripts as JSON for tools/meditation-audio/render.py."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.health.server.MeditationScriptExportKt")
+    args(layout.buildDirectory.file("meditation-scripts.json").get().asFile.absolutePath)
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(libs.ktor.server.core)
@@ -48,6 +58,8 @@ dependencies {
     implementation(libs.ktor.server.default.headers)
     implementation(libs.ktor.server.compression)
     implementation(libs.ktor.server.body.limit)
+    // Byte ranges for the meditation recordings: browsers and media players ask for them.
+    implementation(libs.ktor.server.partial.content)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.okhttp)

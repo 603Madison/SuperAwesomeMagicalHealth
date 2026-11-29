@@ -379,11 +379,13 @@ Guided meditation, for winding down at night. It's there for everyone, whatever 
 (no module to turn on). What's logged is sealed on the server and counts as part of Mind for
 anyone else: a share sees sessions only when it includes `MIND` and the owner has Mind on, and
 the settings never; AI never sees any of it (no connector tool, not in the assistant's tools).
-Nothing here leaves the server.
+Nothing here leaves the server: the voices were recorded once, ahead of time, and are served by
+your own server; no voice service is ever contacted.
 
 | | |
 |---|---|
 | `GET /api/meditations` | `[Meditation]`: every guided meditation, the same for everyone |
+| `GET /api/meditations/audio/{voice}/{file}` | A step's recording (`audio/mpeg`): `voice` is a `MeditationVoice.id`, `file` a `MeditationClip.file`. Never changes (`Cache-Control: private, max-age=31536000, immutable`), answers `Range` requests (206), 404 for anything that isn't one. Shared wherever `/api/meditations` is |
 | `GET /api/meditations/sessions?days=30` · `POST` · `PUT /{id}` · `DELETE /{id}` | `MeditationSession`, newest first |
 | `GET /api/meditations/summary?days=30` | `MeditationSummary`: minutes (and in the last 7 days), sessions, days, the one used last, and nights after meditating against nights without |
 | `GET /api/meditations/settings` · `PUT` | `MeditationSettings`: the nightly reminder (`reminder`, off to start; `time`, `"21:30"` to start, `HH:mm` in the person's time zone). Never shared |
@@ -400,12 +402,40 @@ A `Meditation` has a stable `id` (`<kind>-<minutes>`: `wind-down-10`), a `title`
 | `DRIFTING_OFF` | Drifting off | `drifting-off-5`, `drifting-off-10`, `drifting-off-15` |
 | `GRATITUDE` | Gratitude | `gratitude-5`, `gratitude-10`, `gratitude-15` |
 
-To play one, for each `MeditationStep` in order: read `say` aloud with the device's own
-text-to-speech (offline voices where there's a choice; a calm rate, about 2.5 words a second, is
-what the lengths assume) and show it; then, if there's a `breath` (`BreathPacing`: `inSeconds`,
-`holdSeconds`, `outSeconds`, `rounds`), run a visual pacer for that many breaths; then keep quiet
-for `pauseSeconds`. Words, pacer and pauses together land within 15% of `minutes`. Pausing,
-stopping and going on with the screen off are the apps' own.
+Every `Meditation` has `voices` (`MeditationVoice`: `id`, `label`), the default first, the same
+for all of them:
+
+| `id` | `label` | |
+|---|---|---|
+| `warm` | Warm | the default: Kokoro's `af_bella`, speed 0.88 |
+| `soft` | Soft, almost a whisper | Kokoro's `af_nicole`, speed 1.05 |
+
+Each `MeditationStep` has `say` (shown on screen, and read with the device's own text-to-speech
+only as a fallback), an optional `breath` (`BreathPacing`: `inSeconds`, `holdSeconds`,
+`outSeconds`, `rounds`), `pauseSeconds`, and `audio`: its recording in each voice, by voice id
+(`MeditationClip`: `file`, and `seconds`, how long it plays). To play one, for each step in order:
+
+1. play `audio[voice]` from `GET /api/meditations/audio/{voice}/{file}` to its end, showing `say`
+   (with no clip for that voice, or one that fails to load, read `say` with the device's
+   text-to-speech instead, or just show it);
+2. then, with a `breath`, run the pacer for `rounds` breaths;
+3. then keep quiet for `pauseSeconds`.
+
+`seconds + pacer + pauseSeconds` over the steps lands within 15% of `minutes` in each voice (the
+default voice closest). Quiet is mostly 4–12 seconds, with now and then a rest of up to 25 near the
+end. Breathing is a short spoken cue, a breath or two with the pacer, then a 1-second beat before
+the next cue, so the voice is never gone for more than about 20 seconds. The 5- and 10-minute
+versions of each kind are the 15-minute one with steps left out, and every meditation opens with
+the same two steps, so their recordings are shared: a file is named by a hash of the words, the
+voice and how it was recorded, never changes, and can be kept on the device for good (the apps can
+fetch a meditation's clips ahead of time, to play offline). Pausing, stopping, going on with the
+screen off and any soft background sound are the apps' own.
+
+The recordings are made once, ahead of time, by Kokoro-82M (an open speech model under the Apache
+License 2.0, run offline with `tools/meditation-audio/render.py`), and ship inside the server's jar
+(`server/src/main/resources/meditation-audio/`, with `manifest.json`, how long each plays). The
+server runs no speech model and sends nothing anywhere to play them. Changing a script means
+running the tool again: `MeditationTest` fails, saying so, until it has.
 
 When it ends (or is stopped), `POST` a `MeditationSession`: `startedAt` (epoch ms), `minutes`
 actually spent (more than 0, up to 600), `finished`, and optionally `meditationId` (one of the
@@ -852,6 +882,9 @@ it first. `SIGN_IN` can't be paused (`pausable: false`, and a PUT answers 400). 
 `MealieStatus.paused` and `AiStatus.paused` are true (the apps say so where Mealie and the
 assistant show), and asking for something that would go (a Mealie recipe, the assistant, Home
 Assistant's state) answers that it "is paused in Settings › Where your data goes".
+
+The `note` also says that the guided meditations' voices were recorded once, ahead of time, and
+are played from this server: no voice service is ever contacted (see Meditation).
 
 ## Reminders, digest, webhooks and Home Assistant
 

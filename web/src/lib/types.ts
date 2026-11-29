@@ -891,11 +891,29 @@ export interface BreathPacing {
   rounds: number;
 }
 
-/** One step: `say` is read aloud (the device's own text-to-speech) and shown; then the pacer, if any; then `pauseSeconds` of silence. */
+/** A recorded voice: `id` is stable ("warm", "soft"); `label` is shown. */
+export interface MeditationVoice {
+  id: string;
+  label: string;
+}
+
+/** A step's recording in one voice: GET /api/meditations/audio/{voice}/{file}. Named by its content, so never changes. */
+export interface MeditationClip {
+  file: string;
+  /** How long it plays. */
+  seconds: number;
+}
+
+/**
+ * One step: its recording (or, without one, `say` read by the device's own text-to-speech) played
+ * to its end, with `say` shown; then the pacer, if any; then `pauseSeconds` of silence.
+ */
 export interface MeditationStep {
   say: string;
   pauseSeconds: number;
   breath?: BreathPacing;
+  /** The step's recording in each voice, by voice id; a voice missing here falls back to `say`. */
+  audio: Record<string, MeditationClip>;
 }
 
 /** A guided meditation (GET /api/meditations). `id` is stable ("wind-down-10"). */
@@ -904,10 +922,12 @@ export interface Meditation {
   title: string;
   /** One line: what it's like. */
   about: string;
-  /** About how long it takes, read at a calm pace (about 2.5 words a second) with its pauses and pacer. */
+  /** About how long it takes in the default voice (the first of `voices`), with its pauses and pacer. */
   minutes: number;
   kind: MeditationKind;
   steps: MeditationStep[];
+  /** The voices it's recorded in, the default first; the same for every meditation. */
+  voices: MeditationVoice[];
 }
 
 /** A meditation done (or begun), logged when it ends; sealed on the server. */

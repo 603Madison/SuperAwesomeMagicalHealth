@@ -34,6 +34,7 @@ import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.compression.Compression
 import io.ktor.server.plugins.compression.deflate
+import io.ktor.server.plugins.compression.excludeContentType
 import io.ktor.server.plugins.compression.gzip
 import io.ktor.server.plugins.compression.minimumSize
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
@@ -74,6 +75,8 @@ fun Application.module(services: Services) {
         mode = io.ktor.server.plugins.compression.CompressionConfig.Mode.CompressResponse
         gzip { minimumSize(1024) }
         deflate { minimumSize(1024) }
+        // Recordings are compressed already, and are served in byte ranges.
+        excludeContentType(ContentType.Audio.Any)
     }
     // How much any request may send: a little for most, more for photos, device data and FIT files.
     install(io.ktor.server.plugins.bodylimit.RequestBodyLimit) {

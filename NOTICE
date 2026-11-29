@@ -1,0 +1,14 @@
+SuperAwesomeMagicalHealth
+Licensed under the GNU General Public License, version 3 only (LICENSE).
+
+This project includes or was made with the following third-party work:
+
+Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M)
+  By hexgrad. Licensed under the Apache License, Version 2.0
+  (licenses/Kokoro-Apache-2.0.txt).
+  The guided meditations' recordings (server/src/main/resources/meditation-audio/) were
+  generated with Kokoro-82M (the ONNX export, voices af_bella and af_nicole), run offline by
+  tools/meditation-audio/render.py. The model itself is not included or run by the server.
+
+Lexend
+  Licensed under the SIL Open Font License, Version 1.1 (licenses/Lexend-OFL.txt).

@@ -4,6 +4,7 @@ import com.health.api.ApiJson
 import com.health.api.AppPage
 import com.health.api.DayFeed
 import com.health.api.Meditation
+import com.health.api.MeditationClip
 import com.health.api.MeditationKind
 import com.health.api.MeditationSession
 import com.health.api.MeditationSettings
@@ -18,6 +19,7 @@ import com.health.api.WebhookEvent
 import com.health.server.ai.AiTools
 import com.health.server.care.SharedView
 import com.health.server.modules.EntryKind
+import com.health.server.modules.MeditationAudio
 import com.health.server.modules.MeditationHooks
 import com.health.server.modules.MeditationService
 import com.health.server.modules.Meditations
@@ -26,7 +28,11 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assert.assertEquals
@@ -35,6 +41,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -58,20 +65,78 @@ class MeditationTest {
 
     // ---------------------------------------------------------------- The scripts
 
+    private val rerender = "run tools/meditation-audio/render.py to record them again (see its README)"
+
+    private fun <T : Any> need(message: String, value: T?): T = value ?: throw AssertionError(message)
+
     @Test
-    fun `every script lands within 15 percent of its length, read at 2_5 words a second`() {
+    fun `every script lands within 15 percent of its length, heard in each voice, with steady guidance`() {
         assertEquals(15, Meditations.ALL.size)
         Meditations.ALL.forEach { m ->
-            // Worked out here on its own, not with the server's helper.
-            val spoken = m.steps.sumOf { s -> s.say.trim().split(Regex("\\s+")).size / 2.5 }
-            val pacer = m.steps.sumOf { s -> s.breath?.let { b -> b.rounds * (b.inSeconds + b.holdSeconds + b.outSeconds) } ?: 0 }
-            val pauses = m.steps.sumOf { it.pauseSeconds }
-            val total = spoken + pacer + pauses
             val target = m.minutes * 60.0
-            assertTrue("${m.id}: ${total.toInt()} s against $target", abs(total - target) <= target * 0.15)
-            // The silence carries most of the time, and no step runs into the next.
-            assertTrue("${m.id}: pauses carry most of it", pauses + pacer > spoken)
-            assertTrue("${m.id}: every step has a pause", m.steps.all { it.pauseSeconds >= 3 && it.say.isNotBlank() })
+            MeditationAudio.VOICES.forEach { v ->
+                // Worked out here on its own: each recording to its end, then the pacer, then the quiet.
+                val spoken = m.steps.sumOf { s -> need("${m.id}: no ${v.id} recording of \"${s.say}\": $rerender", s.audio[v.id]).seconds }
+                val pacer = m.steps.sumOf { s -> s.breath?.let { b -> b.rounds * (b.inSeconds + b.holdSeconds + b.outSeconds) } ?: 0 }
+                val total = spoken + pacer + m.steps.sumOf { it.pauseSeconds }
+                assertTrue("${m.id} in ${v.id}: ${total.toInt()} s against ${target.toInt()}", abs(total - target) <= target * 0.15)
+                // The voice keeps company: outside the pacer, it's heard for a good part of the time.
+                assertTrue("${m.id} in ${v.id}: only ${spoken.toInt()} s spoken of ${(total - pacer).toInt()}", spoken >= (total - pacer) * 0.4)
+            }
+            // Quiet comes in short spells: mostly 4 to 12 seconds, now and then a rest of up to 25, never a minute.
+            val talks = m.steps.filter { it.breath == null }
+            assertTrue(m.id, m.steps.all { it.say.isNotBlank() })
+            assertTrue("${m.id}: ${talks.map { it.pauseSeconds }}", talks.all { it.pauseSeconds in Meditations.MIN_PAUSE..Meditations.MAX_REST })
+            val rests = talks.count { it.pauseSeconds > Meditations.MAX_PAUSE }
+            assertTrue("${m.id}: $rests long rests", rests <= 3)
+            // Through the breathing, a cue every breath or two: never more than 25 seconds without the voice.
+            m.steps.filter { it.breath != null }.forEach { s ->
+                assertTrue("${m.id}: \"${s.say}\"", Meditations.pacerSeconds(s) + s.pauseSeconds <= Meditations.MAX_REST && s.pauseSeconds <= 4)
+            }
+        }
+    }
+
+    @Test
+    fun `the shorter ones are the longer ones with steps left out, so they share their recordings`() {
+        fun subsequence(short: List<String>, long: List<String>): Boolean {
+            var i = 0
+            long.forEach { if (i < short.size && short[i] == it) i++ }
+            return i == short.size
+        }
+        MeditationKind.entries.forEach { k ->
+            val (five, ten, fifteen) = Meditations.LENGTHS.map { min -> Meditations.byId(Meditations.idOf(k, min))!!.steps.map { it.say } }
+            assertTrue("$k: 5 in 10", subsequence(five, ten))
+            assertTrue("$k: 10 in 15", subsequence(ten, fifteen))
+        }
+        // Every one opens the same way.
+        assertEquals(1, Meditations.ALL.map { it.steps.take(2).map { s -> s.say } }.toSet().size)
+    }
+
+    @Test
+    fun `every step is recorded in every voice, and the recordings match the scripts`() {
+        val manifest = MeditationAudio.manifest
+        assertEquals("The recordings were made with other settings: $rerender", MeditationAudio.RENDER, manifest.render)
+        val folder = File("src/main/resources/${MeditationAudio.RESOURCES}")
+        assertEquals(listOf("warm", "soft"), MeditationAudio.VOICES.map { it.id })
+        Meditations.ALL.forEach { m ->
+            assertEquals(MeditationAudio.VOICES.map { it.api }, m.voices)
+            m.steps.forEach { s ->
+                MeditationAudio.VOICES.forEach { v ->
+                    val file = MeditationAudio.fileFor(v, s.say)
+                    val recorded = need("${m.id}: no ${v.id} recording of \"${s.say}\" (was the script changed?): $rerender", manifest.voices[v.id]?.get(file))
+                    assertTrue("${v.id}/$file is missing: $rerender", File(folder, "${v.id}/$file").length() > 2_000)
+                    assertEquals(MeditationClip(file, recorded), s.audio[v.id])
+                    // About as long as its words take: no silent or runaway recording.
+                    val words = s.say.split(Regex("\\s+")).size
+                    assertTrue("${v.id} \"${s.say}\": $recorded s", recorded in (words / 4.0)..(words / 1.2 + 2.5))
+                }
+            }
+        }
+        // Nothing left over that no meditation says any more.
+        MeditationAudio.VOICES.forEach { v ->
+            val wanted = Meditations.SAYINGS.map { MeditationAudio.fileFor(v, it) }.toSet()
+            assertEquals("Recordings of things no meditation says any more: $rerender", wanted, manifest.voices[v.id]?.keys)
+            assertEquals("Files in ${v.id}/ that the manifest doesn't list: $rerender", wanted, File(folder, v.id).list()!!.toSet())
         }
     }
 
@@ -103,6 +168,39 @@ class MeditationTest {
             val all = m.steps.joinToString(" ") { it.say }.lowercase()
             // Eyes open is fine, and stopping or moving any time is said at the start of every one.
             assertTrue(m.id, "keep them open" in all && "stop at any time" in all && "change position" in all)
+        }
+    }
+
+    @Test
+    fun `the recordings are served from the server, kept for good, and in parts where asked`() {
+        serverTest(services()) {
+            val web = adminBrowser()
+            val catalog = ApiJson.decodeFromString(ListSerializer(Meditation.serializer()), web.get("/api/meditations").bodyAsText())
+            val first = catalog.first()
+            assertEquals(listOf("warm" to "Warm", "soft" to "Soft, almost a whisper"), first.voices.map { it.id to it.label })
+            val clip = first.steps.first().audio.getValue("soft")
+            val bytes = File("src/main/resources/meditation-audio/soft/${clip.file}").readBytes()
+
+            val got = web.get("/api/meditations/audio/soft/${clip.file}") { header(HttpHeaders.AcceptEncoding, "gzip") }
+            assertEquals(HttpStatusCode.OK, got.status)
+            assertEquals(ContentType.Audio.MPEG, got.contentType()?.withoutParameters())
+            assertEquals("private, max-age=31536000, immutable", got.headers[HttpHeaders.CacheControl])
+            assertNull("already compressed", got.headers[HttpHeaders.ContentEncoding])
+            assertTrue(bytes.contentEquals(got.readRawBytes()))
+
+            val part = web.get("/api/meditations/audio/soft/${clip.file}") { header(HttpHeaders.Range, "bytes=0-99") }
+            assertEquals(HttpStatusCode.PartialContent, part.status)
+            assertTrue(bytes.copyOfRange(0, 100).contentEquals(part.readRawBytes()))
+
+            // Only the recordings themselves, in the voices there are; signed in.
+            listOf(
+                "/api/meditations/audio/loud/${clip.file}",
+                "/api/meditations/audio/warm/${clip.file}",
+                "/api/meditations/audio/soft/0000000000000000.mp3",
+                "/api/meditations/audio/soft/manifest.json",
+                "/api/meditations/audio/soft/..%2Fmanifest.json",
+            ).forEach { assertEquals(it, HttpStatusCode.NotFound, web.get(it).status) }
+            assertEquals(HttpStatusCode.Unauthorized, browser().get("/api/meditations/audio/soft/${clip.file}").status)
         }
     }
 
@@ -219,6 +317,8 @@ class MeditationTest {
             owner.postJson("/api/shares", """{"username":"sam","modules":["ACTIVITY"]}""")
             assertEquals(HttpStatusCode.Forbidden, look("/api/meditations/sessions").status)
             assertEquals(HttpStatusCode.Forbidden, look("/api/meditations/summary").status)
+            val audio = "/api/meditations/audio/warm/${Meditations.ALL.first().steps.first().audio.getValue("warm").file}"
+            assertEquals(HttpStatusCode.Forbidden, look(audio).status)
             assertTrue(feed().items.none { it.page == AppPage.MEDITATION })
 
             // Mind shared, but the owner hasn't Mind on: still nothing (and their own Today has it, untagged).
@@ -233,6 +333,8 @@ class MeditationTest {
             assertEquals(HttpStatusCode.OK, look("/api/meditations/sessions").status)
             assertEquals(1, ApiJson.decodeFromString(ListSerializer(MeditationSession.serializer()), look("/api/meditations/sessions").bodyAsText()).size)
             assertEquals(HttpStatusCode.OK, look("/api/meditations/summary").status)
+            assertEquals(HttpStatusCode.OK, look("/api/meditations").status)
+            assertEquals(HttpStatusCode.OK, look(audio).status)
             val item = feed().items.single { it.page == AppPage.MEDITATION }
             assertEquals(Module.MIND, item.module)
             assertEquals(HttpStatusCode.Forbidden, look("/api/meditations/settings").status)

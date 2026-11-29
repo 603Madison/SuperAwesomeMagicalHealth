@@ -79,7 +79,8 @@ average and how steady that is. A good way to learn how far to trust a cheap rin
 database, the weather, Mealie, the assistant, AI connector links, webhooks, browser notifications,
 the weekly email, shares, Home Assistant, signing in): who's at the other end, what goes and when,
 with a switch to pause each one for yourself. Everything else stays put, and the apps load nothing
-from anywhere else (no fonts, trackers or adverts).
+from anywhere else (no fonts, trackers or adverts). The guided meditations' voices were recorded
+once, ahead of time, and are played from your own server: no voice service is ever contacted.
 
 **Food**: search your own foods and [USDA FoodData Central](https://fdc.nal.usda.gov) (everyday
 foods and US packaged foods: kept on your server, so searches and scans never leave it, or asked
@@ -479,4 +480,5 @@ podman build -t superawesomemagicalhealth .
 GPL-3.0-only. Lexend is under the SIL Open Font License (`licenses/Lexend-OFL.txt`). Food data
 from USDA FoodData Central is in the public domain (CC0); from Open Food Facts, under the Open
 Database License. The "Get it on F-Droid" badge is F-Droid's
-artwork, under CC BY-SA 3.0.
+artwork, under CC BY-SA 3.0. The guided meditations' voices were recorded with Kokoro-82M, under
+the Apache License 2.0 (`NOTICE`, `licenses/Kokoro-Apache-2.0.txt`).

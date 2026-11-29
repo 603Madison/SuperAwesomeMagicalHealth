@@ -4,9 +4,10 @@ import kotlinx.serialization.Serializable
 
 /*
  * Guided meditation, for winding down at night (docs/API.md, "Meditation"). The server keeps one
- * copy of the scripts (GET /api/meditations) so both apps say the same thing. The apps read each
- * step's `say` aloud with the device's own text-to-speech, show it on screen, then keep quiet for
- * `pauseSeconds`: nothing is streamed or fetched from anywhere else.
+ * copy of the scripts (GET /api/meditations) so both apps say the same thing. Each step is read by
+ * a natural voice, recorded once ahead of time (Kokoro-82M, run offline when the scripts change)
+ * and served by this server (GET /api/meditations/audio/{voice}/{file}); the device's own
+ * text-to-speech is only the fallback. No voice service is ever contacted.
  *
  * Meditation is there for everyone, whatever features are on. What someone logs is sealed on the
  * server, and counts as part of Mind for sharing: a share sees it only when it includes Mind (and
@@ -35,15 +36,32 @@ enum class MeditationKind(val label: String) {
 @Serializable
 data class BreathPacing(val inSeconds: Int, val holdSeconds: Int = 0, val outSeconds: Int, val rounds: Int)
 
+/** One of the recorded voices a meditation can be heard in: [id] is stable ("warm"), [label] is shown. */
+@Serializable
+data class MeditationVoice(val id: String, val label: String)
+
 /**
- * One step of a meditation: [say] is read aloud and shown; then, with [breath], the pacer runs its
+ * A step's recording in one voice: fetch it from GET /api/meditations/audio/{voice}/{file}. [file]
+ * is named by its content, so it never changes: keep it as long as you like. [seconds] is how long
+ * it plays.
+ */
+@Serializable
+data class MeditationClip(val file: String, val seconds: Double)
+
+/**
+ * One step of a meditation: [say] is heard and shown; then, with [breath], the pacer runs its
  * rounds; then [pauseSeconds] of silence before the next step.
+ *
+ * [audio] has the step's recording in each voice, by [MeditationVoice.id]: play it to its end. A
+ * voice missing there (or a recording that can't be played) falls back to reading [say] with the
+ * device's own text-to-speech, and text only is always fine.
  */
 @Serializable
 data class MeditationStep(
     val say: String,
     val pauseSeconds: Int = 0,
     val breath: BreathPacing? = null,
+    val audio: Map<String, MeditationClip> = emptyMap(),
 )
 
 /** A guided meditation, as the server serves it. [id] is stable (sessions and saved choices keep it). */
@@ -53,10 +71,12 @@ data class Meditation(
     val title: String,
     /** One line: what it's like. */
     val about: String,
-    /** About how long it takes, read at a calm pace (about 2.5 words a second) with its pauses and pacer. */
+    /** About how long it takes in the first of [voices] (the default), with its pauses and pacer. */
     val minutes: Int,
     val kind: MeditationKind,
     val steps: List<MeditationStep>,
+    /** The voices it's recorded in, the default first. The same for every meditation. */
+    val voices: List<MeditationVoice> = emptyList(),
 )
 
 /** A meditation done (or begun), logged when it ends: sealed on the server. */

@@ -31,8 +31,13 @@ import com.health.server.platform.Reminder
 import com.health.server.platform.ReportSection
 import com.health.server.platform.Say
 import com.health.server.util.Days
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.install
+import io.ktor.server.http.content.resolveResource
+import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -53,7 +58,8 @@ import kotlin.math.roundToInt
  * It's there for everyone, whatever features are on. For anyone else it counts as part of Mind: a
  * share sees it only when it includes Mind (and Mind is on), and it's never offered to AI (no
  * connector tool, nothing in [com.health.server.ai.AiTools]). Nothing here leaves the server: the
- * apps read the scripts aloud with the device's own text-to-speech.
+ * voices were recorded once, ahead of time ([MeditationAudio]), and are served from the jar; no
+ * voice service is ever contacted.
  */
 class MeditationService(
     private val entries: EntryStore,
@@ -336,8 +342,9 @@ class MeditationHooks(private val meditation: MeditationService, private val clo
 }
 
 /**
- * Meditation's API (docs/API.md, "Meditation"). Through a share, the sessions and summary need Mind
- * shared (see [com.health.server.care.SharedView]); the settings are never shared.
+ * Meditation's API (docs/API.md, "Meditation"). Through a share, the catalog, its recordings, the
+ * sessions and summary need Mind shared (see [com.health.server.care.SharedView]); the settings are
+ * never shared.
  */
 fun Route.meditationRoutes(services: Services) {
     val m = services.meditation
@@ -353,6 +360,19 @@ fun Route.meditationRoutes(services: Services) {
 
     route("/api/meditations") {
         get { call.owner(); call.respond(m.catalog()) }
+        // The recordings, the same for everyone (anyone who may see the catalog). Each is named by
+        // its content, so it never changes: kept for good, and played in parts where asked.
+        route("/audio") {
+            install(PartialContent)
+            get("/{voice}/{file}") {
+                call.owner()
+                val voice = MeditationAudio.voice(call.parameters["voice"]) ?: throw ApiError.notFound()
+                val file = call.parameters["file"]?.takeIf { MeditationAudio.has(voice, it) } ?: throw ApiError.notFound()
+                val content = call.resolveResource("${MeditationAudio.RESOURCES}/${voice.id}/$file") ?: throw ApiError.notFound()
+                call.response.header(HttpHeaders.CacheControl, "private, max-age=31536000, immutable")
+                call.respond(content)
+            }
+        }
         route("/sessions") {
             get { call.respond(m.sessions(call.owner(), call.days(30))) }
             post { call.respond(m.save(call.requireUser(services).id, call.receive<MeditationSession>())) }
