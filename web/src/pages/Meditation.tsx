@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { F, setField, useFields } from "../lib/fields";
 import { clock, dayLabel, today, useToday } from "../lib/format";
 import { daysThisWeek, defaultLength, feltWord, meditationGroups, minutesText, type MeditationGroup } from "../lib/meditation";
+import { pruneClipCache } from "../lib/meditationAudio";
 import { NAMES } from "../lib/nav";
 import { enablePush, pushEnabledHere, pushPermission, pushSupported } from "../lib/push";
 import { useSession } from "../lib/session";
@@ -16,8 +17,8 @@ import { loggedSomething, useLogged } from "../components/LogSheet";
 import { Button, Card, ErrorNotice, Field, PageHeader, Segmented, Spinner, Stat, Toggle, errorToast, toast, useLoad } from "../components/ui";
 
 /*
- * Meditation: guided meditations for winding down at night, read aloud by this device's own voice
- * (pages/MeditationPlayer.tsx plays them). Four sections, arranged under "web.meditation": this
+ * Meditation: guided meditations for winding down at night, in natural voices recorded ahead of
+ * time and served by this server (pages/MeditationPlayer.tsx plays them). Four sections, arranged under "web.meditation": this
  * week, the meditations (the one used last first, each at 5, 10 or 15 minutes), the recent
  * sessions, and the nightly reminder. Everyone's, whatever's on; a share sees it with Mind, to
  * look at (no meditations to start, and never the reminder).
@@ -42,7 +43,7 @@ export function loadMeditations(): Promise<Meditation[]> {
 /** Where a meditation plays. */
 export const playPath = (id: string) => `/meditation/play/${encodeURIComponent(id)}`;
 
-/** The service worker (public/sw.js) keeps the meditations for offline; it's the same one reminders use. */
+/** The service worker (public/sw.js) keeps the meditations and their recordings for offline; it's the same one reminders use. */
 function keepForOffline() {
   try {
     if (!("serviceWorker" in navigator)) return;
@@ -65,6 +66,8 @@ export function MeditationPage() {
   const sessions = useLoad(() => api.meditationSessions(30), [logged]);
   const settings = useLoad(() => (viewing ? Promise.resolve(null) : api.meditationSettings()), [viewing?.ownerId]);
   useEffect(() => { if (!viewing) keepForOffline(); }, [viewing]);
+  // Recordings kept on this device that no meditation uses any more (a script changed) are let go.
+  useEffect(() => { if (!viewing && list.data) void pruneClipCache(list.data); }, [viewing, list.data]);
   const changed = () => { summary.reload(); sessions.reload(); loggedSomething(); };
 
   const s = summary.data;
@@ -148,7 +151,7 @@ export function MeditationPage() {
       {!s && summary.loading && <div className="center-pad"><Spinner size={28} /></div>}
       {arranged.render()}
       {!viewing && (
-        <p className="menu-hint med-privacy"><Lock size={14} aria-hidden="true" /> Read aloud by a voice on this device, never one online. What you do here stays on your server.</p>
+        <p className="menu-hint med-privacy"><Lock size={14} aria-hidden="true" /> The voices were recorded ahead of time and play from your own server, never a voice service. What you do here stays there.</p>
       )}
     </div>
   );

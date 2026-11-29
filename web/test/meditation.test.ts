@@ -1,11 +1,15 @@
-// Guided meditation's pure parts (src/lib/meditation.ts): the timeline, the time left, the pacer,
-// the sentences read one at a time, and which voice may read them (npm test).
+// Guided meditation's pure parts (src/lib/meditation.ts): the timeline (from the recordings'
+// seconds), the time left, the pacer, how each step is heard and its fallbacks, the voice and
+// background sound chosen, the recordings to fetch and keep, the sentences the fallback voice reads
+// one at a time, and which device voice may read them (npm test).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  PACER_MAX, PACER_MIN, START, advance, afterWords, buildTimeline, chooseVoice, clockText, daysThisWeek, defaultLength, feltWord, isDone,
-  loggedMinutes, meditationGroups, pacerAt, speechSeconds, splitSentences, timeLeft, totalSeconds, weekLine, worthLogging, type VoiceLike,
+  BACKGROUNDS, DUCK_DB, LEVEL_DB, PACER_MAX, PACER_MIN, START, TEXT_ONLY, advance, afterWords, buildTimeline, chooseVoice, clipPath, clipsFor, clockText,
+  daysThisWeek, dbToGain, defaultLength, feltWord, heardAs, isDone, listenChoices, loggedMinutes, meditationGroups, pacerAt, resolveBackground, resolveLevel,
+  resolveListen, saySeconds, speechSeconds, splitSentences, staleClips, timeLeft, timingVoice, totalSeconds, voiceOverdue, weekLine, worthLogging,
+  type VoiceLike,
 } from "../src/lib/meditation.ts";
 import type { Meditation } from "../src/lib/types.ts";
 
@@ -130,7 +134,110 @@ test("the person's own English comes first, then better voices, then the default
   assert.equal(chooseVoice([voice("Bad News", "en-US", true), gb], "en-US"), gb);
 });
 
-const med = (id: string, kind: Meditation["kind"], title: string, minutes: number): Meditation => ({ id, kind, title, minutes, about: `${title}.`, steps: [] });
+// ---- Recorded voices ----
+
+const VOICES = [{ id: "warm", label: "Warm" }, { id: "soft", label: "Soft, almost a whisper" }];
+const clip = (file: string, seconds: number) => ({ file, seconds });
+const recorded = {
+  voices: VOICES,
+  steps: [
+    { say: "Welcome. Find a way to rest.", pauseSeconds: 5, audio: { warm: clip("a1.mp3", 6.5), soft: clip("b1.mp3", 7.25) } },
+    { say: "Breathe with the circle.", pauseSeconds: 1, breath: { inSeconds: 4, holdSeconds: 0, outSeconds: 6, rounds: 2 }, audio: { warm: clip("a2.mp3", 3), soft: clip("b2.mp3", 3.5) } },
+    // Not recorded in the soft voice (yet): the warm one's length stands in.
+    { say: "Rest here for a while.", pauseSeconds: 12, audio: { warm: clip("a3.mp3", 4) } },
+    // Not recorded at all: the calm reading pace (5 words, 2 s).
+    { say: "One two three four five.", pauseSeconds: 4, audio: {} },
+    // The same words as the first: the same recording.
+    { say: "Welcome. Find a way to rest.", pauseSeconds: 5, audio: { warm: clip("a1.mp3", 6.5), soft: clip("b1.mp3", 7.25) } },
+  ],
+};
+
+test("the words last as long as their recording in the chosen voice", () => {
+  const warm = buildTimeline(recorded, "warm");
+  assert.deepEqual(warm.filter((s) => s.kind === "say").map((s) => s.seconds), [6.5, 3, 4, 2, 6.5]);
+  assert.equal(totalSeconds(warm), 6.5 + 5 + 3 + 20 + 1 + 4 + 12 + 2 + 4 + 6.5 + 5);
+  const soft = buildTimeline(recorded, "soft");
+  assert.deepEqual(soft.filter((s) => s.kind === "say").map((s) => s.seconds), [7.25, 3.5, 4, 2, 7.25], "a missing soft clip: the default voice's length");
+  // Breaths and pauses don't change with the voice; where each starts does.
+  assert.deepEqual(soft.map((s) => s.kind), warm.map((s) => s.kind));
+  assert.equal(soft[2].start, 7.25 + 5);
+  // Text only is timed in the default voice, so reading along keeps the same pace.
+  assert.deepEqual(buildTimeline(recorded, timingVoice(TEXT_ONLY, VOICES)), warm);
+  assert.equal(timingVoice("soft", VOICES), "soft");
+  assert.equal(saySeconds({ say: "Two words." }, "warm"), speechSeconds("Two words."));
+  assert.equal(saySeconds({ say: "x", audio: { warm: clip("z.mp3", 0) } }, "warm"), 1, "a zero-length clip doesn't count");
+});
+
+test("the time left counts the recordings' seconds, then the pacer and the quiet", () => {
+  const t = buildTimeline(recorded, "soft");
+  const total = totalSeconds(t);
+  assert.equal(timeLeft(t, START), total);
+  // Halfway through the first recording.
+  assert.equal(timeLeft(t, { index: 0, elapsed: 3.625 }), total - 3.625);
+  // A recording that runs a moment long holds its words at their end: the time left waits too.
+  const held = advance(t, START, 9, true);
+  assert.deepEqual(held, { index: 0, elapsed: 7.25 });
+  assert.equal(timeLeft(t, held), total - 7.25);
+  assert.equal(timeLeft(t, afterWords(t, held)), total - 7.25);
+  assert.equal(clockText(timeLeft(t, START)), "1:11");
+});
+
+test("each step is heard by its recording, else the device's voice, else as text; text only is always just text", () => {
+  assert.equal(heardAs("warm", true, true), "clip");
+  assert.equal(heardAs("warm", true, false), "clip");
+  assert.equal(heardAs("warm", false, true), "speech", "the recording failed: the device's own voice reads it");
+  assert.equal(heardAs("soft", false, false), "text", "no device voice either: the words show");
+  assert.equal(heardAs(TEXT_ONLY, true, true), "text");
+  // A recording's end is known: it's given a moment. The device's voice is only estimated: it's given longer.
+  assert.equal(voiceOverdue("clip", 6, 2), false);
+  assert.equal(voiceOverdue("clip", 6, 3.5), true);
+  assert.equal(voiceOverdue("speech", 6, 10), false);
+  assert.equal(voiceOverdue("speech", 6, 19), true);
+  assert.equal(voiceOverdue("text", 6, 1000), false);
+});
+
+test("the voice: Warm, Soft or text only, remembered; Warm to start; the device's voice is never a choice", () => {
+  assert.deepEqual(listenChoices(VOICES).map((c) => c.label), ["Warm", "Soft, almost a whisper", "Text only"]);
+  assert.equal(resolveListen(null, VOICES), "warm");
+  assert.equal(resolveListen("soft", VOICES), "soft");
+  assert.equal(resolveListen("text", VOICES), TEXT_ONLY);
+  assert.equal(resolveListen("gone", VOICES), "warm", "a voice the server no longer has: the default");
+  assert.equal(resolveListen("voice", VOICES), "warm");
+  assert.equal(resolveListen(null, [{ id: "other", label: "Other" }]), "other");
+  assert.equal(resolveListen("warm", []), TEXT_ONLY, "no recordings at all: text");
+});
+
+test("the recordings to fetch: the chosen voice's, each once, in order; none for text only", () => {
+  const warm = clipsFor(recorded, "warm");
+  assert.deepEqual(warm.map((c) => [c.path, c.steps]), [
+    ["/api/meditations/audio/warm/a1.mp3", [0, 4]], ["/api/meditations/audio/warm/a2.mp3", [1]], ["/api/meditations/audio/warm/a3.mp3", [2]],
+  ]);
+  assert.deepEqual(clipsFor(recorded, "soft").map((c) => c.steps), [[0, 4], [1]]);
+  assert.deepEqual(clipsFor(recorded, TEXT_ONLY), []);
+  assert.equal(clipPath("soft", "a b.mp3"), "/api/meditations/audio/soft/a%20b.mp3");
+});
+
+test("kept recordings no meditation uses any more are let go; nothing else in the cache is touched", () => {
+  const kept = [
+    "https://health.example/api/meditations/audio/warm/a1.mp3", "https://health.example/api/meditations/audio/soft/b2.mp3",
+    "https://health.example/api/meditations/audio/warm/old.mp3", "/api/meditations/audio/soft/a1.mp3", "https://health.example/api/meditations",
+  ];
+  assert.deepEqual(staleClips(kept, [recorded]), ["https://health.example/api/meditations/audio/warm/old.mp3", "/api/meditations/audio/soft/a1.mp3"]);
+});
+
+test("the background sound: Off to start, Quiet or Softer, well under the voice", () => {
+  assert.deepEqual(BACKGROUNDS.map((b) => b.label), ["Off", "Soft rain", "Low hum"]);
+  assert.equal(resolveBackground(null), "off");
+  assert.equal(resolveBackground("rain"), "rain");
+  assert.equal(resolveBackground("loud"), "off");
+  assert.equal(resolveLevel(null), "quiet");
+  assert.equal(resolveLevel("softer"), "softer");
+  assert.ok(LEVEL_DB.softer < LEVEL_DB.quiet && LEVEL_DB.quiet <= -15, "softer is softer, and both sit well below the voice");
+  assert.ok(Math.abs(dbToGain(-6) - 0.501) < 0.001);
+  assert.ok(dbToGain(DUCK_DB) < 1 && dbToGain(DUCK_DB) > 0.5, "it dips a little under the voice, never out");
+});
+
+const med = (id: string, kind: Meditation["kind"], title: string, minutes: number): Meditation => ({ id, kind, title, minutes, about: `${title}.`, steps: [], voices: VOICES });
 const LIST = [
   med("wind-down-5", "WIND_DOWN", "Wind down", 5), med("wind-down-10", "WIND_DOWN", "Wind down", 10), med("wind-down-15", "WIND_DOWN", "Wind down", 15),
   med("body-scan-10", "BODY_SCAN", "Body scan", 10), med("body-scan-5", "BODY_SCAN", "Body scan", 5),

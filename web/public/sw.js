@@ -13,15 +13,34 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 /*
  * The guided meditations (GET /api/meditations: the same for everyone, nothing of anyone's), kept
  * for offline: from the server when it answers, else the copy from last time, so one can be begun
- * without a connection. Nothing else is cached or touched here.
+ * without a connection. Their recordings (GET /api/meditations/audio/{voice}/{file}) are named by
+ * their content and never change, so each is kept for good once fetched (with the session cookie,
+ * like any API call) and played from here after that; the Meditation page lets go of any no
+ * meditation uses any more (lib/meditationAudio.ts, the same cache). Nothing else is cached or
+ * touched here.
  */
 const MEDITATIONS = "samh-meditations-v1";
+const CLIPS = "samh-meditation-audio-v1";
+const CLIP_PREFIX = "/api/meditations/audio/";
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname !== "/api/meditations") return;
+  if (url.origin !== self.location.origin) return;
+  // A part of a recording (an <audio> asking for a range) goes straight to the server.
+  if (url.pathname.startsWith(CLIP_PREFIX) && !request.headers.has("Range")) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CLIPS);
+      const kept = await cache.match(url.pathname);
+      if (kept) return kept;
+      const response = await fetch(request);
+      if (response.status === 200) await cache.put(url.pathname, response.clone()).catch(() => undefined);
+      return response;
+    })());
+    return;
+  }
+  if (url.pathname !== "/api/meditations") return;
   event.respondWith((async () => {
     const cache = await caches.open(MEDITATIONS);
     try {

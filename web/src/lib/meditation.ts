@@ -1,16 +1,18 @@
-import type { BreathPacing, Meditation, MeditationKind, MeditationSession } from "./types";
+import type { BreathPacing, Meditation, MeditationKind, MeditationSession, MeditationStep, MeditationVoice } from "./types";
 
 /*
  * Guided meditation (pages/Meditation.tsx), the parts that don't need a browser (npm test covers
- * them): how a meditation plays as a timeline, the time left, the breathing pacer, the words read
- * one sentence at a time, which voice may read them (only one on this device, never a cloud
- * voice), and the page's own bits. Type imports only, so node can run it as it is.
+ * them): how a meditation plays as a timeline, the time left, the breathing pacer, how each step is
+ * heard (its recording; else, quietly, this device's own voice; else just the words), the voice and
+ * background sound chosen, the recordings to fetch and keep, and the page's own bits. Type imports
+ * only, so node can run it as it is.
  *
- * Playing one: for each step, read `say` aloud and show it; then, with a `breath`, the pacer for
- * that many breaths; then quiet for `pauseSeconds` (docs/API.md, "Meditation").
+ * Playing one: for each step, play its recording in the chosen voice to its end with `say` shown;
+ * then, with a `breath`, the pacer for that many breaths; then quiet for `pauseSeconds`
+ * (docs/API.md, "Meditation").
  */
 
-/** The calm pace the server's lengths assume: about 2.5 words a second. */
+/** The calm reading pace for a step with no recording: about 2.5 words a second. */
 export const WORDS_PER_SECOND = 2.5;
 
 /** The voice's pace and pitch: a little slower and lower than the device's usual. */
@@ -44,9 +46,23 @@ export function speechSeconds(text: string): number {
 /** One round of a pacer: in, hold, out. */
 export const breathCycle = (b: BreathPacing): number => Math.max(0, b.inSeconds) + Math.max(0, b.holdSeconds) + Math.max(0, b.outSeconds);
 
-/** A meditation as one timeline: each step's words, its breaths (if any) and its pause, in order. Empty parts are left out. */
-export function buildTimeline(meditation: Pick<Meditation, "steps">): Segment[] {
+/**
+ * How long a step's words last: its recording in [voice] (the one chosen; for text only, the
+ * default, so reading along keeps the same pace), else in [fallback], else the calm reading pace.
+ */
+export function saySeconds(step: Pick<MeditationStep, "say"> & { audio?: MeditationStep["audio"] }, voice?: string, fallback?: string): number {
+  const clip = (voice ? step.audio?.[voice] : undefined) ?? (fallback ? step.audio?.[fallback] : undefined);
+  return clip && clip.seconds > 0 ? clip.seconds : speechSeconds(step.say);
+}
+
+/**
+ * A meditation as one timeline: each step's words, its breaths (if any) and its pause, in order.
+ * The words last as long as their recording in [voice] ([saySeconds]; the default voice, the
+ * first of `voices`, where [voice] has none). Empty parts are left out.
+ */
+export function buildTimeline(meditation: { steps: (Pick<MeditationStep, "say" | "pauseSeconds" | "breath"> & { audio?: MeditationStep["audio"] })[]; voices?: MeditationVoice[] }, voice?: string): Segment[] {
   const out: Segment[] = [];
+  const fallback = meditation.voices?.[0]?.id;
   let at = 0;
   const add = (kind: SegmentKind, step: number, seconds: number, breath?: BreathPacing) => {
     if (!(seconds > 0)) return;
@@ -54,7 +70,7 @@ export function buildTimeline(meditation: Pick<Meditation, "steps">): Segment[] 
     at += seconds;
   };
   meditation.steps.forEach((s, i) => {
-    add("say", i, speechSeconds(s.say));
+    add("say", i, saySeconds(s, voice, fallback));
     if (s.breath && s.breath.rounds > 0) add("breath", i, breathCycle(s.breath) * s.breath.rounds, s.breath);
     add("pause", i, s.pauseSeconds);
   });
@@ -72,9 +88,9 @@ export const START: Position = { index: 0, elapsed: 0 };
 export const isDone = (timeline: Segment[], pos: Position): boolean => pos.index >= timeline.length;
 
 /**
- * Moves [pos] on by [dt] seconds. Breaths and pauses take their time; words too, as text only. Read
- * aloud ([waitForVoice]), words last until the voice has finished them (`afterWords`): their
- * segment waits at its end rather than cutting the voice off.
+ * Moves [pos] on by [dt] seconds. Breaths and pauses take their time; words too, as text only.
+ * Heard ([waitForVoice]: a recording, or the device's voice), words last until the voice has
+ * finished them (`afterWords`): their segment waits at its end rather than cutting the voice off.
  */
 export function advance(timeline: Segment[], pos: Position, dt: number, waitForVoice: boolean): Position {
   let { index, elapsed } = pos;
@@ -162,7 +178,126 @@ export function pacerAt(b: BreathPacing, t: number): PacerState {
   return { phase: "out", round: round + 1, rounds, secondsLeft: 0, progress: 1, scale: PACER_MIN };
 }
 
-// ---- Reading aloud ----
+// ---- How each step is heard ----
+
+/** The choice for reading along without a voice (beside the recorded voices' ids). */
+export const TEXT_ONLY = "text";
+
+/** The recorded voice to start with when nothing's been chosen. */
+export const DEFAULT_VOICE = "warm";
+
+/** What can be chosen: each recorded voice, then text only. The device's own voice is never offered: it's only the fallback. */
+export function listenChoices(voices: readonly MeditationVoice[]): MeditationVoice[] {
+  return [...voices, { id: TEXT_ONLY, label: "Text only" }];
+}
+
+/**
+ * The choice to use, from what this browser remembered ([stored]): a voice the server still has,
+ * or text only; else Warm, else the server's first voice, else text only.
+ */
+export function resolveListen(stored: string | null | undefined, voices: readonly MeditationVoice[]): string {
+  if (stored === TEXT_ONLY) return TEXT_ONLY;
+  if (stored && voices.some((v) => v.id === stored)) return stored;
+  return voices.find((v) => v.id === DEFAULT_VOICE)?.id ?? voices[0]?.id ?? TEXT_ONLY;
+}
+
+/** The voice a timeline is timed in for [choice]: the chosen voice, or, for text only, the default (first) one. */
+export const timingVoice = (choice: string, voices: readonly MeditationVoice[]): string | undefined =>
+  choice === TEXT_ONLY ? voices[0]?.id : choice;
+
+/** How a step is heard: its recording, this device's own voice reading it (only a fallback), or just its words. */
+export type Heard = "clip" | "speech" | "text";
+
+/**
+ * How a step is heard: as text when that's chosen; else its recording, when it loaded and plays
+ * ([hasClip]); else, quietly, this device's own offline voice ([deviceVoice]); else just the words.
+ */
+export function heardAs(choice: string, hasClip: boolean, deviceVoice: boolean): Heard {
+  if (choice === TEXT_ONLY) return "text";
+  if (hasClip) return "clip";
+  return deviceVoice ? "speech" : "text";
+}
+
+/** How long past its end a recording may run before it's taken as stuck (its "ended" never came). */
+export const CLIP_GRACE_S = 3;
+/** The device's voice is only estimated: it gets longer. */
+export const SPEECH_GRACE_S = 12;
+
+/** Whether the voice has run on [overrun] seconds past the end of its [seconds], so far that the step goes on without it. */
+export function voiceOverdue(heard: Heard, seconds: number, overrun: number): boolean {
+  if (heard === "clip") return overrun > CLIP_GRACE_S;
+  if (heard === "speech") return overrun > seconds + SPEECH_GRACE_S;
+  return false;
+}
+
+// ---- The recordings ----
+
+/** The start of every recording's path (the service worker and the cache go by it). */
+export const CLIP_PREFIX = "/api/meditations/audio/";
+
+/** Where a recording is: GET /api/meditations/audio/{voice}/{file}. */
+export const clipPath = (voice: string, file: string): string => `${CLIP_PREFIX}${encodeURIComponent(voice)}/${encodeURIComponent(file)}`;
+
+export interface ClipToLoad {
+  /** The steps it's for (one recording serves steps that say the same words). */
+  steps: number[];
+  path: string;
+  seconds: number;
+}
+
+/** Every recording [meditation] needs in [voice], once each, in the order they're heard. None for text only. */
+export function clipsFor(meditation: { steps: { audio?: MeditationStep["audio"] }[] }, voice: string): ClipToLoad[] {
+  if (voice === TEXT_ONLY) return [];
+  const byPath = new Map<string, ClipToLoad>();
+  meditation.steps.forEach((s, i) => {
+    const clip = s.audio?.[voice];
+    if (!clip?.file) return;
+    const path = clipPath(voice, clip.file);
+    const known = byPath.get(path);
+    if (known) known.steps.push(i);
+    else byPath.set(path, { steps: [i], path, seconds: clip.seconds });
+  });
+  return [...byPath.values()];
+}
+
+/** The kept recordings ([kept]: paths or full URLs) that no meditation uses any more, in any voice: safe to let go. */
+export function staleClips(kept: readonly string[], meditations: readonly { steps: { audio?: MeditationStep["audio"] }[] }[]): string[] {
+  const used = new Set<string>();
+  for (const m of meditations) for (const s of m.steps) for (const [voice, clip] of Object.entries(s.audio ?? {})) used.add(clipPath(voice, clip.file));
+  return kept.filter((k) => {
+    const path = k.startsWith("/") ? k : new URL(k).pathname;
+    return path.startsWith(CLIP_PREFIX) && !used.has(path);
+  });
+}
+
+// ---- The background sound (made on this device: nothing is fetched) ----
+
+export type Background = "off" | "rain" | "hum";
+export type BackgroundLevel = "quiet" | "softer";
+
+export const BACKGROUNDS: { id: Background; label: string }[] = [
+  { id: "off", label: "Off" }, { id: "rain", label: "Soft rain" }, { id: "hum", label: "Low hum" },
+];
+export const BACKGROUND_LEVELS: { id: BackgroundLevel; label: string }[] = [{ id: "quiet", label: "Quiet" }, { id: "softer", label: "Softer" }];
+
+/** What this browser remembered, or Off. */
+export const resolveBackground = (stored: string | null | undefined): Background =>
+  BACKGROUNDS.find((b) => b.id === stored)?.id ?? "off";
+/** What this browser remembered, or Quiet. */
+export const resolveLevel = (stored: string | null | undefined): BackgroundLevel => (stored === "softer" ? "softer" : "quiet");
+
+/** Each level, in decibels below the voice (the recordings are all made to the same loudness). */
+export const LEVEL_DB: Record<BackgroundLevel, number> = { quiet: -18, softer: -25 };
+/** How far the background dips while the voice speaks. */
+export const DUCK_DB = -4;
+/** It fades in at the start, and out at the end or when stopped, over this long. */
+export const FADE_IN_S = 3;
+export const FADE_OUT_S = 3;
+
+/** [db] as a gain (−6 dB is about 0.5). */
+export const dbToGain = (db: number): number => Math.pow(10, db / 20);
+
+// ---- Reading aloud (the device's voice: only when a recording can't be played) ----
 
 /** Longer than this, a sentence is read in parts (at a comma), as some browsers stop long utterances partway. */
 export const MAX_UTTERANCE = 160;

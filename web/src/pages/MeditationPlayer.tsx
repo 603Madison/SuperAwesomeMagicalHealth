@@ -4,10 +4,15 @@ import { ArrowLeft, Pause, Play, Square } from "lucide-react";
 import { api } from "../lib/api";
 import { F, setField, useFields } from "../lib/fields";
 import {
-  FELT_WORDS, PACER_WORDS, START, advance, afterWords, buildTimeline, clockText, isDone, loggedMinutes, pacerAt, splitSentences, timeLeft,
-  totalSeconds, worthLogging, type Position,
+  BACKGROUNDS, BACKGROUND_LEVELS, FADE_OUT_S, FELT_WORDS, PACER_WORDS, START, TEXT_ONLY, advance, afterWords, buildTimeline, clipsFor, clockText,
+  heardAs, isDone, listenChoices, loggedMinutes, pacerAt, resolveBackground, resolveLevel, resolveListen, splitSentences, timeLeft, timingVoice,
+  totalSeconds, voiceOverdue, worthLogging, type Background, type BackgroundLevel, type Heard, type Position,
 } from "../lib/meditation";
-import { audioContext, chime, chooseTextOnly, hush, speak, speechSupported, textOnlyChosen, useLocalVoice, useReducedMotion, useWakeLock } from "../lib/speech";
+import { ClipLoader, SoundStage, prepareClips } from "../lib/meditationAudio";
+import {
+  hush, rememberBackground, rememberLevel, rememberListen, rememberedBackground, rememberedLevel, rememberedListen, speak, speechSupported,
+  useLocalVoice, useReducedMotion, useWakeLock,
+} from "../lib/speech";
 import type { Meditation, MeditationSession } from "../lib/types";
 import { useReadOnly } from "../lib/viewing";
 import { loggedSomething } from "../components/LogSheet";
@@ -16,23 +21,28 @@ import { loadMeditations } from "./Meditation";
 
 /*
  * Playing a guided meditation (/meditation/play/<id>), filling the screen: always dark and dim,
- * whatever the theme. For each step its words show, large and calm, and are read aloud by a voice
- * on this device (never an online one; text only where there's none, or by choice); then the
+ * whatever the theme. Before it begins, the voice (Warm, Soft, or text only: remembered here) and
+ * an optional background sound (soft rain or a low hum, made on this device, at one of two levels).
+ * Begin fetches and decodes the voice's recordings first ("Getting ready…"; they're kept on the
+ * device for good, so the next time is instant and works offline).
+ *
+ * For each step its words show, large and calm, while its recording plays to the end; a recording
+ * that can't be played is read by this device's own offline voice instead, or just shown. Then the
  * breathing pacer, a slowly growing and shrinking circle ("Breathe in", "Breathe out"; just the
- * words for anyone who'd rather less moved); then quiet. A soft chime at the start and the end,
- * made right here. Pause, carry on or stop, with the time left; the screen stays on.
+ * words for anyone who'd rather less moved); then quiet. A soft chime at the start and the end.
+ * Pause, carry on or stop, with the time left; the screen stays on.
  *
  * At the end (or stopped after a minute or more), the session is logged; then, while the field
  * shows, a gentle "How do you feel?" that can be skipped.
  */
 
 const TICK_MS = 200;
-/** Between sentences, a breath's quiet. */
+/** Between sentences of the device's voice, a breath's quiet. */
 const SENTENCE_GAP_MS = 350;
-/** How long past its expected length the voice may run before it's taken as stuck (the browser lost its "done"). */
-const VOICE_GRACE_S = 12;
+/** "Getting ready…" waits at most this long; recordings still on their way are used as they come. */
+const READY_LIMIT_MS = 25_000;
 
-type Phase = "ready" | "playing" | "ended";
+type Phase = "ready" | "loading" | "playing" | "ended";
 
 export function MeditationPlayer() {
   const location = useLocation();
@@ -69,38 +79,56 @@ function BackButton({ onClick, label = "Back" }: { onClick: () => void; label?: 
 }
 
 function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () => void }) {
-  const timeline = useMemo(() => buildTimeline(meditation), [meditation]);
-  const { voice, ready: voicesReady } = useLocalVoice();
+  const voices = useMemo(() => meditation.voices ?? [], [meditation]);
+  const [choice, setChoice] = useState(() => resolveListen(rememberedListen(), voices));
+  const [background, setBackground] = useState<Background>(() => resolveBackground(rememberedBackground()));
+  const [level, setLevel] = useState<BackgroundLevel>(() => resolveLevel(rememberedLevel()));
+  const timeline = useMemo(() => buildTimeline(meditation, timingVoice(choice, voices)), [meditation, choice, voices]);
+  const clips = useMemo(() => clipsFor(meditation, choice), [meditation, choice]);
+  const { voice } = useLocalVoice();
   const reduced = useReducedMotion();
   const { has } = useFields();
   const [phase, setPhase] = useState<Phase>("ready");
   const [running, setRunning] = useState(false);
   const [pos, setPos] = useState<Position>(START);
-  const [textOnly, setTextOnly] = useState(textOnlyChosen);
+  // Text only for now, partway through (the choice itself stays as it was).
+  const [muted, setMuted] = useState(false);
   const [finished, setFinished] = useState(false);
-  const voiceOn = !textOnly && !!voice;
+  const [readyCount, setReadyCount] = useState(0);
+  const [loadNote, setLoadNote] = useState<string | null>(null);
 
   // The engine's own state, read by its timers.
   const posRef = useRef<Position>(START);
   const spent = useRef(0);
   const last = useRef(0);
   const startedAt = useRef(0);
-  const sentence = useRef(0);
-  const spokenFor = useRef(-1);
+  const stage = useRef<SoundStage | null>(null);
+  const loader = useRef(new ClipLoader());
+  const sounds = useRef(new Map<number, AudioBuffer>());
+  const loadToken = useRef(0);
+  /** The segment whose voice has been started (-1: none yet). */
+  const voicedFor = useRef(-1);
+  /** How that segment is being heard. */
+  const heardNow = useRef<Heard>("text");
   const wordsDone = useRef(false);
   const overrun = useRef(0);
-  const stopVoice = useRef<(() => void) | null>(null);
+  const sentence = useRef(0);
+  const stopClip = useRef<(() => void) | null>(null);
+  const stopSpeech = useRef<(() => void) | null>(null);
   const gap = useRef<number | undefined>(undefined);
-  const audio = useRef<AudioContext | null>(null);
   const runningRef = useRef(false);
-  const voiceOnRef = useRef(voiceOn);
-  voiceOnRef.current = voiceOn;
-  // The timers read the voice as it is now (the browser may list its voices a moment late).
+  const mutedRef = useRef(false);
+  // The timers read the device's voice as it is now (the browser may list its voices a moment late).
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   const logged = useRef(false);
   const phaseRef = useRef<Phase>("ready");
   phaseRef.current = phase;
+
+  // Fetch the chosen voice's recordings while the person settles in (decoding waits for Begin).
+  useEffect(() => {
+    if (phase === "ready") loader.current.prefetch(clips.map((c) => c.path));
+  }, [clips, phase]);
 
   // ---- Logging ----
   const [saved, setSaved] = useState<MeditationSession | null>(null);
@@ -121,37 +149,79 @@ function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () =
   }, [meditation.id]);
 
   // ---- The voice ----
+  const heardFor = (step: number): Heard => (mutedRef.current ? "text" : heardAs(choice, sounds.current.has(step), !!voiceRef.current));
+
+  const wordsFinished = (index: number) => {
+    if (posRef.current.index !== index) return;
+    wordsDone.current = true;
+    stage.current?.duck(false);
+  };
+
+  /** Stops whatever voice is going: the recording with a short fade, the device's voice at once. */
   const silence = () => {
-    stopVoice.current?.();
-    stopVoice.current = null;
+    stopClip.current?.();
+    stopClip.current = null;
+    stopSpeech.current?.();
+    stopSpeech.current = null;
     window.clearTimeout(gap.current);
     hush();
+    stage.current?.duck(false);
   };
-  const readSentence = () => {
-    const voice = voiceRef.current;
-    if (!voice) { wordsDone.current = true; return; }
-    const seg = timeline[posRef.current.index];
-    if (seg?.kind !== "say") return;
-    const parts = splitSentences(meditation.steps[seg.step].say);
-    if (sentence.current >= parts.length) { wordsDone.current = true; return; }
-    const index = posRef.current.index;
-    stopVoice.current = speak(parts[sentence.current], voice, () => {
-      stopVoice.current = null;
+
+  const readSentence = (index: number, step: number) => {
+    const device = voiceRef.current;
+    if (!device) { wordsFinished(index); return; }
+    const parts = splitSentences(meditation.steps[step].say);
+    if (sentence.current >= parts.length) { wordsFinished(index); return; }
+    stopSpeech.current = speak(parts[sentence.current], device, () => {
+      stopSpeech.current = null;
       if (posRef.current.index !== index) return;
       sentence.current++;
-      if (sentence.current >= parts.length) { wordsDone.current = true; return; }
-      gap.current = window.setTimeout(() => { if (runningRef.current && posRef.current.index === index) readSentence(); }, SENTENCE_GAP_MS);
+      if (sentence.current >= parts.length) { wordsFinished(index); return; }
+      gap.current = window.setTimeout(() => { if (runningRef.current && posRef.current.index === index) readSentence(index, step); }, SENTENCE_GAP_MS);
     });
   };
 
+  /** Starts the voice for the words at [p]: the recording from where the words are, else the device's voice, else nothing. */
+  const startVoice = (p: Position) => {
+    const seg = timeline[p.index];
+    voicedFor.current = p.index;
+    let heard = heardFor(seg.step);
+    if (heard === "clip") {
+      const sound = sounds.current.get(seg.step)!;
+      if (p.elapsed >= sound.duration - 0.05) { heardNow.current = "clip"; wordsFinished(p.index); return; }
+      try {
+        const index = p.index;
+        stopClip.current = stage.current!.play(sound, p.elapsed, () => { stopClip.current = null; wordsFinished(index); });
+        stage.current!.duck(true);
+        heardNow.current = "clip";
+        return;
+      } catch {
+        // This one won't play: the device's voice reads it, or it's shown.
+        sounds.current.delete(seg.step);
+        heard = heardFor(seg.step);
+      }
+    }
+    heardNow.current = heard;
+    if (heard === "speech") {
+      stage.current?.duck(true);
+      readSentence(p.index, seg.step);
+    }
+  };
+
   // ---- The clock ----
-  const finish = () => {
+  const halt = () => {
     runningRef.current = false;
     setRunning(false);
     silence();
+  };
+
+  const finish = () => {
+    halt();
     setFinished(true);
     setPhase("ended");
-    chime(audio.current, "end");
+    stage.current?.endBackground(FADE_OUT_S);
+    stage.current?.chime("end");
     void log(true);
   };
 
@@ -164,26 +234,26 @@ function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () =
     let p = posRef.current;
     const before = p.index;
     const seg = timeline[p.index];
-    if (seg?.kind === "say" && voiceOnRef.current) {
+    if (seg?.kind === "say" && voicedFor.current !== p.index) startVoice(p);
+    const heard = seg?.kind === "say" ? heardNow.current : "text";
+    if (seg?.kind === "say" && heard !== "text") {
       if (wordsDone.current) p = afterWords(timeline, p);
       else {
-        const next = advance(timeline, p, dt, true);
-        overrun.current += Math.max(0, p.elapsed + dt - seg.seconds);
-        p = next;
-        // The browser never said it was done: go on rather than wait for ever.
-        if (overrun.current > seg.seconds + VOICE_GRACE_S) { silence(); p = afterWords(timeline, p); }
+        overrun.current += Math.max(0, Math.min(dt, p.elapsed + dt - seg.seconds));
+        p = advance(timeline, p, dt, true);
+        // The voice never said it was done: go on rather than wait for ever.
+        if (voiceOverdue(heard, seg.seconds, overrun.current)) { silence(); p = afterWords(timeline, p); }
       }
     } else {
-      p = advance(timeline, p, dt, voiceOnRef.current);
+      p = advance(timeline, p, dt, false);
     }
-    if (p.index !== before) { sentence.current = 0; wordsDone.current = false; overrun.current = 0; spokenFor.current = -1; }
+    if (p.index !== before) {
+      if (stopClip.current || stopSpeech.current) silence();
+      sentence.current = 0; wordsDone.current = false; overrun.current = 0; voicedFor.current = -1;
+    }
     posRef.current = p;
     if (isDone(timeline, p)) { setPos(p); finish(); return; }
-    const now2 = timeline[p.index];
-    if (now2.kind === "say" && voiceOnRef.current && spokenFor.current !== p.index) {
-      spokenFor.current = p.index;
-      readSentence();
-    }
+    if (timeline[p.index].kind === "say" && voicedFor.current !== p.index) startVoice(p);
     setPos(p);
   };
 
@@ -195,56 +265,111 @@ function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running]);
 
-  const begin = () => {
-    audio.current = audioContext();
-    chime(audio.current, "start");
+  const start = () => {
+    stage.current?.startBackground(background, level);
+    stage.current?.chime("start");
     startedAt.current = Date.now();
     spent.current = 0;
     posRef.current = START;
     setPos(START);
     setPhase("playing");
     // A moment for the chime before the first words.
-    window.setTimeout(() => { if (phaseRef.current !== "ended") resume(); }, 1200);
+    window.setTimeout(() => { if (phaseRef.current === "playing") resume(); }, 1200);
   };
+
+  const begin = async () => {
+    // Made inside the tap, which is what lets the page make sound (iOS too).
+    stage.current = SoundStage.open();
+    const token = ++loadToken.current;
+    const s = stage.current;
+    if (s && clips.length > 0) {
+      setPhase("loading");
+      setReadyCount(0);
+      sounds.current = new Map();
+      const into = sounds.current;
+      let limit: number | undefined;
+      await Promise.race([
+        prepareClips(s, loader.current, clips, into, (n) => { if (token === loadToken.current) setReadyCount(n); }),
+        new Promise<void>((go) => { limit = window.setTimeout(go, READY_LIMIT_MS); }),
+      ]);
+      window.clearTimeout(limit);
+      if (token !== loadToken.current) return; // Gone back meanwhile.
+      const missing = clips.filter((c) => !c.steps.some((step) => into.has(step))).length;
+      setLoadNote(missing === clips.length
+        ? voiceRef.current ? "The recordings couldn't load just now, so this device's own voice reads instead." : "The recordings couldn't load just now, so the words show here to read along."
+        : null);
+    } else if (choice !== TEXT_ONLY && clips.length === 0 && !voiceRef.current) {
+      setLoadNote("This one has no recording yet, so the words show here to read along.");
+    }
+    start();
+  };
+
+  /** Back from "Getting ready…": nothing has begun. */
+  const cancelLoading = () => {
+    loadToken.current++;
+    stage.current?.close();
+    stage.current = null;
+    setPhase("ready");
+  };
+
   const pause = () => {
     runningRef.current = false;
     setRunning(false);
-    silence();
-    // The sentence it stopped in is read again from its start.
-    spokenFor.current = -1;
+    // The device's voice reads the sentence it stopped in again from its start; a recording just waits.
+    if (heardNow.current === "speech") {
+      stopSpeech.current?.();
+      stopSpeech.current = null;
+      window.clearTimeout(gap.current);
+      hush();
+      voicedFor.current = -1;
+    }
+    stage.current?.pause();
   };
   const resume = () => {
     if (runningRef.current) return;
     if (speechSupported()) hush();
+    stage.current?.resume();
     runningRef.current = true;
     setRunning(true);
   };
   const stop = () => {
     pause();
+    stopClip.current?.();
+    stopClip.current = null;
+    stage.current?.resume();
+    stage.current?.endBackground(1.5);
     if (worthLogging(spent.current, false)) {
       setPhase("ended");
       void log(false);
     } else onLeave();
   };
-  const toggleVoice = (text: boolean) => {
-    setTextOnly(text);
-    chooseTextOnly(text);
-    voiceOnRef.current = !text && !!voiceRef.current;
-    if (text) silence();
-    // Back to the voice: it reads the sentence it's at.
-    spokenFor.current = -1;
+
+  /** Text only for now, or the voice again (from where the words are). */
+  const toggleMuted = (text: boolean) => {
+    setMuted(text);
+    mutedRef.current = text;
+    silence();
+    // Worked out again on the next tick: the recording carries on from where the words are.
+    voicedFor.current = -1;
     wordsDone.current = false;
+    overrun.current = 0;
   };
 
-  // Leaving partway (the browser's back, a link): keep a session of a minute or more, and stop the voice.
+  const chooseListen = (id: string) => { setChoice(id); rememberListen(id); };
+  const chooseBackground = (id: Background) => { setBackground(id); rememberBackground(id); };
+  const chooseLevel = (id: BackgroundLevel) => { setLevel(id); rememberLevel(id); };
+
+  // Leaving partway (the browser's back, a link): keep a session of a minute or more, and let the sound fade.
   useEffect(() => () => {
+    loadToken.current++;
     silence();
     if (phaseRef.current === "playing" && !logged.current && worthLogging(spent.current, false)) {
       logged.current = true;
       void api.saveMeditationSession(session(false)).then(loggedSomething, () => undefined);
     }
-    const ctx = audio.current;
-    window.setTimeout(() => void ctx?.close().catch(() => undefined), 4500);
+    const s = stage.current;
+    s?.endBackground(1.5);
+    s?.close(4500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -265,26 +390,43 @@ function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () =
 
   const seg = timeline[Math.min(pos.index, timeline.length - 1)];
   const say = seg ? meditation.steps[seg.step].say : "";
-  const left = phase === "ready" ? totalSeconds(timeline) : timeLeft(timeline, pos);
-  const noVoice = !speechSupported() || (voicesReady && !voice);
+  const total = totalSeconds(timeline);
+  const left = phase === "ready" ? total : timeLeft(timeline, pos);
 
   if (phase === "ready") {
     return (
       <>
-        <div className="med-top">
-          <BackButton onClick={onLeave} />
-          {voice && <VoiceSwitch textOnly={textOnly} onChange={toggleVoice} />}
-        </div>
+        <div className="med-top"><BackButton onClick={onLeave} /></div>
         <div className="med-center med-ready">
-          <p className="med-kicker">{meditation.minutes} min</p>
+          <p className="med-kicker">{Math.max(1, Math.round(total / 60))} min</p>
           <h1 className="med-title">{meditation.title}</h1>
           <p className="med-about">{meditation.about}</p>
-          <button type="button" className="med-begin" onClick={begin}><Play size={22} aria-hidden="true" /> Begin</button>
+          <div className="med-options">
+            <Chooser label="Voice" value={choice} onChange={chooseListen} options={listenChoices(voices)} />
+            <Chooser label="Background sound" value={background} onChange={chooseBackground} options={BACKGROUNDS} />
+            {background !== "off" && <Chooser label="Level" value={level} onChange={chooseLevel} options={BACKGROUND_LEVELS} small />}
+          </div>
+          <button type="button" className="med-begin" onClick={() => void begin()}><Play size={22} aria-hidden="true" /> Begin</button>
           <p className="med-voice-note">
-            {noVoice ? "This device has no offline voice, so the words show here to read along. Nothing is sent anywhere for a voice."
-              : voice && !textOnly ? `Read by ${voice.name}, a voice on this device. Find a comfortable spot, and turn the sound to low.`
-              : voice ? "Text only: the words show here to read along." : ""}
+            {choice === TEXT_ONLY ? "Text only: the words show here to read along."
+              : "Recorded ahead of time and played from your own server. Find a comfortable spot, and turn the sound down low."}
           </p>
+        </div>
+      </>
+    );
+  }
+
+  if (phase === "loading") {
+    const share = clips.length ? readyCount / clips.length : 0;
+    return (
+      <>
+        <div className="med-top"><BackButton onClick={cancelLoading} /></div>
+        <div className="med-center med-ready" aria-live="polite">
+          <h1 className="med-title is-small">Getting ready…</h1>
+          <div className="med-progress" role="progressbar" aria-label="Getting the voice ready" aria-valuemin={0} aria-valuemax={clips.length} aria-valuenow={readyCount}>
+            <span style={{ transform: `scaleX(${share})` }} />
+          </div>
+          <p className="med-voice-note">The first time, the voice comes from your server. After that it's kept on this device.</p>
         </div>
       </>
     );
@@ -297,12 +439,13 @@ function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () =
   }
 
   const pacer = seg?.kind === "breath" && seg.breath ? pacerAt(seg.breath, pos.elapsed) : null;
+  const canHear = choice !== TEXT_ONLY && (sounds.current.size > 0 || !!voice);
   return (
     <>
       <div className="med-top">
         <BackButton onClick={stop} label="Stop and go back" />
         <span className="med-top-title">{meditation.title}</span>
-        {voice ? <VoiceSwitch textOnly={textOnly} onChange={toggleVoice} /> : <span className="med-top-spacer" />}
+        {canHear ? <VoiceSwitch textOnly={muted} onChange={toggleMuted} /> : <span className="med-top-spacer" />}
       </div>
       <div className="med-center">
         <p key={seg?.step} className={`med-say ${pacer ? "is-small" : ""}`} aria-live="polite">{say}</p>
@@ -315,7 +458,7 @@ function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () =
             </span>
           </div>
         )}
-        {noVoice && <p className="med-voice-note">Text only: there's no offline voice on this device.</p>}
+        {loadNote && <p className="med-voice-note">{loadNote}</p>}
       </div>
       <div className="med-bottom">
         <span className="med-left" aria-label={`${clockText(left)} left`}>{clockText(left)} left</span>
@@ -330,10 +473,26 @@ function Player({ meditation, onLeave }: { meditation: Meditation; onLeave: () =
   );
 }
 
-/** Voice or text only, remembered in this browser. */
+/** One choice before it begins, as a row of soft pills (remembered in this browser). */
+function Chooser<T extends string>({ label, value, onChange, options, small = false }: {
+  label: string; value: T; onChange: (value: T) => void; options: readonly { id: T; label: string }[]; small?: boolean;
+}) {
+  return (
+    <div className={`med-choose ${small ? "is-small" : ""}`}>
+      <span className="med-choose-label" id={`med-choose-${label}`}>{label}</span>
+      <div className="med-pills" role="radiogroup" aria-labelledby={`med-choose-${label}`}>
+        {options.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={o.id === value} className={o.id === value ? "is-on" : ""} onClick={() => onChange(o.id)}>{o.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The voice, or text only for now. */
 function VoiceSwitch({ textOnly, onChange }: { textOnly: boolean; onChange: (textOnly: boolean) => void }) {
   return (
-    <div className="med-switch" role="radiogroup" aria-label="Read aloud">
+    <div className="med-switch" role="radiogroup" aria-label="Voice">
       <button type="button" role="radio" aria-checked={!textOnly} className={!textOnly ? "is-on" : ""} onClick={() => onChange(false)}>Voice</button>
       <button type="button" role="radio" aria-checked={textOnly} className={textOnly ? "is-on" : ""} onClick={() => onChange(true)}>Text only</button>
     </div>

@@ -2409,6 +2409,26 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
 }
 .med-begin:hover { filter: brightness(1.1); }
 .med-voice-note { margin: 6px 0 0; max-width: 40ch; font-size: 0.86rem; color: #5f6878; }
+.med-title.is-small { font-size: clamp(1.3rem, 4vw, 1.7rem); }
+.med-options { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 14px; width: min(460px, 100%); }
+.med-choose { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.med-choose-label { font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; color: #5f6878; }
+.med-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.med-pills button {
+  min-height: 38px; padding: 0 14px; border-radius: 999px; cursor: pointer; font-size: 0.88rem;
+  background: none; border: 1px solid #1f2633; color: #7d8698;
+}
+.med-pills button:hover { background: #0d121b; }
+.med-pills button.is-on {
+  background: color-mix(in srgb, var(--pd-primary-container) 40%, #0d121b); border-color: color-mix(in srgb, var(--pd-primary) 32%, transparent); color: #c9d0dc;
+}
+.med-choose.is-small { margin-top: -4px; }
+.med-choose.is-small .med-pills button { min-height: 32px; padding: 0 12px; font-size: 0.82rem; }
+.med-progress { width: min(240px, 70%); height: 4px; border-radius: 999px; background: #141a25; overflow: hidden; }
+.med-progress span {
+  display: block; height: 100%; border-radius: inherit; transform-origin: left; transition: transform 0.3s ease;
+  background: color-mix(in srgb, var(--pd-c1) 60%, #8c95a7);
+}
 .med-link { background: none; border: 0; padding: 4px 6px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; color: #8d96a8 !important; }
 .med-ended { gap: 22px; }
 .med-felt { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(560px, 100%); }
@@ -2427,5 +2447,5 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
 }
 @media (prefers-reduced-motion: reduce) {
   .med-say { animation: none; }
-  .med-circle { transition: none; }
+  .med-circle, .med-progress span { transition: none; }
 }

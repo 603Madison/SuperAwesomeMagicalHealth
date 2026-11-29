@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { VOICE_PITCH, VOICE_RATE, chooseVoice } from "./meditation";
 
 /*
- * The browser's side of guided meditation (pages/MeditationPlayer.tsx): reading aloud with a voice
- * on this device only, a soft chime made right here, and keeping the screen awake. Nothing is
- * fetched and nothing leaves the device: no audio files, no cloud voices (lib/meditation.ts's
- * chooseVoice turns those away).
+ * The browser's side of guided meditation (pages/MeditationPlayer.tsx), beside lib/meditationAudio.ts
+ * (the recordings and the background sound): the fallback for a step whose recording can't be
+ * played, read with a voice on this device only (never a cloud voice: lib/meditation.ts's
+ * chooseVoice turns those away), a soft chime made right here, keeping the screen awake, and the
+ * choices remembered in this browser.
  */
 
 export const speechSupported = (): boolean => typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
@@ -70,23 +71,13 @@ export function hush() {
   if (speechSupported()) window.speechSynthesis.cancel();
 }
 
-// ---- The chime ----
-
-/** A sound context, made on a tap (browsers only let a page make sound after one). Null where there's none. */
-export function audioContext(): AudioContext | null {
-  try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    return Ctx ? new Ctx() : null;
-  } catch {
-    return null;
-  }
-}
+// ---- The chime (played through lib/meditationAudio.ts's SoundStage) ----
 
 /**
  * A soft bell, made here from two sine tones that fade out slowly: higher to begin, lower at the
  * end. Quiet, and over in about four seconds.
  */
-export function chime(ctx: AudioContext | null, which: "start" | "end") {
+export function chime(ctx: AudioContext | null, which: "start" | "end", destination?: AudioNode) {
   if (!ctx) return;
   try {
     if (ctx.state === "suspended") void ctx.resume();
@@ -94,7 +85,7 @@ export function chime(ctx: AudioContext | null, which: "start" | "end") {
     const base = which === "start" ? 528 : 396;
     const master = ctx.createGain();
     master.gain.value = 0.18;
-    master.connect(ctx.destination);
+    master.connect(destination ?? ctx.destination);
     for (const [ratio, level] of [[1, 1], [2.01, 0.28], [3, 0.08]] as const) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -143,18 +134,30 @@ export function useWakeLock(on: boolean) {
   }, [on]);
 }
 
-// ---- Voice or text, remembered in this browser ----
+// ---- The voice and the background sound, remembered in this browser ----
 
-const VOICE_KEY = "samh.meditation.voice";
+/**
+ * The recorded voice chosen, or "text" (lib/meditation.ts resolves it against the server's voices).
+ * A new key: the old "samh.meditation.voice" was about the device's voice, which is no longer a choice.
+ */
+const LISTEN_KEY = "samh.meditation.listen";
+const BACKGROUND_KEY = "samh.meditation.background";
+const LEVEL_KEY = "samh.meditation.backgroundLevel";
 
-/** Whether the person chose to read along without the voice, in this browser. */
-export function textOnlyChosen(): boolean {
-  try { return localStorage.getItem(VOICE_KEY) === "text"; } catch { return false; }
+function recall(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
 }
 
-export function chooseTextOnly(textOnly: boolean) {
-  try { localStorage.setItem(VOICE_KEY, textOnly ? "text" : "voice"); } catch { /* this browser just won't remember it */ }
+function remember(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* this browser just won't remember it */ }
 }
+
+export const rememberedListen = () => recall(LISTEN_KEY);
+export const rememberListen = (choice: string) => remember(LISTEN_KEY, choice);
+export const rememberedBackground = () => recall(BACKGROUND_KEY);
+export const rememberBackground = (choice: string) => remember(BACKGROUND_KEY, choice);
+export const rememberedLevel = () => recall(LEVEL_KEY);
+export const rememberLevel = (level: string) => remember(LEVEL_KEY, level);
 
 /** Whether the person asked for less motion (the pacer's words then show without the moving circle). */
 export function useReducedMotion(): boolean {
