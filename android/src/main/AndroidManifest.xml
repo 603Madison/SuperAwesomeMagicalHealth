@@ -73,6 +73,8 @@
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- SuperAwesomeMagicalOrchestrator, to sign in as whoever is signed in there (nothing else is shared with it). -->
+        <package android:name="app.superawesomemagical.orchestrator" />
         <!-- The phone's text-to-speech, for reading meditations aloud (offline voices only). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
