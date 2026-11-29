@@ -10,7 +10,8 @@ import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * What guided meditation keeps on the phone: the scripts (so the player works without the server),
- * the person's choices here (read aloud or text only, fading out at the end), the one used last,
+ * the person's choices here (the voice or text only, the background sound and how loud, fading out
+ * at the end), the one used last,
  * when one last began (so the reminder keeps quiet after it), and the reminder's settings for its
  * alarm. Forgotten on signing out.
  */
@@ -28,10 +29,19 @@ class MeditationStore(context: Context) {
 
     fun meditation(id: String): Meditation? = meditations().firstOrNull { it.id == id }
 
-    /** Read aloud (on until the person chooses text only). */
-    var voice: Boolean
-        get() = prefs.getBoolean(VOICE, true)
-        set(value) = prefs.edit { putBoolean(VOICE, value) }
+    /** The voice chosen: a recorded voice's id ("warm" to start), or [VoiceChoice.TEXT]. Text only chosen before there were recordings stays so. */
+    var voice: String
+        get() = prefs.getString(VOICE_ID, null) ?: if (prefs.getBoolean(VOICE, true)) VoiceChoice.WARM else VoiceChoice.TEXT
+        set(value) = prefs.edit { putString(VOICE_ID, value) }
+
+    /** The background sound under the voice: off to start. */
+    var sound: BackgroundSound
+        get() = prefs.getString(SOUND, null)?.let { s -> BackgroundSound.entries.firstOrNull { it.name == s } } ?: BackgroundSound.OFF
+        set(value) = prefs.edit { putString(SOUND, value.name) }
+
+    var soundLevel: SoundLevel
+        get() = prefs.getString(LEVEL, null)?.let { s -> SoundLevel.entries.firstOrNull { it.name == s } } ?: SoundLevel.QUIET
+        set(value) = prefs.edit { putString(LEVEL, value.name) }
 
     /** When it ends, the screen stays dark and nothing more is said. */
     var fadeOut: Boolean
@@ -54,7 +64,11 @@ class MeditationStore(context: Context) {
 
     private companion object {
         const val SCRIPTS = "scripts"
+        /** Read aloud or not, from before there were recorded voices: only read now. */
         const val VOICE = "voice"
+        const val VOICE_ID = "voiceId"
+        const val SOUND = "sound"
+        const val LEVEL = "soundLevel"
         const val FADE = "fadeOut"
         const val LAST = "last"
         const val STARTED = "startedAt"

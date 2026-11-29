@@ -1,6 +1,8 @@
 package com.health.app.ui.meditation
 
 import com.health.api.Meditation
+import com.health.api.MeditationClip
+import com.health.api.MeditationVoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -14,14 +16,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
- * Playing a meditation: for each step, its words (read aloud, or shown for as long as reading them
- * would take), then its breathing pacer, then its quiet; a chime at the start and (unless it's to
- * fade out) at the end. Pausing holds everything where it is; words cut off by a pause are read
- * again from the start of the step. Kept apart from Android (the voice and the chime come in as
- * [Speaker] and [Chimes]) so it's tested with a virtual clock.
+ * Playing a meditation: for each step, its words (its recording in the chosen voice played to its
+ * end; else read by the phone's own voice; else shown for as long as reading them would take), then
+ * its breathing pacer, then its quiet; a chime at the start and (unless it's to fade out) at the
+ * end. Pausing holds everything where it is; words cut off by a pause are heard again from the
+ * start of the step. Kept apart from Android (the recordings, the phone's voice and the chime come
+ * in as [ClipPlayer], [Speaker] and [Chimes]) so it's tested with a virtual clock.
  */
 
-/** Reads words aloud. */
+/** Plays a step's recording. */
+interface ClipPlayer {
+    /** Plays [clip] in [voice] to its end: true once it has, false if it was stopped or couldn't be played. */
+    suspend fun play(voice: String, clip: MeditationClip): Boolean
+
+    /** Stops at once ([play] then answers false). */
+    fun stop()
+}
+
+/** Reads words aloud: the phone's own voice, only for a step whose recording can't play. */
 interface Speaker {
     /** Reads [text]; true once it's been read to the end, false if it was stopped or couldn't be. */
     suspend fun say(text: String): Boolean
@@ -35,9 +47,8 @@ fun interface Chimes {
     suspend fun chime()
 }
 
-/** How it's being read: aloud, as text only (the person's choice), or text only for want of an offline voice. */
-/** VOICE_FAILED: the phone's voice didn't read a step (it never started, or never said it had finished), so it's words only until turned on again. */
-enum class VoiceMode { VOICE, TEXT_ONLY, NO_OFFLINE_VOICE, VOICE_FAILED }
+/** How the step on now is heard: its recording, the phone's voice (the recording couldn't play), or words only. */
+enum class Heard { CLIP, DEVICE, WORDS }
 
 enum class PlayerPhase { PLAYING, PAUSED, ENDED }
 
@@ -58,35 +69,58 @@ data class PlayerState(
     val activeMs: Long = 0L,
     /** Heard to the end (false when stopped). */
     val finished: Boolean = false,
-    val voice: VoiceMode = VoiceMode.VOICE,
+    /** The voice chosen: a recorded voice's id, or [VoiceChoice.TEXT]. */
+    val voice: String = VoiceChoice.WARM,
+    /** The recorded voices it can be heard in, the default first. */
+    val voices: List<MeditationVoice> = VoiceChoice.RECORDED,
+    /** How the last words were heard; [Heard.WORDS] with a voice chosen means it couldn't be heard. */
+    val heard: Heard = Heard.CLIP,
+    /** A recording (or the phone's voice) is playing now: the background sound turns down a little. */
+    val speaking: Boolean = false,
+    val sound: BackgroundSound = BackgroundSound.OFF,
+    val soundLevel: SoundLevel = SoundLevel.QUIET,
     val fadeOut: Boolean = false,
 ) {
     val minutesSpent: Double get() = activeMs / 60_000.0
+
+    /** A voice was chosen but these words couldn't be heard: they're on screen instead. */
+    val wordsOnly: Boolean get() = voice != VoiceChoice.TEXT && heard == Heard.WORDS
 }
 
 class MeditationEngine(
     private val meditation: Meditation,
+    private val clips: ClipPlayer?,
     private val speaker: Speaker?,
     private val chimes: Chimes,
     private val clock: () -> Long,
-    voice: VoiceMode,
+    voice: String,
     fadeOut: Boolean,
+    sound: BackgroundSound = BackgroundSound.OFF,
+    soundLevel: SoundLevel = SoundLevel.QUIET,
     /** Told once, when it ends or is stopped. */
     private val onEnd: (PlayerState) -> Unit = {},
 ) {
-    private val timeline = MeditationPlan.timeline(meditation.steps)
+    private val voices = meditation.voices.ifEmpty { VoiceChoice.RECORDED }
+    private var timeline = MeditationPlan.timeline(meditation.steps, VoiceChoice.valid(voice, voices))
     private val _state = MutableStateFlow(
         PlayerState(
             meditation.id, meditation.title, meditation.minutes,
             say = MeditationPlan.sayAt(meditation.steps, 0),
             secondsLeft = MeditationPlan.total(timeline),
-            voice = if (speaker == null && voice == VoiceMode.VOICE) VoiceMode.NO_OFFLINE_VOICE else voice,
+            voice = VoiceChoice.valid(voice, voices),
+            voices = voices,
+            heard = if (VoiceChoice.valid(voice, voices) == VoiceChoice.TEXT) Heard.WORDS else Heard.CLIP,
+            sound = sound,
+            soundLevel = soundLevel,
             fadeOut = fadeOut,
         ),
     )
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     private val paused = MutableStateFlow(false)
+
+    /** Counts changes of voice, so words being heard in the old one stop and start again in the new. */
+    private val voiceChanges = MutableStateFlow(0)
     private var startedAt = 0L
     private var pausedTotal = 0L
     private var pausedSince = 0L
@@ -94,6 +128,9 @@ class MeditationEngine(
     private var segmentStart = 0L
     private var job: Job? = null
     private var ended = false
+
+    /** The phone's voice failed once: words only from then on, when a recording can't play. */
+    private var deviceFailed = false
 
     /** Time gone on, pauses left out. */
     private fun active(): Long {
@@ -108,18 +145,17 @@ class MeditationEngine(
         return scope.launch {
             val ticker = launch { tick() }
             chimes.chime()
-            timeline.forEachIndexed { i, segment ->
-                index = i
+            while (index < timeline.size) {
                 segmentStart = active()
                 show()
-                when (segment) {
-                    is Segment.Speak -> speak(segment)
+                when (val segment = timeline[index]) {
+                    is Segment.Speak -> speak()
                     is Segment.Breathe, is Segment.Pause -> wait((segment.seconds * 1000).toLong())
                 }
+                index++
             }
-            index = timeline.size
             ticker.cancel()
-            _state.update { it.copy(breath = null, secondsLeft = 0.0) }
+            _state.update { it.copy(breath = null, secondsLeft = 0.0, speaking = false) }
             if (!_state.value.fadeOut) chimes.chime()
             end(finished = true)
         }.also { job = it }
@@ -129,8 +165,8 @@ class MeditationEngine(
         if (paused.value || ended) return
         pausedSince = clock()
         paused.value = true
-        speaker?.stop()
-        _state.update { it.copy(phase = PlayerPhase.PAUSED, activeMs = active()) }
+        hush()
+        _state.update { it.copy(phase = PlayerPhase.PAUSED, activeMs = active(), speaking = false) }
     }
 
     fun resume() {
@@ -144,30 +180,39 @@ class MeditationEngine(
     fun stop() {
         if (ended) return
         if (paused.value) resume()
-        speaker?.stop()
+        hush()
         val running = job
         end(finished = false)
         running?.cancel()
     }
 
-    /** Read aloud, or text only: from the words on now. */
-    fun setVoice(on: Boolean) {
-        val mode = when {
-            !on -> VoiceMode.TEXT_ONLY
-            speaker == null -> VoiceMode.NO_OFFLINE_VOICE
-            else -> VoiceMode.VOICE
-        }
-        if (mode == _state.value.voice) return
-        _state.update { it.copy(voice = mode) }
-        if (mode != VoiceMode.VOICE) speaker?.stop()
+    /** A recorded voice's id, or [VoiceChoice.TEXT]: from the words on now, which start again in the new voice. */
+    fun setVoice(voice: String) {
+        val chosen = VoiceChoice.valid(voice, voices)
+        if (chosen == _state.value.voice) return
+        timeline = MeditationPlan.timeline(meditation.steps, chosen)
+        _state.update { it.copy(voice = chosen, heard = if (chosen == VoiceChoice.TEXT) Heard.WORDS else it.heard) }
+        voiceChanges.value++
+        hush()
+        // Words being heard start again, in the new voice.
+        if (timeline.getOrNull(index) is Segment.Speak) segmentStart = active()
+        if (!paused.value) show()
     }
 
     fun setFadeOut(on: Boolean) = _state.update { it.copy(fadeOut = on) }
 
+    /** The background sound (the service plays it; this only keeps the choice with the rest). */
+    fun setSound(sound: BackgroundSound, level: SoundLevel = _state.value.soundLevel) = _state.update { it.copy(sound = sound, soundLevel = level) }
+
+    private fun hush() {
+        clips?.stop()
+        speaker?.stop()
+    }
+
     private fun end(finished: Boolean) {
         if (ended) return
         ended = true
-        _state.update { it.copy(phase = PlayerPhase.ENDED, finished = finished, activeMs = active(), breath = null) }
+        _state.update { it.copy(phase = PlayerPhase.ENDED, finished = finished, activeMs = active(), breath = null, speaking = false) }
         onEnd(_state.value)
     }
 
@@ -207,33 +252,68 @@ class MeditationEngine(
         }
     }
 
-    /** Reads a step's words, or (text only) shows them for as long as they'd take to read. */
-    private suspend fun speak(segment: Segment.Speak) {
-        val estimate = (segment.seconds * 1000).toLong()
+    /**
+     * Something heard that may never say it's done (a recording that stalls, a phone voice that
+     * takes the words and never reads them): stopped on pausing or a change of voice, and given up
+     * on past twice the time it should take (and a little). Null when it was given up on.
+     */
+    private suspend fun heard(seconds: Double, stop: () -> Unit, play: suspend () -> Boolean): Boolean? = coroutineScope {
+        val changes = voiceChanges.value
+        val watch = launch {
+            launch { paused.first { it }; stop() }
+            voiceChanges.first { it != changes }
+            stop()
+        }
+        _state.update { it.copy(speaking = true) }
+        val done = withTimeoutOrNull((seconds * 2_000).toLong() + GRACE_MS) { play() }
+        _state.update { it.copy(speaking = false) }
+        watch.cancel()
+        if (done == null) stop()
+        done
+    }
+
+    /** Whether it was interrupted (paused, or the voice changed) rather than failing: the step's words start again. */
+    private fun interrupted(changes: Int) = paused.value || voiceChanges.value != changes
+
+    /** A step's words: its recording, else the phone's voice, else shown for as long as they'd take to read. */
+    private suspend fun speak() {
         while (true) {
             if (paused.value) paused.first { !it }
-            val voice = speaker
-            if (voice == null || _state.value.voice != VoiceMode.VOICE) {
-                wait((estimate - (active() - segmentStart)).coerceAtLeast(0))
-                return
+            val segment = timeline.getOrNull(index) as? Segment.Speak ?: return
+            val voice = _state.value.voice
+            val changes = voiceChanges.value
+            if (voice == VoiceChoice.TEXT) {
+                _state.update { it.copy(heard = Heard.WORDS) }
+                return wait(((segment.seconds * 1000).toLong() - (active() - segmentStart)).coerceAtLeast(0))
             }
-            // Never waits on the phone's voice for ever: some engines take the words and never read
-            // them, or never say they've finished. Past twice the time the words take (and a little),
-            // it carries on with the words shown.
-            val done = coroutineScope {
-                val watch = launch { paused.first { it }; voice.stop() }
-                val read = withTimeoutOrNull(estimate * 2 + SAY_GRACE_MS) { voice.say(segment.text) }
-                watch.cancel()
-                if (read == null) voice.stop()
-                read
+            val clip = segment.clip
+            if (clip != null && clips != null) {
+                if (heard(clip.seconds, clips::stop) { clips.play(voice, clip) } == true) {
+                    _state.update { it.copy(heard = Heard.CLIP) }
+                    return
+                }
+                if (interrupted(changes)) {
+                    segmentStart = active()
+                    continue
+                }
             }
-            if (done == true) return
-            // Paused (read again on resuming), turned to text only (shown for the rest), or the voice failed.
-            if (!paused.value && _state.value.voice == VoiceMode.VOICE) {
-                _state.update { it.copy(voice = VoiceMode.VOICE_FAILED) }
-                wait((estimate - (active() - segmentStart)).coerceAtLeast(0))
-                return
+            // The recording couldn't play (or there's none in this voice): the phone's own voice, quietly instead.
+            val device = speaker
+            if (device != null && !deviceFailed) {
+                val reading = MeditationPlan.speakSeconds(segment.text)
+                if (heard(reading, device::stop) { device.say(segment.text) } == true) {
+                    _state.update { it.copy(heard = Heard.DEVICE) }
+                    return
+                }
+                if (interrupted(changes)) {
+                    segmentStart = active()
+                    continue
+                }
+                deviceFailed = true
             }
+            // Words only, for as long as the recording would have taken.
+            _state.update { it.copy(heard = Heard.WORDS) }
+            return wait(((segment.seconds * 1000).toLong() - (active() - segmentStart)).coerceAtLeast(0))
         }
     }
 
@@ -241,6 +321,6 @@ class MeditationEngine(
         const val TICK_MS = 1_000L
         const val BREATH_TICK_MS = 100L
         const val WAIT_STEP_MS = 250L
-        const val SAY_GRACE_MS = 8_000L
+        const val GRACE_MS = 8_000L
     }
 }

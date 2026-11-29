@@ -2,10 +2,12 @@ package com.health.app.ui.meditation
 
 import com.health.api.BreathPacing
 import com.health.api.Meditation
+import com.health.api.MeditationClip
 import com.health.api.MeditationKind
 import com.health.api.MeditationSession
 import com.health.api.MeditationStep
 import com.health.api.MeditationSummary
+import com.health.api.MeditationVoice
 import com.health.app.attempt
 import com.health.app.ui.Format
 import java.time.Instant
@@ -23,9 +25,10 @@ import kotlin.math.sin
 
 /*
  * Guided meditation on the phone, in plain Kotlin so it's tested without one: how a meditation
- * plays (its timeline, the time left, the breathing pacer), which of the phone's voices reads it
- * (only ever one that works offline), the chime, when the nightly reminder goes, and the words the
- * page uses.
+ * plays (its timeline in the chosen voice, the time left, the breathing pacer), the voices to
+ * choose from, which recordings to keep, the background sound's choices, which of the phone's own
+ * voices reads a step when its recording can't play (only ever one that works offline), the chime,
+ * when the nightly reminder goes, and the words the page uses.
  */
 
 /** One part of playing a meditation, in order: a step's words, its breathing, then its quiet. */
@@ -36,7 +39,8 @@ sealed interface Segment {
     /** About how long it takes, in seconds. */
     val seconds: Double
 
-    data class Speak(override val step: Int, val text: String, override val seconds: Double) : Segment
+    /** A step's words: its recording in the chosen voice ([clip], played to its end), else read by the phone, or shown. */
+    data class Speak(override val step: Int, val text: String, override val seconds: Double, val clip: MeditationClip? = null) : Segment
     data class Breathe(override val step: Int, val pacing: BreathPacing, override val seconds: Double) : Segment
     data class Pause(override val step: Int, override val seconds: Double) : Segment
 }
@@ -48,10 +52,17 @@ object MeditationPlan {
     /** About how long [text] takes to read at the calm pace (a second at least). */
     fun speakSeconds(text: String): Double = max(1.0, text.split(Regex("\\s+")).count { it.isNotBlank() } / WORDS_PER_SECOND)
 
-    /** Each step: its words, then (with a pacer) its breaths, then its quiet. Nothing of no length. */
-    fun timeline(steps: List<MeditationStep>): List<Segment> = steps.flatMapIndexed { i, step ->
+    /**
+     * Each step: its words, then (with a pacer) its breaths, then its quiet. Nothing of no length.
+     * In [voice] (a recorded voice's id) the words take as long as their recording plays; text only
+     * ([VoiceChoice.TEXT]), or a step not recorded in that voice, as long as reading them would.
+     */
+    fun timeline(steps: List<MeditationStep>, voice: String = VoiceChoice.TEXT): List<Segment> = steps.flatMapIndexed { i, step ->
         buildList {
-            if (step.say.isNotBlank()) add(Segment.Speak(i, step.say.trim(), speakSeconds(step.say)))
+            if (step.say.isNotBlank()) {
+                val clip = if (voice == VoiceChoice.TEXT) null else step.audio[voice]?.takeIf { it.seconds > 0 && ClipPlan.safe(voice, it.file) }
+                add(Segment.Speak(i, step.say.trim(), clip?.seconds ?: speakSeconds(step.say), clip))
+            }
             step.breath?.let { b -> Pacer.seconds(b).takeIf { it > 0 }?.let { add(Segment.Breathe(i, b, it.toDouble())) } }
             if (step.pauseSeconds > 0) add(Segment.Pause(i, step.pauseSeconds.toDouble()))
         }
@@ -84,6 +95,74 @@ object MeditationPlan {
     /** The words on screen for [step]: its own, or the last step's that had any. */
     fun sayAt(steps: List<MeditationStep>, step: Int): String =
         (step.coerceAtMost(steps.lastIndex) downTo 0).firstNotNullOfOrNull { steps.getOrNull(it)?.say?.takeIf(String::isNotBlank) }.orEmpty()
+}
+
+/** The voices offered: the recorded ones the server lists (the default first), then text only. */
+object VoiceChoice {
+    /** Words on screen, nothing read aloud. */
+    const val TEXT = "text"
+
+    /** The default recorded voice. */
+    const val WARM = "warm"
+
+    /** What the server records every meditation in, for when it hasn't said (an older copy kept on the phone). */
+    val RECORDED = listOf(MeditationVoice(WARM, "Warm"), MeditationVoice("soft", "Soft, almost a whisper"))
+
+    /** The choices, in order: each recorded voice, then "Text only". */
+    fun options(voices: List<MeditationVoice>): List<MeditationVoice> = voices.ifEmpty { RECORDED } + MeditationVoice(TEXT, "Text only")
+
+    /** [chosen] while it's still offered, else the default (the first recorded voice). */
+    fun valid(chosen: String?, voices: List<MeditationVoice>): String {
+        val offered = options(voices)
+        return chosen?.takeIf { c -> offered.any { it.id == c } } ?: offered.first().id
+    }
+}
+
+/** The recordings a meditation plays in a voice, and which to keep on the phone. */
+object ClipPlan {
+    /** A recording's name as the server gives it: only ever this (nothing else becomes a file or an address). */
+    private val NAME = Regex("^[0-9a-f]{8,64}\\.mp3$")
+    private val VOICE = Regex("^[a-z0-9-]{1,32}$")
+
+    fun safe(voice: String, file: String): Boolean = VOICE.matches(voice) && NAME.matches(file)
+
+    /** Each recording [meditation] plays in [voice], once: from step [from] on first (where it's playing now), then the steps before. */
+    fun clips(meditation: Meditation, voice: String, from: Int = 0): List<MeditationClip> {
+        if (voice == VoiceChoice.TEXT) return emptyList()
+        val order = meditation.steps.indices.sortedBy { if (it >= from) it - from else meditation.steps.size + it }
+        return order.mapNotNull { i -> meditation.steps[i].takeIf { it.say.isNotBlank() }?.audio?.get(voice)?.takeIf { safe(voice, it.file) } }.distinctBy { it.file }
+    }
+
+    /** All the recordings kept on the phone come to no more than this (every meditation in both voices is about 15 MB). */
+    const val KEEP_BYTES = 48L * 1024 * 1024
+
+    /** A recording kept: its name, its size and when it was last played (or fetched). */
+    data class Kept(val name: String, val bytes: Long, val used: Long)
+
+    /** Which to let go so the rest fit in [cap]: the longest unplayed first, never one of [keep] (the meditation about to play). */
+    fun trim(kept: List<Kept>, keep: Set<String>, cap: Long = KEEP_BYTES): List<String> {
+        var total = kept.sumOf { it.bytes }
+        val drop = mutableListOf<String>()
+        for (k in kept.filter { it.name !in keep }.sortedBy { it.used }) {
+            if (total <= cap) break
+            drop += k.name
+            total -= k.bytes
+        }
+        return drop
+    }
+}
+
+/** The soft sound under the voice, made on the phone (nothing is downloaded). */
+enum class BackgroundSound(val label: String) {
+    OFF("Off"),
+    RAIN("Soft rain"),
+    HUM("Low hum"),
+}
+
+/** How loud the background sound is, always well under the voice: [gain] of full scale, for a sound averaging about a third of it. */
+enum class SoundLevel(val label: String, val gain: Double) {
+    QUIET("Quiet", 0.075),
+    SOFTER("Softer", 0.04),
 }
 
 /** A breath's three parts; a pacer without a rest has only two. */

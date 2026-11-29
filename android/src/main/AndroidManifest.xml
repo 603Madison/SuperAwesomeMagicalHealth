@@ -24,8 +24,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!--
-        Guided meditation going on with the screen off: a foreground service that plays (the
-        phone's own offline voice and a chime made in the app; nothing is streamed).
+        Guided meditation going on with the screen off: a foreground service that plays (recordings
+        kept on the phone from your own server, a chime and background sound made in the app).
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
@@ -75,7 +75,7 @@
         <package android:name="com.google.android.apps.healthdata" />
         <!-- SuperAwesomeMagicalOrchestrator, to sign in as whoever is signed in there (nothing else is shared with it). -->
         <package android:name="app.superawesomemagical.orchestrator" />
-        <!-- The phone's text-to-speech, for reading meditations aloud (offline voices only). -->
+        <!-- The phone's text-to-speech, only for a meditation step whose recording can't play (offline voices only). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>

@@ -32,7 +32,9 @@ import com.health.app.ui.meditation.PacerPoint
 import com.health.app.ui.meditation.PlayerActions
 import com.health.app.ui.meditation.PlayerPhase
 import com.health.app.ui.meditation.PlayerState
-import com.health.app.ui.meditation.VoiceMode
+import com.health.app.ui.meditation.BackgroundSound
+import com.health.app.ui.meditation.Heard
+import com.health.app.ui.meditation.SoundLevel
 import com.health.app.ui.theme.HealthTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,8 +50,9 @@ import java.time.ZoneId
 import java.util.Locale
 
 /**
- * Guided meditation: the Meditation page (light and dark), and the player, always dark and dim, in
- * the middle of a step, in a breathing step (and still, for less motion), without an offline voice,
+ * Guided meditation: the Meditation page (light and dark), and the player, always dark and dim:
+ * getting ready, in the middle of a step, with its voice and sound choices open, in a breathing step
+ * (and still, for less motion, with words only where the voice couldn't play),
  * and at the end asking how it felt. PNGs in android/build/outputs/screenshots as meditation_*.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -115,8 +118,8 @@ class MeditationScreenshotTest {
         }
     }
 
-    private fun renderPlayer(state: PlayerState?, still: Boolean = false, askFelt: Boolean = false, actions: PlayerActions = PlayerActions()) {
-        compose.setContent { Player { MeditationPlayerScreen(state, still, askFelt, actions) } }
+    private fun renderPlayer(state: PlayerState?, still: Boolean = false, askFelt: Boolean = false, actions: PlayerActions = PlayerActions(), soundOpen: Boolean = false) {
+        compose.setContent { Player { MeditationPlayerScreen(state, still, askFelt, actions, soundOpen) } }
     }
 
     @Composable
@@ -152,6 +155,11 @@ class MeditationScreenshotTest {
         shows("Stopped partway")
         shows("Remind me to wind down")
         shows("9:30")
+        shows("Voice and sound")
+        shows("Soft, almost a whisper")
+        shows("Soft rain")
+        // Off to start: no level until there's a sound.
+        assertEquals(0, compose.onAllNodesWithText("Softer").fetchSemanticsNodes().size)
         compose.onNodeWithContentDescription("Back").assertExists()
         save("meditation_page_light")
     }
@@ -165,7 +173,7 @@ class MeditationScreenshotTest {
     @Test
     @Config(qualifiers = "w411dp-h2400dp-xxhdpi")
     fun pageDarkFull() {
-        renderPage(dark = true, page.copy(summary = summary.copy(insights = emptyList(), weekMinutes = 0.0), sessions = emptyList(), settings = MeditationSettings()))
+        renderPage(dark = true, page.copy(summary = summary.copy(insights = emptyList(), weekMinutes = 0.0), sessions = emptyList(), settings = MeditationSettings(), sound = BackgroundSound.HUM, soundLevel = SoundLevel.SOFTER))
         shows("Nothing yet this week")
         assertEquals(0, compose.onAllNodesWithText("Sleep after meditating").fetchSemanticsNodes().size)
         shows("Nothing here yet")
@@ -186,8 +194,45 @@ class MeditationScreenshotTest {
         shows("yes, that happened")
         compose.onNodeWithContentDescription("Pause").assertExists()
         compose.onNodeWithContentDescription("Stop and go back").assertExists()
-        shows("Then fade out")
+        // The choices wait under Sound, so the bedtime screen stays calm.
+        assertEquals(0, compose.onAllNodesWithText("Then fade out").fetchSemanticsNodes().size)
+        shows("Sound")
         save("meditation_player_step")
+    }
+
+    @Test
+    fun playerSoundChoices() {
+        val chose = mutableListOf<Any>()
+        renderPlayer(
+            playing.copy(voice = "soft", sound = BackgroundSound.RAIN, soundLevel = SoundLevel.SOFTER, speaking = true),
+            actions = PlayerActions(voice = { chose += it }, sound = { chose += it }, level = { chose += it }),
+            soundOpen = true,
+        )
+        shows("Voice")
+        shows("Warm")
+        shows("Soft, almost a whisper")
+        shows("Text only")
+        shows("Background sound")
+        shows("Low hum")
+        shows("Quiet")
+        shows("very low under the voice")
+        shows("Then fade out")
+        save("meditation_player_sound")
+        compose.onNodeWithText("Warm").performClick()
+        compose.onNodeWithText("Low hum").performClick()
+        compose.onNodeWithText("Quiet").performClick()
+        compose.onNodeWithText("Off").performClick()
+        assertEquals(listOf("warm", BackgroundSound.HUM, SoundLevel.QUIET, BackgroundSound.OFF), chose)
+    }
+
+    @Test
+    fun playerGettingReady() {
+        var back = false
+        renderPlayer(null, actions = PlayerActions(back = { back = true }))
+        shows("Getting ready…")
+        save("meditation_player_ready")
+        compose.onNodeWithContentDescription("Stop and go back").performClick()
+        assertTrue(back)
     }
 
     private val breathing = PlayerState(
@@ -206,10 +251,10 @@ class MeditationScreenshotTest {
 
     @Test
     fun playerBreathingStill() {
-        renderPlayer(breathing.copy(breath = PacerPoint(3, BreathPhase.OUT, 0.3f, 6), phase = PlayerPhase.PAUSED, voice = VoiceMode.NO_OFFLINE_VOICE), still = true)
+        renderPlayer(breathing.copy(breath = PacerPoint(3, BreathPhase.OUT, 0.3f, 6), phase = PlayerPhase.PAUSED, heard = Heard.WORDS), still = true)
         shows("Breathe out")
         shows("Paused")
-        shows("no offline voice")
+        shows("couldn't play just here")
         compose.onNodeWithContentDescription("Resume").assertExists()
         save("meditation_player_still_no_voice")
     }

@@ -19,6 +19,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,10 +35,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -50,7 +55,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,17 +68,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.health.api.Fields
+import com.health.api.MeditationVoice
 import com.health.app.attempt
 import com.health.app.container
 import com.health.app.net.meditations
 import com.health.app.net.updateMeditationSession
-import com.health.app.ui.components.SegmentedChoice
 import com.health.app.ui.modules.fieldShown
 import com.health.app.ui.theme.HealthTheme
 import com.health.app.ui.theme.reduceMotion
@@ -80,9 +89,9 @@ import kotlinx.coroutines.launch
  * The player, full screen and made for bedtime: always dark and very dim, whatever the theme, with
  * the words large and calm. A breathing step's pacer is a circle growing and shrinking slowly with
  * "Breathe in" and "Breathe out" (just the words where the phone asks for less motion). Pause,
- * Stop and the time left; read aloud or text only (remembered here); and, if chosen, a fade to
- * black at the end with nothing more said. The playing itself is MeditationService's, so it goes
- * on with the screen off and this page can come and go.
+ * Stop and the time left; under Sound, the voice (or text only), the background sound and, if
+ * chosen, a fade to black at the end with nothing more said (all remembered here). The playing
+ * itself is MeditationService's, so it goes on with the screen off and this page can come and go.
  */
 
 /** The player's colours: near black, the words in a dim slate, a muted violet for the pacer and buttons. */
@@ -135,7 +144,8 @@ class MeditationActivity : ComponentActivity() {
         val store = MeditationStore(this)
         lifecycleScope.launch {
             if (store.meditation(id) == null) attempt { container.api.meditations() }.onSuccess(store::saveMeditations)
-            if (store.meditation(id) == null || !MeditationService.start(this@MeditationActivity, id, store.voice, store.fadeOut)) {
+            val meditation = store.meditation(id)
+            if (meditation == null || !MeditationService.start(this@MeditationActivity, id, VoiceChoice.valid(store.voice, meditation.voices), store.fadeOut)) {
                 Toast.makeText(this@MeditationActivity, "Couldn't open that meditation. Check the connection and try again.", Toast.LENGTH_LONG).show()
                 finish()
             }
@@ -162,11 +172,12 @@ class PlayerActions(
     val pause: () -> Unit = {},
     val resume: () -> Unit = {},
     val stop: () -> Unit = {},
-    val voice: (Boolean) -> Unit = {},
+    val voice: (String) -> Unit = {},
+    val sound: (BackgroundSound) -> Unit = {},
+    val level: (SoundLevel) -> Unit = {},
     val fadeOut: (Boolean) -> Unit = {},
     val felt: (Int) -> Unit = {},
     val close: () -> Unit = {},
-    val voiceSettings: () -> Unit = {},
 )
 
 @Composable
@@ -195,7 +206,9 @@ private fun PlayerRoute(onClose: () -> Unit) {
             pause = { MeditationPlayback.pause() },
             resume = { MeditationPlayback.resume() },
             stop = { MeditationPlayback.stop() },
-            voice = { on -> store.voice = on; MeditationPlayback.setVoice(on) },
+            voice = { v -> store.voice = v; MeditationPlayback.setVoice(v) },
+            sound = { s -> store.sound = s; MeditationPlayback.setSound(s, store.soundLevel) },
+            level = { l -> store.soundLevel = l; MeditationPlayback.setSound(store.sound, l) },
             fadeOut = { on -> store.fadeOut = on; MeditationPlayback.setFadeOut(on) },
             felt = { value ->
                 saved?.let { session ->
@@ -209,27 +222,38 @@ private fun PlayerRoute(onClose: () -> Unit) {
                 onClose()
             },
             close = onClose,
-            voiceSettings = {
-                attempt { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure { c.tell("Look for text-to-speech in your phone's settings") }
-            },
         ),
     )
 }
 
-/** The player from [state] (null while it gets ready): drawn the same in the app and in screenshots. */
+/**
+ * The player from [state] (null while it gets ready: the recordings are fetched first, unless
+ * they're on the phone already): drawn the same in the app and in screenshots. [soundOpen]: the
+ * voice and sound choices open to start with.
+ */
 @Composable
-fun MeditationPlayerScreen(state: PlayerState?, still: Boolean, askFelt: Boolean, actions: PlayerActions) {
+fun MeditationPlayerScreen(state: PlayerState?, still: Boolean, askFelt: Boolean, actions: PlayerActions, soundOpen: Boolean = false) {
     Box(Modifier.fillMaxSize().background(Night.background)) {
         when {
-            state == null -> Text(
-                "Getting ready…", style = MaterialTheme.typography.bodyLarge, color = Night.quiet,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            state == null -> GettingReady(actions.back)
             state.phase == PlayerPhase.ENDED && state.finished && state.fadeOut -> FadedOut(actions.close)
             state.phase == PlayerPhase.ENDED -> Ended(askFelt, actions)
-            else -> Playing(state, still, actions)
+            else -> Playing(state, still, actions, soundOpen)
         }
+    }
+}
+
+/** A moment while the recordings come (they're kept, so next time it's quicker). */
+@Composable
+private fun GettingReady(onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().systemBarsPadding()) {
+        IconButton(onClick = onBack, modifier = Modifier.padding(start = 16.dp, top = 4.dp)) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Stop and go back", tint = Night.quiet)
+        }
+        Text(
+            "Getting ready…", style = MaterialTheme.typography.bodyLarge, color = Night.quiet,
+            modifier = Modifier.align(Alignment.Center).semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 
@@ -244,7 +268,7 @@ private fun FadedOut(onClose: () -> Unit) {
 }
 
 @Composable
-private fun Playing(state: PlayerState, still: Boolean, actions: PlayerActions) {
+private fun Playing(state: PlayerState, still: Boolean, actions: PlayerActions, soundOpen: Boolean) {
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = actions.back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Stop and go back", tint = Night.quiet) }
@@ -276,9 +300,14 @@ private fun Playing(state: PlayerState, still: Boolean, actions: PlayerActions) 
                 )
             }
         }
-        if (state.voice == VoiceMode.NO_OFFLINE_VOICE) NoVoiceNote(actions.voiceSettings)
-        if (state.voice == VoiceMode.VOICE_FAILED) NoVoiceNote(actions.voiceSettings, failed = true)
-        Controls(state, actions)
+        if (state.wordsOnly) {
+            Text(
+                "The voice couldn't play just here, so it's words for now.",
+                style = MaterialTheme.typography.bodySmall, color = Night.quiet, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
+        }
+        Controls(state, actions, soundOpen)
     }
 }
 
@@ -302,23 +331,32 @@ private fun BreathCircle(point: PacerPoint, still: Boolean) {
     }
 }
 
-/** No offline voice on this phone: words on screen instead, and where to get a voice. */
+/** Stop, Pause (or Resume) and Sound; Sound opens the voice, the background sound and fading out, below. */
 @Composable
-private fun NoVoiceNote(onSettings: () -> Unit, failed: Boolean = false) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            if (failed) "Your phone's voice didn't read that, so it's words only for now. Turn Voice on to try again, or check your phone's text-to-speech settings."
-            else "There's no offline voice on this phone yet, so it's words only. You can download one in your phone's text-to-speech settings.",
-            style = MaterialTheme.typography.bodySmall, color = Night.quiet, textAlign = TextAlign.Center,
-        )
-        TextButton(onClick = onSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("Text-to-speech settings") }
-    }
-}
-
-@Composable
-private fun Controls(state: PlayerState, actions: PlayerActions) {
+private fun Controls(state: PlayerState, actions: PlayerActions, soundOpen: Boolean) {
     val paused = state.phase == PlayerPhase.PAUSED
+    var open by rememberSaveable { mutableStateOf(soundOpen) }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (open) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MeditationSoundChoices(
+                    state.voice, state.voices, state.sound, state.soundLevel,
+                    actions.voice, actions.sound, actions.level,
+                    text = Night.text, quiet = Night.quiet,
+                )
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { actions.fadeOut(!state.fadeOut) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Then fade out", style = MaterialTheme.typography.bodyLarge, color = Night.text)
+                        Text("At the end, the screen stays dark", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = state.fadeOut, onCheckedChange = actions.fadeOut)
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 TextButton(onClick = actions.stop, modifier = Modifier.heightIn(min = 48.dp)) { Text("Stop", color = Night.quiet) }
@@ -331,20 +369,60 @@ private fun Controls(state: PlayerState, actions: PlayerActions) {
             ) {
                 Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (paused) "Resume" else "Pause", Modifier.size(32.dp))
             }
-            Spacer(Modifier.weight(1f))
-        }
-        val voiceOn = state.voice != VoiceMode.TEXT_ONLY && state.voice != VoiceMode.VOICE_FAILED
-        SegmentedChoice(listOf(true, false), voiceOn, { if (it) "Voice" else "Text only" }, actions.voice, Modifier.padding(horizontal = 24.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 48.dp).clickable { actions.fadeOut(!state.fadeOut) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Then fade out", style = MaterialTheme.typography.bodyLarge, color = Night.text)
-                Text("At the end, the screen stays dark", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                TextButton(
+                    onClick = { open = !open },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = if (open) "Open" else "Closed" },
+                ) {
+                    Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp), tint = Night.quiet)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sound", color = Night.quiet)
+                }
             }
-            Spacer(Modifier.width(12.dp))
-            Switch(checked = state.fadeOut, onCheckedChange = actions.fadeOut)
+        }
+    }
+}
+
+/**
+ * The voice ("Warm", "Soft, almost a whisper" or "Text only") and the background sound (off, soft
+ * rain or a low hum, and how loud): on the player, and on the Meditation page.
+ */
+@Composable
+fun MeditationSoundChoices(
+    voice: String,
+    voices: List<MeditationVoice>,
+    sound: BackgroundSound,
+    level: SoundLevel,
+    onVoice: (String) -> Unit,
+    onSound: (BackgroundSound) -> Unit,
+    onLevel: (SoundLevel) -> Unit,
+    text: Color = MaterialTheme.colorScheme.onSurface,
+    quiet: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Voice", style = MaterialTheme.typography.titleSmall, color = text, modifier = Modifier.semantics { heading() })
+        Chips(VoiceChoice.options(voices), { it.id == voice }, { it.label }, { onVoice(it.id) })
+        Text("Background sound", style = MaterialTheme.typography.titleSmall, color = text, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+        Chips(BackgroundSound.entries, { it == sound }, { it.label }, onSound)
+        if (sound != BackgroundSound.OFF) {
+            Chips(SoundLevel.entries, { it == level }, { it.label }, onLevel)
+            Text("Made on your phone, very low under the voice", style = MaterialTheme.typography.bodySmall, color = quiet)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Chips(options: List<T>, selected: (T) -> Boolean, label: (T) -> String, onSelect: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            val on = selected(option)
+            FilterChip(
+                selected = on,
+                onClick = { onSelect(option) },
+                label = { Text(label(option)) },
+                leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null,
+            )
         }
     }
 }

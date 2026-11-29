@@ -51,6 +51,7 @@ import com.health.api.MeditationKind
 import com.health.api.MeditationSession
 import com.health.api.MeditationSettings
 import com.health.api.MeditationSummary
+import com.health.api.MeditationVoice
 import com.health.app.Container
 import com.health.app.attempt
 import com.health.app.net.deleteMeditationSession
@@ -94,7 +95,8 @@ import java.time.format.FormatStyle
 /*
  * The Meditation page (route "meditation"): this week's minutes and days, with what the nights
  * after meditating were like when the server has enough to say; the five meditations, each in 5,
- * 10 or 15 minutes, the one used last first; recent sessions; and the nightly reminder. Arranged
+ * 10 or 15 minutes, the one used last first; the voice and background sound (this phone's own
+ * choice, also on the player); recent sessions; and the nightly reminder. Arranged
  * under android.meditation. Start opens the player (MeditationActivity). While viewing a share,
  * only what's shared shows (the summary and sessions), read-only.
  */
@@ -110,11 +112,19 @@ data class MeditationPageState(
     val loading: Boolean = true,
     val error: String? = null,
     val savingSettings: Boolean = false,
-)
+    /** This phone's choices: the voice, and the background sound and how loud. */
+    val voice: String = VoiceChoice.WARM,
+    val sound: BackgroundSound = BackgroundSound.OFF,
+    val soundLevel: SoundLevel = SoundLevel.QUIET,
+) {
+    /** The recorded voices, as the server lists them. */
+    val voices: List<MeditationVoice> get() = meditations.firstOrNull()?.voices.orEmpty().ifEmpty { VoiceChoice.RECORDED }
+}
 
 object MeditationSections {
     const val SUMMARY = "summary"
     const val MEDITATIONS = "meditations"
+    const val SOUND = "sound"
     const val RECENT = "recent"
     const val REMINDER = "reminder"
 
@@ -122,6 +132,7 @@ object MeditationSections {
     fun of(readOnly: Boolean): List<ArrangeItem> = buildList {
         add(ArrangeItem(SUMMARY, "This week"))
         if (!readOnly) add(ArrangeItem(MEDITATIONS, "Meditations"))
+        if (!readOnly) add(ArrangeItem(SOUND, "Voice and sound"))
         add(ArrangeItem(RECENT, "Recent"))
         if (!readOnly) add(ArrangeItem(REMINDER, "Reminder"))
     }
@@ -129,8 +140,27 @@ object MeditationSections {
 
 class MeditationViewModel(private val c: Container) : ViewModel() {
     private val store = MeditationStore(c.context)
-    private val _state = MutableStateFlow(MeditationPageState(meditations = store.meditations(), lastId = store.lastId, settings = store.settings()))
+    private val _state = MutableStateFlow(
+        MeditationPageState(
+            meditations = store.meditations(), lastId = store.lastId, settings = store.settings(),
+            voice = store.voice, sound = store.sound, soundLevel = store.soundLevel,
+        ),
+    )
     val state: StateFlow<MeditationPageState> = _state.asStateFlow()
+
+    /** The voice for every meditation from now on (and the one playing, if any). */
+    fun setVoice(voice: String) {
+        store.voice = voice
+        _state.update { it.copy(voice = voice) }
+        MeditationPlayback.setVoice(voice)
+    }
+
+    fun setSound(sound: BackgroundSound = _state.value.sound, level: SoundLevel = _state.value.soundLevel) {
+        store.sound = sound
+        store.soundLevel = level
+        _state.update { it.copy(sound = sound, soundLevel = level) }
+        MeditationPlayback.setSound(sound, level)
+    }
 
     init {
         load()
@@ -205,6 +235,9 @@ class MeditationActions(
     val delete: (MeditationSession) -> Unit = {},
     val saveSettings: (MeditationSettings) -> Unit = {},
     val retry: () -> Unit = {},
+    val voice: (String) -> Unit = {},
+    val sound: (BackgroundSound) -> Unit = {},
+    val level: (SoundLevel) -> Unit = {},
 )
 
 /** The page; with [play] (a meditation's id, from Today's "Wind down" or Care), its player opens straight away. */
@@ -250,6 +283,9 @@ fun MeditationRoute(play: String?, onBack: () -> Unit) {
                 vm.saveSettings(s)
             },
             retry = { vm.load() },
+            voice = vm::setVoice,
+            sound = { vm.setSound(sound = it) },
+            level = { vm.setSound(level = it) },
         ),
     )
 }
@@ -271,6 +307,12 @@ fun MeditationScreen(state: MeditationPageState, zone: ZoneId, today: LocalDate,
                     when (id) {
                         MeditationSections.SUMMARY -> SummaryCard(state.summary, state.sessions, today)
                         MeditationSections.MEDITATIONS -> MeditationsCard(state.meditations, state.summary?.lastMeditationId ?: state.lastId, actions.start)
+                        MeditationSections.SOUND -> TitledCard("Voice and sound") {
+                            MeditationSoundChoices(
+                                VoiceChoice.valid(state.voice, state.voices), state.voices, state.sound, state.soundLevel,
+                                actions.voice, actions.sound, actions.level,
+                            )
+                        }
                         MeditationSections.RECENT -> RecentCard(state.sessions, zone, today, readOnly, actions.delete)
                         MeditationSections.REMINDER -> ReminderCard(state.settings, state.savingSettings, actions.saveSettings)
                     }
@@ -316,7 +358,7 @@ private fun MeditationsCard(meditations: List<Meditation>, lastId: String?, onSt
     }
     val chosen = remember { mutableStateMapOf<MeditationKind, Int>() }
     val kinds = MeditationChoice.kinds(meditations, lastId)
-    TitledCard("Meditations", note = "Read aloud on your phone, offline") {
+    TitledCard("Meditations", note = "In recorded voices") {
         kinds.forEachIndexed { i, kind ->
             if (i > 0) RowDivider(inset = 0.dp)
             val minutes = chosen[kind] ?: MeditationChoice.minutes(meditations, kind, lastId)
