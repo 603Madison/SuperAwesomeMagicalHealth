@@ -138,7 +138,7 @@ class PrivacyScreenshotTest {
                 whenSent = "When you sign in", state = DataPathState.ON, pausable = false,
             ),
         ),
-        "Everything else stays on this server: your readings, diary and photos are never sent anywhere unless it's listed here. The apps load nothing from anywhere else (no fonts, trackers or adverts).",
+        "Everything else stays on this server: your readings, diary and photos are never sent anywhere unless it's listed here. The apps load nothing from anywhere else (no fonts, trackers or adverts). The guided meditations' voices were recorded once, ahead of time, and are played from this server: no voice service is ever contacted.",
     )
 
     private val phone = WhereDataGoes.Phone(

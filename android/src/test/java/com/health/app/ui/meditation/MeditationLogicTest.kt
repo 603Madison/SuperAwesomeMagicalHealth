@@ -3,10 +3,12 @@ package com.health.app.ui.meditation
 import com.health.api.BreathPacing
 import com.health.api.Insight
 import com.health.api.Meditation
+import com.health.api.MeditationClip
 import com.health.api.MeditationKind
 import com.health.api.MeditationSession
 import com.health.api.MeditationStep
 import com.health.api.MeditationSummary
+import com.health.api.MeditationVoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,6 +50,74 @@ class MeditationLogicTest {
         // Words that ran long don't make time go backwards.
         assertEquals(total - 3.2, MeditationPlan.secondsLeft(t, 0, 10.0), 1e-9)
         assertEquals(0.0, MeditationPlan.secondsLeft(t, t.size, 0.0), 1e-9)
+    }
+
+    private val recorded = listOf(
+        MeditationStep("Welcome. This is some quiet time for you.", pauseSeconds = 5, audio = mapOf("warm" to MeditationClip("0123456789abcdef.mp3", 4.4), "soft" to MeditationClip("fedcba9876543210.mp3", 5.1))),
+        MeditationStep("Breathe in for four, and out for six.", pauseSeconds = 3, breath = pace, audio = mapOf("warm" to MeditationClip("00000000000000aa.mp3", 3.6))),
+        MeditationStep("", pauseSeconds = 10),
+        // A name that isn't one of the server's: never fetched or played.
+        MeditationStep("Rest here as long as you like.", pauseSeconds = 0, audio = mapOf("warm" to MeditationClip("../../secrets", 2.0))),
+        // The same recording again (the meditations share their openings): fetched once.
+        MeditationStep("Welcome. This is some quiet time for you.", pauseSeconds = 4, audio = mapOf("warm" to MeditationClip("0123456789abcdef.mp3", 4.4))),
+    )
+
+    @Test
+    fun `in a recorded voice each step's words take as long as its recording, and the time left adds them up`() {
+        val warm = MeditationPlan.timeline(recorded, "warm")
+        val speaks = warm.filterIsInstance<Segment.Speak>()
+        assertEquals(listOf(4.4, 3.6, 2.8, 4.4), speaks.map { it.seconds })
+        assertEquals(listOf("0123456789abcdef.mp3", "00000000000000aa.mp3", null, "0123456789abcdef.mp3"), speaks.map { it.clip?.file })
+        // Recordings, the pacer's 30 s and the quiet.
+        assertEquals(4.4 + 5 + 3.6 + 30 + 3 + 10 + 2.8 + 4.4 + 4, MeditationPlan.total(warm), 1e-9)
+        // Soft has only the first: the rest take their reading time.
+        val soft = MeditationPlan.timeline(recorded, "soft").filterIsInstance<Segment.Speak>()
+        assertEquals(listOf(5.1, 3.2, 2.8, 3.2), soft.map { it.seconds })
+        // Text only: reading time, and nothing to play.
+        val text = MeditationPlan.timeline(recorded, VoiceChoice.TEXT).filterIsInstance<Segment.Speak>()
+        assertEquals(listOf(3.2, 3.2, 2.8, 3.2), text.map { it.seconds })
+        assertTrue(text.all { it.clip == null })
+        // The same shape in every voice, so the step on carries over when the voice changes.
+        assertEquals(MeditationPlan.timeline(recorded, "warm").map { it::class to it.step }, MeditationPlan.timeline(recorded, VoiceChoice.TEXT).map { it::class to it.step })
+    }
+
+    @Test
+    fun `the voices are the recorded ones then text only, warm to start`() {
+        val voices = listOf(MeditationVoice("warm", "Warm"), MeditationVoice("soft", "Soft, almost a whisper"))
+        assertEquals(listOf("Warm", "Soft, almost a whisper", "Text only"), VoiceChoice.options(voices).map { it.label })
+        assertEquals(listOf("warm", "soft", "text"), VoiceChoice.options(emptyList()).map { it.id })
+        assertEquals("warm", VoiceChoice.valid(null, voices))
+        assertEquals("soft", VoiceChoice.valid("soft", voices))
+        assertEquals("text", VoiceChoice.valid(VoiceChoice.TEXT, voices))
+        assertEquals("warm", VoiceChoice.valid("gone", voices))
+        assertEquals(listOf("Off", "Soft rain", "Low hum"), BackgroundSound.entries.map { it.label })
+        assertEquals(listOf("Quiet", "Softer"), SoundLevel.entries.map { it.label })
+        assertTrue(SoundLevel.SOFTER.gain < SoundLevel.QUIET.gain)
+        assertTrue(SoundLevel.QUIET.gain <= 0.1)
+    }
+
+    @Test
+    fun `a meditation's recordings are fetched once each, from the step on now, and only ever the server's names`() {
+        val m = Meditation("wind-down-5", "Wind down", "…", 5, MeditationKind.WIND_DOWN, recorded)
+        assertEquals(listOf("0123456789abcdef.mp3", "00000000000000aa.mp3"), ClipPlan.clips(m, "warm").map { it.file })
+        assertEquals(listOf("00000000000000aa.mp3", "0123456789abcdef.mp3"), ClipPlan.clips(m, "warm", from = 1).map { it.file })
+        assertEquals(listOf("fedcba9876543210.mp3"), ClipPlan.clips(m, "soft").map { it.file })
+        assertTrue(ClipPlan.clips(m, VoiceChoice.TEXT).isEmpty())
+        assertFalse(ClipPlan.safe("warm", "../../secrets"))
+        assertFalse(ClipPlan.safe("../warm", "0123456789abcdef.mp3"))
+        assertTrue(ClipPlan.safe("warm", "0123456789abcdef.mp3"))
+    }
+
+    @Test
+    fun `recordings are kept for good, until there are too many, then the longest unplayed go`() {
+        val kept = listOf(ClipPlan.Kept("a", 40, used = 3), ClipPlan.Kept("b", 40, used = 1), ClipPlan.Kept("c", 40, used = 2), ClipPlan.Kept("d", 40, used = 0))
+        assertTrue(ClipPlan.trim(kept, emptySet(), cap = 160).isEmpty())
+        assertEquals(listOf("d", "b"), ClipPlan.trim(kept, emptySet(), cap = 80))
+        // Never the meditation about to play, even when that leaves it over.
+        assertEquals(listOf("b", "c"), ClipPlan.trim(kept, setOf("d"), cap = 80))
+        assertEquals(listOf("c"), ClipPlan.trim(kept, setOf("a", "b", "d"), cap = 10))
+        // Every meditation in both voices (about 15 MB) fits.
+        assertTrue(ClipPlan.KEEP_BYTES > 30L * 1024 * 1024)
     }
 
     @Test

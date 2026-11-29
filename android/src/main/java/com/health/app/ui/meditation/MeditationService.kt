@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -54,10 +55,12 @@ import kotlin.coroutines.resume
 
 /*
  * The meditation playing, screen off and all: a foreground service (media playback) with a quiet
- * ongoing notification (Pause and Stop). It holds the phone awake just enough for the timing to
- * keep going, asks for audio focus for a while (others turn down; a call pauses it), reads aloud
- * with the phone's own offline voice, and chimes with a tone made here. When it ends, or is
- * stopped after a minute or more, the session is sent to the person's server, and nowhere else.
+ * ongoing notification (Pause and Stop). It fetches the meditation's recordings in the chosen voice
+ * first ("Getting ready…"; kept on the phone, so usually there already), holds the phone awake just
+ * enough for the timing to keep going, asks for audio focus for a while (others turn down; a call
+ * pauses it), plays the recordings (the phone's own offline voice only for one that can't play),
+ * the background sound if chosen, and a chime made here. When it ends, or is stopped after a
+ * minute or more, the session is sent to the person's server, and nowhere else.
  */
 
 /** The meditation playing now (or just ended), for the player's screen; one at a time. */
@@ -72,6 +75,9 @@ object MeditationPlayback {
 
     internal var engine: MeditationEngine? = null
 
+    /** Getting ready (fetching the recordings): Stop goes here, as there's no engine yet. */
+    internal var cancelPreparing: (() -> Unit)? = null
+
     internal fun show(state: PlayerState?) {
         _state.value = state
     }
@@ -82,12 +88,16 @@ object MeditationPlayback {
 
     fun pause() = engine?.pause()
     fun resume() = engine?.resume()
-    fun stop() = engine?.stop()
-    fun setVoice(on: Boolean) = engine?.setVoice(on)
-    fun setFadeOut(on: Boolean) = engine?.setFadeOut(on)
+    fun stop() {
+        engine?.stop() ?: cancelPreparing?.invoke()
+    }
 
-    /** Whether one's playing (or paused) now. */
-    val playing: Boolean get() = _state.value?.phase.let { it != null && it != PlayerPhase.ENDED }
+    fun setVoice(voice: String) = engine?.setVoice(voice)
+    fun setFadeOut(on: Boolean) = engine?.setFadeOut(on)
+    fun setSound(sound: BackgroundSound, level: SoundLevel) = engine?.setSound(sound, level)
+
+    /** Whether one's getting ready, playing or paused now. */
+    val playing: Boolean get() = cancelPreparing != null || _state.value?.phase.let { it != null && it != PlayerPhase.ENDED }
 
     /** The player closed after it ended: nothing to show any more. */
     fun forget() {
@@ -112,7 +122,9 @@ class MeditationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var playing: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var voice: DeviceVoice? = null
+    private var voice: FallbackVoice? = null
+    private var recorded: RecordedVoice? = null
+    private var background: BackgroundSoundPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var pausedForFocus = false
     private var noisy: BroadcastReceiver? = null
@@ -123,10 +135,8 @@ class MeditationService : Service() {
         when (intent?.action) {
             ACTION_PAUSE -> MeditationPlayback.pause()
             ACTION_RESUME -> MeditationPlayback.resume()
-            ACTION_STOP -> {
-                MeditationPlayback.stop()
-                if (MeditationPlayback.engine == null) finish()
-            }
+            // Playing, it ends (and fades out) as it would from the player; else there's nothing to wait for.
+            ACTION_STOP -> if (MeditationPlayback.engine != null) MeditationPlayback.stop() else finish()
             ACTION_START -> start(intent)
             // Started again by Android after it closed the app: there's nothing to carry on with.
             else -> finish()
@@ -147,18 +157,30 @@ class MeditationService : Service() {
             return
         }
         val store = MeditationStore(this)
-        val wantVoice = intent.getBooleanExtra(EXTRA_VOICE, store.voice)
+        val chosen = VoiceChoice.valid(intent.getStringExtra(EXTRA_VOICE) ?: store.voice, meditation.voices)
         val fadeOut = intent.getBooleanExtra(EXTRA_FADE, store.fadeOut)
         MeditationPlayback.saved(null)
+        MeditationPlayback.show(null)
         keepAwake(meditation.minutes)
+        val cache = ClipCache.of(this)
+        val fallback = FallbackVoice(this).also { voice = it }
+        val clips = RecordedVoice(cache).also { recorded = it }
+        MeditationPlayback.cancelPreparing = { finish() }
         playing = scope.launch {
-            val opened = withTimeoutOrNull(OPEN_VOICE_MS) { DeviceVoice.open(this@MeditationService) }
-            voice = opened
+            // Getting ready: the recordings in the chosen voice, fetched (a few seconds at most) unless they're on the phone already.
+            val wanted = ClipPlan.clips(meditation, chosen)
+            val fetching = launch {
+                val missing = cache.prefetch(chosen, wanted)
+                if (missing > 0) fallback.open()
+                cache.trim(wanted.map { it.file }.toSet())
+            }
+            withTimeoutOrNull(READY_MS) { fetching.join() }
+            MeditationPlayback.cancelPreparing = null
             askForFocus()
             listenForNoisy()
             val engine = MeditationEngine(
-                meditation, opened, ToneChimes, System::currentTimeMillis,
-                if (wantVoice) VoiceMode.VOICE else VoiceMode.TEXT_ONLY, fadeOut,
+                meditation, clips, fallback, ToneChimes, System::currentTimeMillis, chosen, fadeOut,
+                sound = store.sound, soundLevel = store.soundLevel,
                 onEnd = ::ended,
             )
             MeditationPlayback.engine = engine
@@ -170,18 +192,48 @@ class MeditationService : Service() {
                     if (MeditationNotice.canNotify(this@MeditationService)) attempt { MeditationNotice.show(this@MeditationService, title, text, engine.state.value.phase) }
                 }
             }
+            // A new voice chosen while it plays: its recordings fetched from the step on now.
+            launch {
+                engine.state.map { it.voice }.distinctUntilChanged().drop(1).collect { v ->
+                    launch { cache.prefetch(v, ClipPlan.clips(meditation, v, engine.state.value.step)) }
+                }
+            }
+            playBackground(engine)
             engine.start(this)
         }
     }
+
+    /** The background sound, if chosen: in over a few seconds, quieter while the voice speaks, out for a pause. */
+    private fun CoroutineScope.playBackground(engine: MeditationEngine) {
+        val player = BackgroundSoundPlayer().also { background = it }
+        launch {
+            var first = true
+            engine.state.map { BackgroundCue(it.phase, it.sound, it.soundLevel, it.speaking) }.distinctUntilChanged().collect { cue ->
+                player.ducked = cue.speaking
+                when (cue.phase) {
+                    PlayerPhase.PLAYING -> {
+                        player.want(cue.sound, cue.level.gain, if (first) BackgroundMix.FADE_IN_SECONDS else RESUME_SECONDS)
+                        if (cue.sound != BackgroundSound.OFF) first = false
+                    }
+                    PlayerPhase.PAUSED -> player.want(cue.sound, 0.0, BackgroundMix.PAUSE_SECONDS)
+                    // It fades out as it ends (ended()).
+                    PlayerPhase.ENDED -> Unit
+                }
+            }
+        }
+    }
+
+    private data class BackgroundCue(val phase: PlayerPhase, val sound: BackgroundSound, val level: SoundLevel, val speaking: Boolean)
 
     /** It ended, or was stopped: the session goes to the server (a minute or more, or heard to the end), and the service goes. */
     private fun ended(state: PlayerState) {
         MeditationPlayback.show(state)
         MeditationPlayback.engine = null
         if (MeditationPlayback.keeps(state)) send(state)
-        // After the last chime has had its moment.
+        // After the last chime has had its moment, and the background sound has faded away.
         scope.launch {
             delay(300)
+            background?.fadeOut(if (state.finished) BackgroundMix.FADE_OUT_SECONDS else BackgroundMix.STOP_SECONDS)
             finish()
         }
     }
@@ -254,10 +306,15 @@ class MeditationService : Service() {
     }
 
     private fun finish() {
+        MeditationPlayback.cancelPreparing = null
         MeditationPlayback.engine?.stop()
         MeditationPlayback.engine = null
         playing?.cancel()
         playing = null
+        recorded?.stop()
+        recorded = null
+        background?.close()
+        background = null
         voice?.close()
         voice = null
         focus?.let { f -> attempt { getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(f) } }
@@ -270,8 +327,11 @@ class MeditationService : Service() {
     }
 
     override fun onDestroy() {
+        MeditationPlayback.cancelPreparing = null
         MeditationPlayback.engine?.stop()
         MeditationPlayback.engine = null
+        recorded?.stop()
+        background?.close()
         voice?.close()
         scope.cancel()
         attempt { wakeLock?.takeIf { it.isHeld }?.release() }
@@ -289,7 +349,9 @@ class MeditationService : Service() {
         const val EXTRA_FADE = "fadeOut"
         /** Its own: the strap's is 4401, the reminders' 45xx. */
         const val NOTIFICATION = 4520
-        private const val OPEN_VOICE_MS = 8_000L
+        /** At most this long "Getting ready…"; whatever isn't fetched by then is fetched as it plays. */
+        private const val READY_MS = 12_000L
+        private const val RESUME_SECONDS = 1.5
         private const val RETRY_MS = 10_000L
 
         private val TYPE = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
@@ -299,8 +361,8 @@ class MeditationService : Service() {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
-        /** Starts [id] (the screen's on: the person pressed Start). */
-        fun start(context: Context, id: String, voice: Boolean, fadeOut: Boolean): Boolean = attempt {
+        /** Starts [id] in [voice] (a recorded voice's id, or [VoiceChoice.TEXT]); the screen's on: the person pressed Start. */
+        fun start(context: Context, id: String, voice: String, fadeOut: Boolean): Boolean = attempt {
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, MeditationService::class.java).setAction(ACTION_START)
@@ -399,9 +461,10 @@ object ToneChimes : Chimes {
 }
 
 /**
- * The phone's own text-to-speech, offline only: a voice that needs no network, network synthesis
- * asked not to be used, read a little slower and lower than usual. [open] gives none when the phone
- * has no offline voice, and the player shows the words instead.
+ * The phone's own text-to-speech, offline only, and only for a step whose recording can't play
+ * ([FallbackVoice]): a voice that needs no network, network synthesis asked not to be used, read a
+ * little slower and lower than usual. [open] gives none when the phone has no offline voice, and
+ * the player shows the words instead.
  */
 class DeviceVoice private constructor(private val tts: TextToSpeech) : Speaker {
     private val waiting = HashMap<String, CancellableContinuation<Boolean>>()

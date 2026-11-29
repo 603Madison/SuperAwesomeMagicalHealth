@@ -8,14 +8,18 @@ import com.health.api.MeditationSummary
 import kotlinx.serialization.builtins.ListSerializer
 
 /*
- * Guided meditation (docs/API.md, "Meditation"): the scripts, the sessions, the summary and the
- * nightly reminder. The phone reads the scripts aloud with its own offline voice: nothing is
- * streamed or fetched from anywhere but the person's server. Sessions are read through a share
- * (with Mind shared); the scripts and settings are always the person's own (Container.api).
+ * Guided meditation (docs/API.md, "Meditation"): the scripts, their recordings, the sessions, the
+ * summary and the nightly reminder. The recordings come from the person's own server (never
+ * anywhere else) and are kept on the phone for good, since they never change. Sessions are read
+ * through a share (with Mind shared); the scripts, recordings and settings are always the person's
+ * own (Container.api).
  */
 
 suspend fun ServerApi.meditations(): List<Meditation> =
     ServerVersion.plain("for guided meditation") { get("${base()}/api/meditations", ListSerializer(Meditation.serializer())) }
+
+/** A step's recording ([com.health.api.MeditationClip.file]) in [voice], as MP3 bytes (a few tens of KB). */
+suspend fun ServerApi.meditationClip(voice: String, file: String): ByteArray = bytes("/api/meditations/audio/${enc(voice)}/${enc(file)}")
 
 /** The last [days] days' sessions, newest first. */
 suspend fun ServerApi.meditationSessions(days: Int = 30): List<MeditationSession> =
