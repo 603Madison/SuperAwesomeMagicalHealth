@@ -857,6 +857,7 @@ nothing is fetched.
 | `DELETE /api/records/{id}?keep=false` | Disconnects: forgets its access (asking the portal to end it, where it offers revoking), and with `keep=false` (the default) removes the connection and everything it brought in, labs too. `keep=true` keeps what's here: the connection stays listed without access (`problem` says it's disconnected, `keepsUpdating` false) until it's removed or connected again, and its labs stay in Labs with their `source` |
 | `GET /api/records/items?kind=&connection=` | `RecordItem[]`, newest first (400 for an unknown `kind`) |
 | `GET /api/records/jwks.json` | This server's public keys as a JSON Web Key Set (`application/json`, `Cache-Control: public, max-age=300`), the **JWK Set URL** to register with Epic (`{public URL}/api/records/jwks.json`). No sign-in; nothing of anyone's. Public halves only: each key is `kty` `RSA`, `n`, `e`, `use` `sig`, `alg` `RS384` and `kid` (its RFC 7638 thumbprint). The signing key is made the first time it's needed |
+| `GET /api/records/jwks-test.json` | The same, for Epic's **non-production** (test) systems, which Epic wants at a different JWK Set URL: its own key, kept sealed apart (`records.keys.test`) and only published; nothing signs with it. `AdminSettings.recordsTestJwksUrl` is its address |
 
 **How the server proves it's the app** (`ServerSettings.records.{epic,athena}.auth`, `ClientAuth`),
 on the code exchange, each refresh and revoking:

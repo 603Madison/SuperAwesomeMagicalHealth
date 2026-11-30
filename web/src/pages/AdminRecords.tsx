@@ -134,6 +134,7 @@ function KeyPanel({ loaded }: { loaded: AdminSettings }) {
   const current = keys.find((k) => k.current);
   const before = keys.find((k) => !k.current && k.publishedUntil);
   const url = loaded.recordsJwksUrl ?? "";
+  const testUrl = loaded.recordsTestJwksUrl ?? "";
   const makeKey = async () => {
     if (!confirm("Make a new key? This server signs with it from now on. The one before stays listed for 30 days, so hospitals pick up the new one.")) return;
     setBusy(true);
@@ -145,9 +146,14 @@ function KeyPanel({ loaded }: { loaded: AdminSettings }) {
   };
   return (
     <div className="records-key">
-      <span className="field-label">JWK Set URL</span>
-      <CopyRow label="JWK Set URL" value={url} />
-      <span className="field-help">In open.epic › Review &amp; Manage Downloads, choose JWK Set URL and paste this for each hospital (and as the app's Production JWK Set URL).</span>
+      <span className="field-label">Production JWK Set URL</span>
+      <CopyRow label="Production JWK Set URL" value={url} />
+      <span className="field-help">In open.epic › Review &amp; Manage Downloads, choose JWK Set URL and paste this under Activate for Production for each hospital (and as the app's Production JWK Set URL).</span>
+      {testUrl && <>
+        <span className="field-label">Non-production JWK Set URL</span>
+        <CopyRow label="Non-production JWK Set URL" value={testUrl} />
+        <span className="field-help">Epic wants a different one for its test systems: paste this under Activate for Non-Production (and as the app's Non-Production JWK Set URL).</span>
+      </>}
       <div className="secret-state">
         <span className="muted small">
           {current ? `Key made ${day(current.createdAt)}` : "The key is made the first time Epic asks for it."}

@@ -52,6 +52,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -733,8 +734,8 @@ class RecordsTest {
 
     // ---- This server's key (private_key_jwt)
 
-    private suspend fun ApplicationTestBuilder.publishedKeys(): JWKSet {
-        val r = client.get("/api/records/jwks.json")
+    private suspend fun ApplicationTestBuilder.publishedKeys(path: String = RecordsService.JWKS_PATH): JWKSet {
+        val r = client.get(path)
         assertEquals(HttpStatusCode.OK, r.status)
         assertEquals("public, max-age=300", r.headers[HttpHeaders.CacheControl])
         assertTrue(r.headers[HttpHeaders.ContentType]!!.startsWith("application/json"))
@@ -779,6 +780,10 @@ class RecordsTest {
         val keys = publishedKeys()
         val kid = keys.keys.single().keyID
         assertEquals(kid, publishedKeys().keys.single().keyID)
+        // Epic's test systems get their own key at their own address; nothing signs with it.
+        val testKid = publishedKeys(RecordsService.TEST_JWKS_PATH).keys.single().keyID
+        assertNotEquals(kid, testKid)
+        assertEquals(testKid, publishedKeys(RecordsService.TEST_JWKS_PATH).keys.single().keyID)
 
         val location = me.callback("code=good-code&state=${me.connect(fake.mgb).queryParameter("state")}")
         val id = param(location, "connected")
@@ -834,6 +839,7 @@ class RecordsTest {
         val page = me.get("/api/admin/settings").obj()
         assertEquals("http://localhost${RecordsService.JWKS_PATH}", page.str("recordsJwksUrl"))
         assertEquals("http://localhost/api/records/jwks.json", page.str("recordsJwksUrl"))
+        assertEquals("http://localhost/api/records/jwks-test.json", page.str("recordsTestJwksUrl"))
         assertTrue(page["recordKeys"]!!.jsonArray.isEmpty())
         val old = publishedKeys().keys.single().keyID
 

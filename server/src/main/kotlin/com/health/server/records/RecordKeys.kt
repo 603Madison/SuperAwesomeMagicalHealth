@@ -39,7 +39,13 @@ data class RecordKeyInfo(
  * published at [RecordsService.JWKS_PATH] for the systems to fetch. A new key can be made: the one
  * before stops signing, but its public half stays published for [KEEP_MS] so setups under way keep working.
  */
-class RecordKeys(private val db: Database, private val box: SecretBox, private val clock: () -> Long) {
+class RecordKeys(
+    private val db: Database,
+    private val box: SecretBox,
+    private val clock: () -> Long,
+    /** Where it's kept: [SETTING] for production; [TEST_SETTING] for the key Epic's test (non-production) systems fetch, which Epic wants at its own address. */
+    private val setting: String = SETTING,
+) {
     @Serializable
     private data class Stored(val keys: List<Key> = emptyList())
 
@@ -54,14 +60,14 @@ class RecordKeys(private val db: Database, private val box: SecretBox, private v
     private var cached: List<Key>? = null
 
     private suspend fun load(): List<Key> = cached ?: db.tx {
-        one("SELECT value FROM settings WHERE key = ?", SETTING) { it.string("value") }
+        one("SELECT value FROM settings WHERE key = ?", setting) { it.string("value") }
     }?.let { sealed ->
-        runCatching { StoredJson.decodeFromString<Stored>(box.open(sealed, SETTING)).keys }
+        runCatching { StoredJson.decodeFromString<Stored>(box.open(sealed, setting)).keys }
             .onFailure { log.warn("The medical records keys couldn't be opened: a new key will be made") }.getOrNull()
     }.orEmpty().also { cached = it }
 
     private suspend fun save(keys: List<Key>) {
-        db.tx { update("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", SETTING, box.seal(StoredJson.encodeToString(Stored.serializer(), Stored(keys)), SETTING)) }
+        db.tx { update("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", setting, box.seal(StoredJson.encodeToString(Stored.serializer(), Stored(keys)), setting)) }
         cached = keys
     }
 
@@ -128,6 +134,7 @@ class RecordKeys(private val db: Database, private val box: SecretBox, private v
 
     companion object {
         private const val SETTING = "records.keys"
+        const val TEST_SETTING = "records.keys.test"
         private const val BITS = 2048
         /** How long a replaced key's public half stays published. */
         const val KEEP_MS = 30 * 86_400_000L

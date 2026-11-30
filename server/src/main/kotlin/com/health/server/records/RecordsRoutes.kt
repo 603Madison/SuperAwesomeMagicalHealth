@@ -36,6 +36,11 @@ fun Route.recordsRoutes(services: Services) {
             call.response.header("Cache-Control", "public, max-age=300")
             call.respondText(records.keys.jwks(), ContentType.Application.Json)
         }
+        get("/jwks-test.json") {
+            // The key for Epic's test (non-production) systems, which Epic wants at its own address.
+            call.response.header("Cache-Control", "public, max-age=300")
+            call.respondText(records.testKeys.jwks(), ContentType.Application.Json)
+        }
         get("/organizations") {
             call.respond(records.organizations(call.requireUser(services).id, call.request.queryParameters["q"]?.take(200)))
         }

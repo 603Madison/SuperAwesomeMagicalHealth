@@ -811,6 +811,8 @@ export interface AdminSettings {
   recordsRedirectUri?: string;
   /** The JWK Set URL to register with Epic: this server's public keys. */
   recordsJwksUrl?: string;
+  /** The JWK Set URL for Epic's non-production (test) systems. */
+  recordsTestJwksUrl?: string;
   /** The keys published there; empty until the first is needed. */
   recordKeys?: RecordKeyInfo[];
   fromEnvironment: string[];

@@ -69,6 +69,8 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
 
     /** The key this server proves it's the app with, where a system is set to [ClientAuth.KEY]. */
     val keys = RecordKeys(services.db, services.box, clock)
+    /** Only published (at [TEST_JWKS_PATH]), for Epic's test systems: Epic wants a different JWK Set URL for non-production. Nothing here signs with it. */
+    val testKeys = RecordKeys(services.db, services.box, clock, RecordKeys.TEST_SETTING)
     private val loopback get() = services.config.outboundLoopback
 
     // Hospitals are on the internet: never a private address (but this machine in tests), never a redirect.
@@ -631,6 +633,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         const val CALLBACK_PATH = "/api/records/callback"
         /** Where this server's public keys are published (no sign-in): the JWK Set URL to register with Epic. */
         const val JWKS_PATH = "/api/records/jwks.json"
+        const val TEST_JWKS_PATH = "/api/records/jwks-test.json"
         const val JWT_BEARER = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
         /** OAuth's own error codes (RFC 6749 5.2): the only words of a portal's ever looked at. */
         private val OAUTH_ERRORS = setOf("invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope")

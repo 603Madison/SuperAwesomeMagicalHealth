@@ -44,6 +44,8 @@ data class AdminSettings(
     val recordsRedirectUri: String = "",
     /** The JWK Set URL to register with Epic: this server's public keys. */
     val recordsJwksUrl: String = "",
+    /** The JWK Set URL for Epic's non-production (test) systems: Epic wants a different one. */
+    val recordsTestJwksUrl: String = "",
     /** The keys published there (never the keys themselves); empty until the first is needed. */
     val recordKeys: List<com.health.server.records.RecordKeyInfo> = emptyList(),
     /** Settings fixed by environment variables, which win at every start. */
@@ -192,6 +194,7 @@ private suspend fun adminSettings(services: Services, call: io.ktor.server.appli
     recordSecretsSet = com.health.api.RecordProvider.entries.filter { services.settings.recordSecret(it).isNotEmpty() },
     recordsRedirectUri = "${com.health.server.auth.publicBase(services, call)}${com.health.server.records.RecordsService.CALLBACK_PATH}",
     recordsJwksUrl = "${com.health.server.auth.publicBase(services, call)}${com.health.server.records.RecordsService.JWKS_PATH}",
+    recordsTestJwksUrl = "${com.health.server.auth.publicBase(services, call)}${com.health.server.records.RecordsService.TEST_JWKS_PATH}",
     recordKeys = services.medicalRecords.keys.list(),
     fromEnvironment = services.config.overrides.keys.filter { it in ServerConfig.OVERRIDES }.sorted(),
     version = Services.version,
