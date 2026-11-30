@@ -144,7 +144,7 @@ val TABS: List<Tab> = listOf(
 private fun rootOf(route: String): String = route.substringBefore('?').substringBefore('/')
 
 /** The pages under You: devices, your records, the assistant and Settings. */
-private val UNDER_YOU = setOf("you", "devices", "digest", "reports", "assistant", "settings", "records")
+private val UNDER_YOU = setOf("you", "devices", "digest", "reports", "assistant", "settings", "records", "security")
 
 /** The pages under Body: its cards opened (body/detail/…), Health alerts, and comparing two devices. */
 private val UNDER_BODY = setOf("body", "alerts")
@@ -426,6 +426,15 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         page("assistant/audit", nav) { AiAuditRoute(onBack = ::back) }
         page(RecordsLogic.ROUTE, nav) {
             RecordsRoute(onBack = ::back, onOpen = ::open, onAddMedication = { draft -> nav.navigate(medDraftRoute(draft)) })
+        }
+        // ---- Security (under You): two-factor (and setting it up), who's signed in, the history, the app's lock.
+        page(com.health.app.ui.security.SecurityText.ROUTE, nav) { com.health.app.ui.security.SecurityRoute(onBack = ::back, onOpen = ::open) }
+        page(com.health.app.ui.security.SecurityText.SETUP_ROUTE, nav) { com.health.app.ui.security.TwoFactorSetupRoute(onBack = ::back, onDone = ::back) }
+
+        // ---- Insurance claims (under Care; from Today's Right now and their notifications too): the list, and one claim.
+        page(com.health.app.ui.claims.ClaimsText.ROUTE, nav) { com.health.app.ui.claims.ClaimsRoute(onBack = ::back, onOpen = ::open) }
+        page("claims/{id}", nav, listOf(required("id"))) { back ->
+            com.health.app.ui.claims.ClaimRoute(back.arguments?.getString("id").orEmpty(), onBack = ::back)
         }
 
         // ---- Settings (under You), a page each, and the pages within them.

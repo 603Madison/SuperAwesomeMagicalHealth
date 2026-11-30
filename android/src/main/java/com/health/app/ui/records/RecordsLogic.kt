@@ -24,9 +24,13 @@ import java.util.Locale
 object RecordsLogic {
     const val TITLE = "Medical records"
     const val ROUTE = "records"
-    const val PROMISE = "You'll sign in on your portal's own page. Your record comes straight to this server; nothing else sees it."
-    const val SEARCH = "Your hospital or health system"
-    const val SEARCH_HINT = "Search by its name, like Mass General Brigham."
+    const val PROMISE = "You'll sign in on its own page. What it holds comes straight to this server; nothing else sees it."
+    const val SEARCH = "Your hospital, practice or insurer"
+    const val SEARCH_HINT = "Search by its name, like Mass General Brigham or Anthem."
+
+    /** An insurer (Anthem) gives access for 90 days at a time, and can't be asked to end it early. */
+    const val INSURER_EVERY = "Sign in again every 90 days"
+    const val INSURER_PAUSED = "Your insurer is paused in Where your data goes: no claims come in until you turn it back on."
 
     // ---- Sections (android.records): the same ids as the web's, saved with the person's arrangement, so never rename one.
 
@@ -82,7 +86,28 @@ object RecordsLogic {
         c.lastSyncAt?.let { "Updated ${ago(it, now, zone)}" } ?: "Not updated yet"
 
     /** "Updates itself daily", or "Sign in again to update". */
-    fun keepsText(c: RecordConnection): String = if (c.keepsUpdating) "Updates itself daily" else "Sign in again to update"
+    fun keepsText(c: RecordConnection): String = when {
+        c.provider.insurer -> if (c.keepsUpdating) "Updates itself daily · ${INSURER_EVERY.lowercase()}" else INSURER_EVERY
+        c.keepsUpdating -> "Updates itself daily"
+        else -> "Sign in again to update"
+    }
+
+    /** "Anthem · your insurer", "Epic". */
+    fun providerLine(c: RecordConnection): String = if (c.provider.insurer) "${c.provider.label} · your insurer" else c.provider.label
+
+    /** "12 claims", for an insurer; else what came in, a kind at a time. */
+    fun connectionCounts(c: RecordConnection): String? =
+        if (c.provider.insurer) c.claims.takeIf { it > 0 }?.let { if (it == 1) "1 claim" else "$it claims" } else countLine(c.counts)
+
+    /** Whether [c] is paused: an insurer by its own pause, the rest by medical records'. */
+    fun paused(c: RecordConnection, records: HealthRecords): Boolean = if (c.provider.insurer) records.insurerPaused else records.paused
+
+    /** Whether there's anything left to connect: medical records, or insurers, not paused. */
+    fun canConnect(records: HealthRecords): Boolean {
+        val insurers = records.providers.any { it.insurer }
+        val portals = records.providers.any { !it.insurer }
+        return (portals && !records.paused) || (insurers && !records.insurerPaused)
+    }
 
     private fun noun(kind: RecordKind, n: Int): String {
         val (one, many) = when (kind) {
@@ -126,7 +151,7 @@ object RecordsLogic {
 
     /** You's line, true now: where it stands, or the portal and when it was last brought up to date. */
     fun youLine(records: HealthRecords?, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-        if (records == null) return "Your hospital or clinic's record"
+        if (records == null) return "Your hospital, practice or insurer"
         val all = records.connections
         if (all.isEmpty()) return if (records.providers.isEmpty()) "Not set up on this server yet" else "Connect your patient portal"
         // Disconnected ones (kept, without access) only count when nothing else is connected.

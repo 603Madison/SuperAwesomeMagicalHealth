@@ -108,7 +108,7 @@ class RecordsLogicTest {
     @Test
     fun `You's line says where it stands now`() {
         val records = HealthRecords(listOf(RecordProvider.EPIC))
-        assertEquals("Your hospital or clinic's record", RecordsLogic.youLine(null, now, zone))
+        assertEquals("Your hospital, practice or insurer", RecordsLogic.youLine(null, now, zone))
         assertEquals("Not set up on this server yet", RecordsLogic.youLine(HealthRecords(), now, zone))
         assertEquals("Connect your patient portal", RecordsLogic.youLine(records, now, zone))
         assertEquals("Mass General Brigham · updated 2 h ago", RecordsLogic.youLine(records.copy(connections = listOf(mgb)), now, zone))

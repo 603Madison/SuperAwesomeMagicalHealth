@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bedtime
@@ -334,8 +335,7 @@ fun nowIcon(kind: NowKind): ImageVector = when (kind) {
     NowKind.VOICE_PRACTICE_DUE -> Icons.Rounded.Mic
     NowKind.HEALTH_ALERT -> Icons.Rounded.MonitorHeart
     NowKind.WIND_DOWN -> Icons.Rounded.Bedtime
-    // Placeholder until the Claims page picks its own.
-    NowKind.CLAIM_DENIED -> Icons.Rounded.Schedule
+    NowKind.CLAIM_DENIED -> Icons.AutoMirrored.Rounded.ReceiptLong
     NowKind.OTHER -> Icons.Rounded.Schedule
 }
 

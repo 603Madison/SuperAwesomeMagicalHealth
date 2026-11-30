@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material3.Button
@@ -115,6 +116,7 @@ fun CareRoute(open: (String) -> Unit) {
     val viewing by c.viewing.collectAsState()
     val profile by c.profile.collectAsState()
     val viewProfile by c.viewProfile.collectAsState()
+    val claims by c.claims.collectAsState()
     // What's due moves with the clock.
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -140,6 +142,7 @@ fun CareRoute(open: (String) -> Unit) {
         photosLocked = locked,
         viewing = viewing != null,
         meditation = viewing == null || com.health.api.Module.MIND in shownModules(),
+        claims = viewing == null && claims?.connected == true,
         clock = { Format.timeOfDay(it, zone) },
     )
     CareScreen(state, ctx, CareActions(open = open, take = vm::take, change = { changing = true }, retry = vm::load))
@@ -151,7 +154,7 @@ fun CareRoute(open: (String) -> Unit) {
 fun CareScreen(state: CareState, ctx: CareContext, actions: CareActions) {
     var arranging by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<DueDose?>(null) }
-    val areas = CareArea.shown(ctx.modules, ctx.meditation)
+    val areas = CareArea.shown(ctx.modules, ctx.meditation, ctx.claims)
     val arranged = arrangedBy(Layouts.NAV, areas) { it.navId }
     val cards = CareOrder.dueFirst(arranged.map { CareCards.card(it, state.data, ctx, state.pending, state.failed) }, ctx.now)
     val act = { a: CareAction ->
@@ -234,7 +237,7 @@ private fun Header(card: CareCard, subtitle: String?, onOpen: () -> Unit) {
             contentColor = if (green) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.size(40.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) { Icon(card.area.module?.let(ModuleInfo::icon) ?: Icons.Rounded.SelfImprovement, null, Modifier.size(20.dp)) }
+            Box(contentAlignment = Alignment.Center) { Icon(card.area.module?.let(ModuleInfo::icon) ?: if (card.area == CareArea.CLAIMS) Icons.AutoMirrored.Rounded.ReceiptLong else Icons.Rounded.SelfImprovement, null, Modifier.size(20.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

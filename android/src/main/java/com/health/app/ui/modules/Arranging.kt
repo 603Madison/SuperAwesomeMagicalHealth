@@ -78,10 +78,17 @@ object FeatureScreens {
     val RECORDS = key("records")
     /** Guided meditation (ui/meditation/MeditationScreen.kt): summary, meditations, recent, reminder. */
     val MEDITATION = key("meditation")
+    /** You › Security (ui/security/SecurityScreen.kt): two-factor, signed in now, access history, signing out automatically. */
+    val SECURITY = key("security")
+    /** Care › Claims (ui/claims/ClaimsScreen.kt): this year, your plan, the claims. */
+    val CLAIMS = key("claims")
+    /** One claim (ui/claims/ClaimsScreen.kt): its amounts, why it was denied, what you can do, and the rest. */
+    val CLAIM = key("claim")
 
     val ALL: List<String> = listOf(
         MIND, NEURO, CYCLE, CONTINENCE, CONTINENCE_PROGRESS, SUPPLIES, MEDS_TODAY, MEDS_LABS, VITALS, SYMPTOMS, HABITS,
         HORMONES, APPOINTMENTS, REPORTS, SHARING, TRANSITION, PHOTOS, MEASUREMENTS, TRENDS, RECENT, COMPARE, PRIVACY, ALERTS, RECORDS, BODY_DETAIL, MEDITATION,
+        SECURITY, CLAIMS, CLAIM,
     )
 
     private fun key(screen: String) = Layouts.screen(Layouts.ANDROID, screen)

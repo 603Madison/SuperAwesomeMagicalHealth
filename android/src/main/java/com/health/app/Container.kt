@@ -30,6 +30,9 @@ import com.health.app.net.habitsForReminders
 import com.health.api.HealthAlert
 import com.health.api.HealthAlerts
 import com.health.app.net.alerts
+import com.health.app.net.acknowledgeDisclaimer
+import com.health.app.net.claimsSummary
+import com.health.app.net.security
 import com.health.app.reminders.AlertNotices
 import com.health.app.reminders.DigestWorker
 import com.health.app.ui.alerts.Alerts
@@ -85,7 +88,7 @@ class Container(val context: Context) {
 
     val api = ServerApi(http, { settings.value.server }, { settings.value.token }, onSignedOut = { scope.launch { signOut(requested = false) } })
 
-    val signIn = SignIn(context, api, prefs)
+    val signIn = SignIn(context, api, prefs) { signedInNow(it) }
 
     /** Signing in as whoever is signed in to SuperAwesomeMagicalOrchestrator on this phone (sign-in only: nothing else goes to it). */
     val orchestratorSignIn = com.health.app.orchestrator.OrchestratorSignIn(com.health.app.orchestrator.OrchestratorSignIn.onThisPhone(context), api, prefs)
@@ -187,7 +190,113 @@ class Container(val context: Context) {
     /** After each sync (and a strap's upload while it records): the last two days' alerts, and a notification for each one not told of yet. */
     suspend fun checkAlerts() {
         val result = refreshAlerts(Alerts.RECENT_DAYS) ?: return
-        alertNotices.tell(result, reminders.canNotify())
+        alertNotices.tell(result, reminders.canNotify(), discreet = appLock.discreet())
+    }
+
+    // ---- Security (ui/security): the app's lock, two-factor still to set up, the first-run notice ----
+
+    /** The app's own lock, mirroring "Sign out automatically" (the app stays signed in to keep syncing). */
+    val appLock = com.health.app.ui.security.AppLock(context)
+
+    private val _setupRequired = MutableStateFlow(false)
+
+    /** The server asks for two-factor and this person hasn't set it up: only that, until they do. */
+    val twoFactorSetupRequired: StateFlow<Boolean> = _setupRequired.asStateFlow()
+
+    private val _disclaimer = MutableStateFlow(false)
+
+    /** The first-run notice is to show ([com.health.api.Me.showDisclaimer]). */
+    val showDisclaimer: StateFlow<Boolean> = _disclaimer.asStateFlow()
+
+    private val _security = MutableStateFlow<com.health.api.SecurityOverview?>(null)
+
+    /** Where Security stands (You's row), once loaded. */
+    val security: StateFlow<com.health.api.SecurityOverview?> = _security.asStateFlow()
+
+    /** A sign-in made here: unlocked, and whether two-factor has to be set up first. */
+    private fun signedInNow(signedIn: com.health.api.SignedIn) {
+        appLock.reset()
+        _setupRequired.value = signedIn.twoFactorSetupRequired
+    }
+
+    /** Asks the server about the notice, two-factor and automatic sign-out (which the app's lock follows). */
+    suspend fun refreshSecurity() {
+        if (!settings.value.signedIn) return
+        attempt { api.me() }.onSuccess { me ->
+            _setupRequired.value = me.twoFactorSetupRequired
+            _disclaimer.value = me.showDisclaimer
+        }
+        attempt { api.security() }.onSuccess { o ->
+            _security.value = o
+            appLock.setMinutes(o.idle.effectiveMinutes)
+        }
+    }
+
+    /** Automatic sign-out changed (here, or loaded): the app's lock follows. */
+    fun idleChanged(idle: com.health.api.IdleSettings) {
+        appLock.setMinutes(idle.effectiveMinutes)
+        _security.value = _security.value?.copy(idle = idle)
+    }
+
+    /** Two-factor turned on or off: once it's on, the rest of the app opens. */
+    fun twoFactorChanged(status: com.health.api.TwoFactorStatus) {
+        val wasRequired = _setupRequired.value
+        if (status.enabled) _setupRequired.value = false
+        _security.value = _security.value?.copy(twoFactor = status)
+        // Until now the server answered nothing else: what the app loads at sign-in comes now.
+        if (wasRequired && status.enabled) {
+            scope.launch {
+                attempt { refreshSecurity() }
+                loadProfile()
+                attempt { refreshReminders() }
+                dataChanged()
+            }
+        }
+    }
+
+    /** The first-run notice's "Got it": gone here at once, and the server told (it asks again next time if that fails). */
+    suspend fun acknowledgeDisclaimer() {
+        _disclaimer.value = false
+        attempt { api.acknowledgeDisclaimer() }.onFailure { Log.w(TAG, "Couldn't save the notice's Got it: ${it.javaClass.simpleName}") }
+    }
+
+    // ---- Insurance claims (ui/claims): Care's card, and a notification for each new denial after a sync ----
+
+    val claimNotices = com.health.app.reminders.ClaimNotices(context)
+
+    private val _claims = MutableStateFlow<com.health.api.ClaimsSummary?>(null)
+
+    /** This year's claims, as last looked up (Care's card); null until then, or without an insurer. */
+    val claims: StateFlow<com.health.api.ClaimsSummary?> = _claims.asStateFlow()
+
+    fun claimsLoaded(summary: com.health.api.ClaimsSummary) {
+        _claims.value = summary
+    }
+
+    /** After each sync: this year's claims, and a notification for each new denial not told of yet. */
+    suspend fun checkClaims() {
+        if (!settings.value.signedIn || _setupRequired.value) return
+        val summary = try {
+            api.claimsSummary()
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(TAG, "Couldn't look for claims: ${e.javaClass.simpleName}")
+            return
+        }
+        _claims.value = summary
+        claimNotices.tell(summary, reminders.canNotify(), java.time.LocalDate.now(zone()), discreet = appLock.discreet())
+    }
+
+    /** Looks this year's claims up (signing in, the app starting): Care's card follows; nothing is told. */
+    suspend fun refreshClaims() {
+        if (!settings.value.signedIn || _setupRequired.value) return
+        attempt { api.claimsSummary() }.onSuccess { _claims.value = it }
+    }
+
+    /** A claim was opened or put away: its notification goes, and Today's Right now follows. */
+    fun claimOpened(id: String) {
+        claimNotices.cancel(id)
+        dataChanged()
+        scope.launch { attempt { api.claimsSummary() }.onSuccess { _claims.value = it } }
     }
 
     /** Medications kept on the phone for reminders, the reminders themselves, and doses waiting to be sent. */
@@ -197,7 +306,10 @@ class Container(val context: Context) {
     val doseOutbox = DoseOutbox(File(context.filesDir, "dose-outbox"))
 
     init {
-        sync.afterEach = { checkAlerts() }
+        sync.afterEach = {
+            checkAlerts()
+            checkClaims()
+        }
     }
 
     /** One voice sender at a time, however many of the trainer's pages are open (ui/modules/transition/voice). */
@@ -458,7 +570,9 @@ class Container(val context: Context) {
             settings.map { Triple(it.signedIn, it.backgroundSync, it.syncOnWifiOnly) }.distinctUntilChanged().collect { (signedIn, on, wifi) ->
                 SyncWorker.schedule(context, signedIn && on, wifi)
                 if (signedIn) {
+                    attempt { refreshSecurity() }
                     attempt { refreshServerVersion() }
+                    attempt { refreshClaims() }
                     loadProfile()
                     attempt { refreshReminders() }
                     attempt { flushDoses() }
@@ -568,6 +682,13 @@ class Container(val context: Context) {
         alertNotices.clear()
         alertsSeen()
         _alerts.value = null
+        claimNotices.clear()
+        _claims.value = null
+        // The lock goes with the sign-in; the next one starts from the server's choice again.
+        appLock.reset(signedOut = true)
+        _security.value = null
+        _setupRequired.value = false
+        _disclaimer.value = false
         // Nothing personal stays in the notification shade.
         androidx.core.app.NotificationManagerCompat.from(context).cancelAll()
         monitors.clear()

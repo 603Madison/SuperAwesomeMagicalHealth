@@ -68,7 +68,7 @@ import java.io.IOException
  * something in between (a proxy's 404 or 413, a captive portal, a sign-in gateway's 401): only
  * the server's own word signs the app out or makes it drop something waiting to be sent.
  */
-class ServerException(val code: Int, message: String, val fromServer: Boolean = false) : IOException(message)
+class ServerException(val code: Int, message: String, val fromServer: Boolean = false, val body: String? = null) : IOException(message)
 
 /**
  * The server's API (docs/API.md), as the app uses it. [base] is the server's address and [token]
@@ -91,6 +91,16 @@ class ServerApi(
     suspend fun login(server: String, username: String, password: String, deviceName: String): SignedIn = send(
         "POST", "$server/api/auth/login",
         ApiJson.encodeToString(LoginRequest.serializer(), LoginRequest(username, password, app = true, deviceName = deviceName)),
+        SignedIn.serializer(), auth = false,
+    )
+
+    /**
+     * The second step of a password sign-in with two-factor on: [token] from the first step's
+     * `SecondStepNeeded`, and the authenticator app's code or a recovery code (docs/API.md, "Security").
+     */
+    suspend fun loginCode(server: String, token: String, code: String): SignedIn = send(
+        "POST", "$server/api/auth/login/code",
+        ApiJson.encodeToString(com.health.api.SecondStepRequest.serializer(), com.health.api.SecondStepRequest(token, code)),
         SignedIn.serializer(), auth = false,
     )
 
@@ -396,7 +406,7 @@ class ServerApi(
     private fun failure(code: Int, text: String, auth: Boolean): ServerException {
         val message = attempt { ApiJson.decodeFromString(ErrorBody.serializer(), text).error }.getOrNull()
         if (code == 401 && auth && token() != null && message != null) onSignedOut()
-        return ServerException(code, message ?: "The server answered HTTP $code", fromServer = message != null)
+        return ServerException(code, message ?: "The server answered HTTP $code", fromServer = message != null, body = text.takeIf { message != null })
     }
 
     internal fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")

@@ -187,7 +187,8 @@ class RecordsViewModel(private val c: Container) : ViewModel() {
     fun search(query: String) {
         search?.cancel()
         val q = query.trim().takeIf { it.length >= 2 }.orEmpty()
-        val athena = RecordProvider.ATHENA in _state.value.records?.providers.orEmpty()
+        // athenahealth's entry and the insurers' come without a search.
+        val athena = _state.value.records?.providers.orEmpty().any { it == RecordProvider.ATHENA || it.insurer }
         if (q.isEmpty() && !athena) return _state.update { it.copy(results = null, searching = false) }
         _state.update { it.copy(searching = q.isNotEmpty()) }
         search = viewModelScope.launch {
@@ -318,11 +319,14 @@ fun RecordsScreen(state: RecordsState, actions: RecordsActions, now: Long = Syst
                     if (records.paused) {
                         AppCard { PausedNote("Paused in ${WhereDataGoes.TITLE}: nothing is brought in until you turn it back on.", onOpen = { actions.open(WhereDataGoes.ROUTE) }) }
                     }
+                    if (records.insurerPaused && !records.paused && records.providers.any { it.insurer }) {
+                        AppCard { PausedNote(RecordsLogic.INSURER_PAUSED, onOpen = { actions.open(WhereDataGoes.ROUTE) }) }
+                    }
                     val byKind = RecordsLogic.byKind(state.items)
                     Sections(arrangedIn(FeatureScreens.RECORDS, RecordsLogic.sections(connected))) { id ->
                         if (id == RecordsLogic.CONNECTIONS) {
-                            records.connections.forEach { ConnectionCard(it, records.paused, it.id in state.busy || it.fhirBaseUrl in state.busy, now, zone, actions) }
-                            if (!records.paused) ConnectCard(!connected, state, actions)
+                            records.connections.forEach { ConnectionCard(it, RecordsLogic.paused(it, records), it.id in state.busy || it.fhirBaseUrl in state.busy, now, zone, actions) }
+                            if (RecordsLogic.canConnect(records)) ConnectCard(!connected, state, actions)
                         } else {
                             val kind = RecordsLogic.kindOf(id)
                             val list = kind?.let { byKind[it] }.orEmpty()
@@ -341,7 +345,7 @@ private fun NotSetUp(admin: Boolean, actions: RecordsActions) {
     AppCard {
         EmptyState(
             Icons.Rounded.LocalHospital, "Not set up on this server yet",
-            if (admin) "Set up medical records in Admin first, on your server's web page: the app you register with Epic or athenahealth."
+            if (admin) "Set up medical records in Admin first, on your server's web page: the app you register with Epic, athenahealth or Anthem."
             else "Your server's admin hasn't set this up yet.",
             action = if (admin) ({ FilledTonalButton(onClick = actions.openAdmin) { Text("Open Admin") } }) else null,
         )
@@ -396,7 +400,7 @@ private fun ConnectCard(first: Boolean, state: RecordsState, actions: RecordsAct
                 ) {
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                         Text(o.name, style = MaterialTheme.typography.titleSmall)
-                        Text(o.provider.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (o.provider.insurer) "${o.provider.label} · your insurer, for your claims" else o.provider.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(if (busy) "Opening…" else "Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
@@ -413,7 +417,7 @@ private fun ConnectionCard(c: RecordConnection, paused: Boolean, busy: Boolean, 
     // Disconnected but kept: it can be connected again (the same one comes back), or removed with all it brought.
     val gone = RecordsLogic.isDisconnected(c)
     InfoCard(c.organization, icon = Icons.Rounded.LocalHospital) {
-        Hint(c.provider.label)
+        Hint(RecordsLogic.providerLine(c))
         Spacer(Modifier.height(6.dp))
         Text(
             if (gone) RecordsLogic.updatedText(c, now, zone) else "${RecordsLogic.updatedText(c, now, zone)} · ${RecordsLogic.keepsText(c)}",
@@ -430,7 +434,7 @@ private fun ConnectionCard(c: RecordConnection, paused: Boolean, busy: Boolean, 
                 }
             }
         }
-        RecordsLogic.countLine(c.counts)?.let {
+        RecordsLogic.connectionCounts(c)?.let {
             Spacer(Modifier.height(6.dp))
             Hint(it)
         }
@@ -447,6 +451,7 @@ private fun ConnectionCard(c: RecordConnection, paused: Boolean, busy: Boolean, 
                 if (c.keepsUpdating) FilledTonalButton(onClick = signIn, enabled = !busy && !paused) { Text("Sign in again") }
                 else Button(onClick = signIn, enabled = !busy && !paused) { Text("Sign in again") }
             }
+            if (c.provider.insurer) TextButton(onClick = { actions.open(com.health.app.ui.claims.ClaimsText.ROUTE) }) { Text("See your claims") }
             TextButton(onClick = { disconnecting = true }, enabled = !busy) { Text("Disconnect") }
         }
     }
@@ -475,7 +480,7 @@ private fun DisconnectDialog(c: RecordConnection, onDismiss: () -> Unit, onConfi
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("This server forgets its access, and nothing more is brought in from it. You can connect again any time.")
                 Column(Modifier.selectableGroup()) {
-                    Choice(!keep, "Remove what it brought in", counts?.let { "$it, lab results in Medications too" } ?: "Anything it brought in, lab results in Medications too") { keep = false }
+                    Choice(!keep, "Remove what it brought in", if (c.provider.insurer) RecordsLogic.connectionCounts(c) ?: "Its claims" else counts?.let { "$it, lab results in Medications too" } ?: "Anything it brought in, lab results in Medications too") { keep = false }
                     Choice(keep, "Keep it here", "It stays, as it was when you disconnected") { keep = true }
                 }
             }

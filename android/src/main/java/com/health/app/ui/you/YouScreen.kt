@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,6 +59,7 @@ import com.health.app.ui.recent.Recent
 import com.health.app.ui.records.RecordsLogic
 import com.health.app.ui.settings.SettingsPage
 import com.health.app.ui.settings.WhereDataGoes
+import com.health.app.ui.security.SecurityText
 
 /*
  * You, the fourth tab: setting things up. Your devices (each with how it's doing, and the strap's
@@ -83,6 +85,8 @@ data class YouState(
     val week: String? = null,
     val serverNotice: ServerNoticeState? = null,
     val serverVersion: String? = null,
+    /** Security in a line ("Two-factor on · locks after 1 hour away"); null until known. */
+    val security: String? = null,
 )
 
 class YouActions(
@@ -114,6 +118,8 @@ fun YouRoute(open: (String) -> Unit) {
         week = attempt { c.ui.latestDigest().headline }.getOrNull()?.takeIf { it.isNotBlank() }
     }
     val own = viewing == null
+    val security by c.security.collectAsState()
+    val lockMinutes by c.appLock.minutes.collectAsState()
     YouScreen(
         YouState(
             devices = if (own) YouText.devices(devices) else emptyList(),
@@ -125,6 +131,7 @@ fun YouRoute(open: (String) -> Unit) {
             records = if (own) RecordsLogic.youLine(records, System.currentTimeMillis(), c.zone()) else null,
             serverNotice = com.health.app.ui.components.serverNotice(),
             serverVersion = c.serverVersion.collectAsState().value,
+            security = if (own) SecurityText.youLine(security, lockMinutes) else null,
         ),
         YouActions(
             open = open,
@@ -176,6 +183,14 @@ fun YouScreen(state: YouState, actions: YouActions, now: Long = System.currentTi
                     WhereDataGoes.TITLE, state.privacy ?: "Everything that can leave your server, and pausing it", onClick = { actions.open(WhereDataGoes.ROUTE) },
                     leading = { androidx.compose.material3.Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.onTertiaryContainer) },
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer, quietColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+        }
+        if (!readOnly) {
+            AppCard(padding = 0.dp) {
+                LinkRow(
+                    SecurityText.TITLE, state.security ?: SecurityText.youLine(null, null), onClick = { actions.open(SecurityText.ROUTE) },
+                    leading = { androidx.compose.material3.Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
                 )
             }
         }

@@ -288,6 +288,10 @@ object MeditationReminderPlan {
 
     const val TITLE = "Time to wind down"
     const val TEXT = "A guided meditation is ready when you are."
+
+    /** What a locked screen shows instead. */
+    const val PRIVATE_TITLE = "A reminder"
+    const val PRIVATE_TEXT = "Open the app to see it"
 }
 
 /** The words of the Meditation page. */

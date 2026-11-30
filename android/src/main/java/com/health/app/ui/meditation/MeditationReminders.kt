@@ -74,8 +74,12 @@ class MeditationReminders(private val context: Context) {
             .setContentTitle(MeditationReminderPlan.TITLE)
             .setContentText(MeditationReminderPlan.TEXT)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            // Nothing personal in it: the same words on the lock screen.
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // A locked screen shows only that there's a reminder, never what it's for.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(MeditationReminderPlan.PRIVATE_TITLE).setContentText(MeditationReminderPlan.PRIVATE_TEXT).build(),
+            )
             .setContentIntent(open)
             .setAutoCancel(true)
             .setSilent(quiet)
