@@ -187,7 +187,7 @@ class PrivacyService(private val services: Services) {
     }
 
     companion object {
-        const val ADMINS = "This server's admins can't open your health data in the app. Whoever runs the computer it's on could, as with any server."
+        const val ADMINS = "This server's admins can't open your health data or your access history in the app. Whoever runs the computer it's on could, as with any server."
         const val NOTE = "Everything else stays on this server: your readings, diary and photos are never sent anywhere unless it's listed here. The apps load nothing from anywhere else (no fonts, trackers or adverts). The guided meditations' voices were recorded once, ahead of time, and are played from this server: no voice service is ever contacted."
 
         /** Hosts only, never whole addresses (a push address names the browser, a webhook's may carry a key). */

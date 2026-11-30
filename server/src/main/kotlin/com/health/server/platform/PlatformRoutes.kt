@@ -1,6 +1,8 @@
 package com.health.server.platform
 
 import com.health.api.IntegrationKey
+import com.health.api.AccessKind
+import com.health.server.security.noteAccess
 import com.health.api.PushKey
 import com.health.api.PushMessage
 import com.health.api.PushSubscriptionInput
@@ -88,7 +90,15 @@ fun Route.platformRoutes(services: Services) {
         put("/{path}") {
             val user = call.requireUser(services)
             val path = com.health.api.DataPath.entries.firstOrNull { it.name == call.parameters["path"] } ?: throw ApiError.notFound("No such way out")
-            call.respond(services.privacyMap.pause(user, path, call.receive<com.health.api.DataPathChange>().paused))
+            val paused = call.receive<com.health.api.DataPathChange>().paused
+            val wasPaused = path in services.privacy.paused(user.id)
+            val map = services.privacyMap.pause(user, path, paused)
+            if (wasPaused != paused) {
+                val name = map.destinations.firstOrNull { it.path == path }?.name ?: path.name.lowercase().replace('_', ' ')
+                // Resuming widens where data goes: worth a look if it wasn't them.
+                call.noteAccess(services, user.id, AccessKind.DATA_PATH_CHANGED, if (paused) "You paused $name" else "You resumed $name: it can send again", attention = !paused)
+            }
+            call.respond(map)
         }
     }
 
@@ -154,6 +164,7 @@ fun Route.platformRoutes(services: Services) {
                 val user = call.requireUser(services)
                 val name = runCatching { call.receive<KeyRequest>() }.getOrDefault(KeyRequest()).name.trim().take(80).ifBlank { "Home Assistant" }
                 val token = services.sessions.create(user.id, SessionKind.INTEGRATION, name)
+                call.noteAccess(services, user.id, AccessKind.KEY_MADE, "You made the Home Assistant key \"$name\"")
                 call.respond(IntegrationKey(com.health.server.auth.SessionStore.idOf(token), name, token, "${publicBase(services, call)}/api/integrations/state"))
             }
             delete("/{id}") {
@@ -178,6 +189,7 @@ fun Route.platformRoutes(services: Services) {
         val (from, to) = call.period(services, user, defaultDays = 90)
         val sections = call.request.queryParameters["sections"]?.split(',')?.mapNotNull { s -> ReportSectionKey.entries.firstOrNull { it.name.equals(s.trim(), true) } }?.toSet()
         val pdf = platform.reports.pdf(user.id, from, to, sections)
+        call.noteAccess(services, user.id, AccessKind.REPORT, "A PDF report was made ($from to $to)")
         call.attachment("health-report-$from-to-$to.pdf")
         call.respondBytes(pdf, ContentType.Application.Pdf)
     }
@@ -186,6 +198,7 @@ fun Route.platformRoutes(services: Services) {
         val user = call.requireUser(services)
         val (from, to) = call.period(services, user, defaultDays = 365)
         val zip = platform.exports.zip(user.id, from, to)
+        call.noteAccess(services, user.id, AccessKind.EXPORT, "Everything was exported as CSV ($from to $to)")
         call.attachment("health-export-$from-to-$to.zip")
         call.respondBytes(zip, ContentType.Application.Zip)
     }
@@ -194,6 +207,7 @@ fun Route.platformRoutes(services: Services) {
         val user = call.requireUser(services)
         val (from, to) = call.period(services, user, defaultDays = 365)
         val bundle = platform.exports.fhir(user.id, from, to)
+        call.noteAccess(services, user.id, AccessKind.EXPORT, "Your data was exported as FHIR ($from to $to)")
         call.respondText(platform.exports.fhirText(bundle), ContentType("application", "fhir+json"))
     }
 
@@ -210,6 +224,7 @@ fun Route.platformRoutes(services: Services) {
             val user = call.requireUser(services)
             val name = runCatching { call.receive<KeyRequest>() }.getOrDefault(KeyRequest()).name.trim().take(80).ifBlank { "Watch" }
             val token = services.sessions.create(user.id, SessionKind.WATCH, name)
+            call.noteAccess(services, user.id, AccessKind.KEY_MADE, "You made the watch key \"$name\"")
             call.respond(IntegrationKey(com.health.server.auth.SessionStore.idOf(token), name, token, publicBase(services, call)))
         }
         get("/today") { call.respond(platform.watch.today(call.watchUser(services).id)) }

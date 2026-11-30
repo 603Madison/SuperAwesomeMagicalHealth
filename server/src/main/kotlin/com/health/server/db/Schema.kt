@@ -418,6 +418,28 @@ object Schema {
             PRIMARY KEY (place, date)
         );
         """,
+        // Security (security/): two-factor sign-in (the secret and recovery codes are sealed in
+        // user_settings; here only when it was turned on, and when an admin last turned it off),
+        // automatic sign-out and the sign-in's sealed details on each session, and each person's
+        // own access history, sealed, kept 400 days. Browsers already signed in get the default
+        // automatic sign-out (a week unused).
+        """
+        ALTER TABLE users ADD COLUMN two_factor_at INTEGER;
+        ALTER TABLE users ADD COLUMN two_factor_cleared_by_admin_at INTEGER;
+        ALTER TABLE sessions ADD COLUMN idle_ms INTEGER;
+        ALTER TABLE sessions ADD COLUMN needs_two_factor INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE sessions ADD COLUMN meta TEXT;
+        UPDATE sessions SET idle_ms = 604800000, expires_at = MIN(expires_at, last_seen_at + 604800000) WHERE kind = 'WEB';
+        CREATE TABLE access_events (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            at INTEGER NOT NULL,
+            day_key TEXT,
+            data TEXT NOT NULL
+        );
+        CREATE INDEX access_events_user ON access_events(user_id, at);
+        CREATE UNIQUE INDEX access_events_day ON access_events(user_id, day_key) WHERE day_key IS NOT NULL;
+        """,
     )
 
     fun migrate(db: Database) = db.blockingTx {

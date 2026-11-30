@@ -1,6 +1,7 @@
 package com.health.server.mcp
 
 import com.health.api.ApiJson
+import com.health.server.security.where
 import com.health.api.BloodPressure
 import com.health.api.Drink
 import com.health.api.DrinkKind
@@ -107,6 +108,8 @@ fun Route.mcpRoutes(services: Services) {
         if (!services.privacy.allows(user.id, com.health.api.DataPath.AI_CONNECTORS)) {
             return respond(HttpStatusCode.Forbidden, ErrorBody(com.health.server.platform.PrivacyStore.pausedText("AI connector links")))
         }
+        // In the person's access history: one entry a day for each link.
+        services.access.connectorUsed(user.id, session, where(services))
         val caller = McpServer.Caller(
             user,
             canLog = session.kind == SessionKind.MCP_WRITE,

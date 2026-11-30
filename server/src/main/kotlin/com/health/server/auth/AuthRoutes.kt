@@ -34,6 +34,16 @@ import com.health.api.Role
 import com.health.api.SessionKind
 import com.health.api.SignedIn
 import com.health.api.User
+import com.health.api.AccessKind
+import com.health.api.SecondStep
+import com.health.api.SecondStepNeeded
+import com.health.api.SecondStepRequest
+import com.health.api.SignInMethod
+import com.health.server.security.WRONG_CODE
+import com.health.server.security.where
+import com.health.server.security.wrongCode
+import com.health.server.security.wrongPassword
+import io.ktor.http.HttpStatusCode
 import org.slf4j.LoggerFactory
 
 @Serializable
@@ -72,23 +82,58 @@ fun Route.authRoutes(services: Services) {
             val address = "ip:${clientAddress(call.request.local.remoteAddress, call.request.headers, services.config)}"
             val account = "user:${request.username.trim().lowercase()}"
             val attempt = services.throttle.check(address, account)
-            val user = services.users.checkPassword(request.username, request.password)
-                ?: throw ApiError.unauthorized("Wrong username or password")
+            val user = services.users.checkPassword(request.username, request.password) ?: run {
+                // The account's own history notes it (when there's such an account), one entry a day for each address.
+                services.users.byUsername(request.username)?.let { call.wrongPassword(services, it.id) }
+                throw ApiError.unauthorized("Wrong username or password")
+            }
             services.throttle.succeeded(address, account, attempt)
             if (user.disabled) throw ApiError.forbidden("This account is turned off")
             val settings = services.settings.get()
             if (!settings.localLogin && settings.oidc.enabled && !user.breakGlass) {
                 throw ApiError.forbidden("Sign in with ${settings.oidc.buttonLabel.removePrefix("Sign in with ")} instead")
             }
-            call.respond(signIn(services, call, user, request.app, request.deviceName))
+            // Two-factor on: no sign-in yet, only a short-lived token for the code (POST /api/auth/login/code).
+            if (user.twoFactor) {
+                val (token, expiresAt) = services.pending.startSecondStep(user.id, request.app, request.deviceName)
+                return@post call.respond(HttpStatusCode.Unauthorized, SecondStepNeeded(SECOND_STEP_TEXT, SecondStep(token, expiresAt)))
+            }
+            call.respond(signIn(services, call, user, request.app, request.deviceName, SignInMethod.PASSWORD))
+        }
+
+        // The second step: the code from the authenticator app (or a recovery code), then the sign-in.
+        post("/login/code") {
+            val request = call.receive<SecondStepRequest>()
+            val step = services.pending.secondStep(request.token) ?: throw ApiError.unauthorized(SECOND_STEP_EXPIRED)
+            val user = services.users.byId(step.userId)?.takeIf { !it.disabled } ?: throw ApiError.unauthorized(SECOND_STEP_EXPIRED)
+            val address = "ip:${clientAddress(call.request.local.remoteAddress, call.request.headers, services.config)}"
+            val account = "code:${user.id}"
+            val attempt = services.codeThrottle.check(address, account)
+            val method = services.twoFactor.verify(user.id, request.code) ?: run {
+                services.pending.secondStepWrong(request.token)
+                call.wrongCode(services, user.id)
+                throw ApiError.badRequest(WRONG_CODE)
+            }
+            services.codeThrottle.succeeded(address, account, attempt)
+            // Used once: a second request with the same token signs nobody in.
+            services.pending.finishSecondStep(request.token) ?: throw ApiError.unauthorized(SECOND_STEP_EXPIRED)
+            if (method == SignInMethod.RECOVERY_CODE) {
+                val left = services.twoFactor.recoveryLeft(user.id)
+                services.access.record(
+                    user.id, AccessKind.RECOVERY_CODE_USED, "A recovery code was used to sign in ($left left)", call.where(services), method, attention = true,
+                )
+            }
+            call.respond(signIn(services, call, user, step.app, step.deviceName, method))
         }
 
         post("/logout") {
             // "Bearer" in any case, as signing in reads it: otherwise "bearer …" would sign out nothing.
             val token = call.request.header(HttpHeaders.Authorization)?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
                 ?: call.request.cookies[SESSION_COOKIE]
-            call.principal(services) // checks the CSRF header for cookie sign-ins
+            // Checks the CSRF header for cookie sign-ins; a sign-in still waiting for a new password or two-factor can sign out too.
+            val principal = call.principal(services)
             token?.let { services.sessions.revokeToken(it) }
+            principal?.let { services.security.ended(it.user.id, it.session, "You signed out", call.where(services)) }
             call.response.cookies.append(call.clearedSessionCookie(call.onHttps(services)))
             call.respond(mapOf("ok" to true))
         }
@@ -103,7 +148,7 @@ fun Route.authRoutes(services: Services) {
             call.response.cookies.append(
                 Cookie(
                     OIDC_STATE_COOKIE, state, CookieEncoding.RAW, maxAge = 600, path = "/api/auth/oidc",
-                    secure = call.isHttps, httpOnly = true, extensions = mapOf("SameSite" to "Lax"),
+                    secure = call.onHttps(services), httpOnly = true, extensions = mapOf("SameSite" to "Lax"),
                 ),
             )
             call.respondRedirect(
@@ -116,7 +161,10 @@ fun Route.authRoutes(services: Services) {
             val params = call.request.queryParameters
             val state = params["state"].orEmpty()
             call.response.cookies.append(
-                Cookie(OIDC_STATE_COOKIE, "", CookieEncoding.RAW, maxAge = 0, path = "/api/auth/oidc", secure = call.isHttps, httpOnly = true),
+                Cookie(
+                    OIDC_STATE_COOKIE, "", CookieEncoding.RAW, maxAge = 0, path = "/api/auth/oidc",
+                    secure = call.onHttps(services), httpOnly = true, extensions = mapOf("SameSite" to "Lax"),
+                ),
             )
             fun fail(message: String) = "/login?error=${message.encodeURLParameter()}"
             // The state must match the cookie set when this browser started, so nobody can sign
@@ -129,8 +177,7 @@ fun Route.authRoutes(services: Services) {
             val code = params["code"] ?: return@get call.respondRedirect(fail("The identity provider sent no sign-in code"))
             val target = try {
                 val user = oidcUser(services, call, code, pending)
-                services.users.touchLogin(user.id)
-                val token = services.sessions.create(user.id, SessionKind.WEB, deviceName(call))
+                val (token, _) = services.security.startSession(user, SessionKind.WEB, deviceName(call), call, SignInMethod.SSO)
                 call.response.cookies.append(call.sessionCookie(token, SessionStore.WEB_LIFETIME_MS / 1000, call.onHttps(services)))
                 pending.returnTo
             } catch (e: ApiError) {
@@ -155,7 +202,7 @@ fun Route.authRoutes(services: Services) {
             val userId = services.pending.redeemAppCode(request.code, request.verifier)
                 ?: throw ApiError.unauthorized("That sign-in code expired; sign in again")
             val user = services.users.byId(userId)?.takeIf { !it.disabled } ?: throw ApiError.unauthorized("This account is turned off")
-            call.respond(signIn(services, call, user, app = true, request.deviceName))
+            call.respond(signIn(services, call, user, app = true, request.deviceName, SignInMethod.APP_APPROVAL))
         }
 
         // An app on a device signed in to SuperAwesomeMagicalOrchestrator: the agent there gave it a
@@ -179,14 +226,20 @@ fun Route.authRoutes(services: Services) {
                 throw ApiError.unauthorized("That sign-in didn't work here. Sign in the usual way.")
             }
             services.throttle.succeeded(address, account, attempt)
-            call.respond(signIn(services, call, user, app = true, claims.deviceName.ifBlank { request.deviceName.trim().take(64) }))
+            call.respond(signIn(services, call, user, app = true, claims.deviceName.ifBlank { request.deviceName.trim().take(64) }, SignInMethod.ORCHESTRATOR))
         }
     }
 
     route("/api/me") {
         get {
             val principal = call.principal(services) ?: throw ApiError.unauthorized()
-            call.respond(Me(principal.user, principal.session))
+            call.respond(
+                Me(
+                    principal.user, principal.session,
+                    showDisclaimer = services.security.disclaimer(principal.user.id).show,
+                    twoFactorSetupRequired = twoFactorSetupRequired(services, principal),
+                ),
+            )
         }
         patch {
             val user = call.requireUser(services)
@@ -205,7 +258,14 @@ fun Route.authRoutes(services: Services) {
             services.throttle.succeeded(address, account, attempt)
             services.users.setPassword(principal.user.id, change.new)
             // Signs out everywhere else.
-            services.sessions.list(principal.user.id).filter { it.id != principal.session.id }.forEach { services.sessions.revoke(principal.user.id, it.id) }
+            val others = services.sessions.list(principal.user.id).filter { it.id != principal.session.id }
+            others.forEach { services.sessions.revoke(principal.user.id, it.id) }
+            val signedOut = others.count { it.kind == SessionKind.WEB || it.kind == SessionKind.APP }
+            services.access.record(
+                principal.user.id, AccessKind.PASSWORD_CHANGED,
+                "You changed your password" + if (signedOut > 0) " (and signed out everywhere else)" else "",
+                call.where(services), session = principal.session,
+            )
             call.respond(mapOf("ok" to true))
         }
         get("/sessions") {
@@ -226,28 +286,42 @@ fun Route.authRoutes(services: Services) {
             // Sensitive modules only for the person's own links, and only the ones they chose.
             val scope = request.modules.filter { it.sensitive }.toSet()
             val label = name + scope.takeIf { it.isNotEmpty() }?.joinToString(", ", " + ") { it.label }.orEmpty()
-            val token = services.sessions.create(user.id, kind, request.name.trim().take(80).ifBlank { label }, scope)
+            val linkName = request.name.trim().take(80).ifBlank { label }
+            val token = services.sessions.create(user.id, kind, linkName, scope)
+            services.access.record(user.id, AccessKind.KEY_MADE, "You made the AI connector link \"$linkName\"", call.where(services), session = call.resolvedPrincipal()?.session)
             call.respond(ConnectorLink("${publicBase(services, call)}/mcp/$token", token))
         }
         delete("/sessions/{id}") {
             val user = call.requireUser(services)
-            if (!services.sessions.revoke(user.id, call.parameters["id"].orEmpty())) throw ApiError.notFound()
+            val id = call.parameters["id"].orEmpty()
+            val session = services.sessions.get(user.id, id)
+            if (!services.sessions.revoke(user.id, id)) throw ApiError.notFound()
+            session?.let {
+                val signIn = it.kind == SessionKind.WEB || it.kind == SessionKind.APP
+                services.security.ended(user.id, it, if (signIn) "You signed out ${it.name}" else "You removed \"${it.name}\"", call.where(services))
+            }
             call.respond(mapOf("ok" to true))
         }
     }
 }
 
-private suspend fun signIn(services: Services, call: ApplicationCall, user: User, app: Boolean, deviceName: String): SignedIn {
-    services.users.touchLogin(user.id)
+/** The sign-in itself, once every step is done ([method] says which): a token for the app, a cookie for a browser. */
+private suspend fun signIn(services: Services, call: ApplicationCall, user: User, app: Boolean, deviceName: String, method: SignInMethod): SignedIn {
     return if (app) {
-        val token = services.sessions.create(user.id, SessionKind.APP, deviceName.ifBlank { "SuperAwesomeMagicalHealth app" })
-        SignedIn(user, token)
+        val (token, setupFirst) = services.security.startSession(user, SessionKind.APP, deviceName.ifBlank { "SuperAwesomeMagicalHealth app" }, call, method)
+        SignedIn(user, token, twoFactorSetupRequired = setupFirst)
     } else {
-        val token = services.sessions.create(user.id, SessionKind.WEB, deviceName(call))
+        val (token, setupFirst) = services.security.startSession(user, SessionKind.WEB, deviceName(call), call, method)
         call.response.cookies.append(call.sessionCookie(token, SessionStore.WEB_LIFETIME_MS / 1000, call.onHttps(services)))
-        SignedIn(user)
+        SignedIn(user, twoFactorSetupRequired = setupFirst)
     }
 }
+
+/** Said with the second step, also to apps that don't know about it yet. */
+const val SECOND_STEP_TEXT = "Enter the 6-digit code from your authenticator app. If this app doesn't ask for one, update it."
+
+/** Said when the second step's token has expired or was used up: back to the password. */
+const val SECOND_STEP_EXPIRED = "That sign-in timed out. Enter your password again."
 
 /** Finds or makes the account for the person the provider signed in. */
 private suspend fun oidcUser(services: Services, call: ApplicationCall, code: String, pending: PendingLogins.OidcState): User {

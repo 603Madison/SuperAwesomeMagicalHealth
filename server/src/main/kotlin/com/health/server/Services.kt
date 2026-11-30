@@ -67,7 +67,7 @@ class Services(
     orchestratorFetch: (suspend (url: String) -> String)? = null,
 ) : AutoCloseable {
     val users = UserStore(db, passwords, clock)
-    val sessions = SessionStore(db, clock)
+    val sessions = SessionStore(db, clock, box).also { s -> s.onIdle = { user, session -> security.idled(user, session) } }
     val settings = SettingsStore(db, box)
     val oidc = OidcClient(http, clock)
     val pending = PendingLogins(clock)
@@ -81,6 +81,11 @@ class Services(
         clock = clock,
     )
     val throttle = LoginThrottle(clock = clock)
+    /** Wrong two-factor codes: fewer than passwords, since a code has only a million values. */
+    val codeThrottle = LoginThrottle(
+        maxFailures = 5, maxFailuresPerAddress = 50, maxFailuresPerAccount = 10, clock = clock,
+        refusal = "Too many wrong codes. Try again in a few minutes.",
+    )
     val profiles = ProfileStore(db, clock)
     val devices = DeviceStore(db, clock)
     val records = Records(db, clock)
@@ -92,6 +97,11 @@ class Services(
     val userSettings = com.health.server.modules.UserSettingsStore(db, box, clock)
     /** What each person has paused of the ways their data can leave the server. */
     val privacy = com.health.server.platform.PrivacyStore(userSettings)
+
+    // Security (security/): two-factor sign-in, each person's own access history, sign-ins as their settings make them.
+    val twoFactor = com.health.server.security.TwoFactorService(users, userSettings, clock)
+    val access = com.health.server.security.AccessLog(db, box, profiles, clock)
+    val security: com.health.server.security.SecurityService by lazy { com.health.server.security.SecurityService(this) }
     val days = DayService(db, profiles, records, clock)
     val ingest = Ingest(db, devices, records, days, profiles, clock)
     val fit = FitImporter(ingest)
@@ -277,6 +287,8 @@ class Services(
                     publicUrl = env["SAMH_PUBLIC_URL"]?.trimEnd('/') ?: current.publicUrl,
                     orchestratorUrl = env["SAMH_ORCHESTRATOR_URL"]?.trim()?.trimEnd('/') ?: current.orchestratorUrl,
                     localLogin = flag("SAMH_LOCAL_LOGIN") ?: current.localLogin,
+                    requireTwoFactor = flag("SAMH_REQUIRE_TWO_FACTOR") ?: current.requireTwoFactor,
+                    plainHttpOnHomeNetwork = flag("SAMH_HTTP_ON_HOME_NETWORK") ?: current.plainHttpOnHomeNetwork,
                     foodDatabase = flag("SAMH_FOOD_DATABASE") ?: current.foodDatabase,
                     usdaFoods = flag("SAMH_USDA_FOODS") ?: current.usdaFoods,
                     records = current.records.copy(
@@ -305,13 +317,24 @@ class Services(
     /** A records app from its environment variable: on with a client ID, off without one. */
     private fun PortalAppOf(clientId: String) = PortalApp(enabled = clientId.isNotEmpty(), clientId = clientId)
 
-    /** Sets a new password for the break-glass admin (from the command line) and returns it. */
-    suspend fun resetBreakGlass(password: String?): Pair<String, String> {
+    /**
+     * Sets a new password for the break-glass admin (from the command line) and returns it. Whoever
+     * can run this on the server can do anything there, so it also turns the admin's two-factor off
+     * (a lost phone mustn't lock the server's way in); that's in their access history.
+     */
+    suspend fun resetBreakGlass(password: String?): Triple<String, String, Boolean> {
         val admin = users.breakGlass() ?: users.create(config.adminUsername, "Administrator", Role.ADMIN, Random.password(), breakGlass = true)
         val newPassword = password ?: Random.password()
         users.setPassword(admin.id, newPassword)
         users.update(admin.id, role = Role.ADMIN, disabled = false)
         sessions.revokeAll(admin.id)
-        return admin.username to newPassword
+        val hadTwoFactor = admin.twoFactor
+        if (hadTwoFactor) twoFactor.clear(admin.id, byAdmin = true)
+        access.record(
+            admin.id, com.health.api.AccessKind.PASSWORD_CHANGED,
+            "The password was reset on the server's command line" + if (hadTwoFactor) ", and two-factor sign-in turned off" else "",
+            attention = true,
+        )
+        return Triple(admin.username, newPassword, hadTwoFactor)
     }
 }

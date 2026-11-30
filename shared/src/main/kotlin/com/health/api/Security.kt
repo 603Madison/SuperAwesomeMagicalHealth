@@ -1,0 +1,266 @@
+package com.health.api
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
+/**
+ * Signing in safely, and seeing who signed in: two-factor sign-in, the person's own access history,
+ * their sign-ins, automatic sign-out and the first-run notice (docs/API.md, "Security"). Built to
+ * HIPAA's Security Rule technical safeguards as good practice; the app isn't covered by HIPAA, so
+ * nothing here ever says it's "HIPAA compliant".
+ */
+object Notices {
+    /** Shown once per person, at their first sign-in on either app, with [DISCLAIMER_BUTTON]. */
+    const val DISCLAIMER =
+        "This app isn't covered by HIPAA and isn't HIPAA compliant. It follows HIPAA's security safeguards where it can, " +
+            "but it's software you or someone you trust runs, so put in only what you're comfortable with."
+
+    const val DISCLAIMER_BUTTON = "Got it"
+
+    /** Raised when [DISCLAIMER] changes in a way people should read again. */
+    const val DISCLAIMER_VERSION = 1
+}
+
+// ---- Two-factor sign-in ----
+
+/** How someone signed in. */
+@Serializable
+enum class SignInMethod {
+    /** A password alone (no two-factor on the account). */
+    PASSWORD,
+    /** A password, then a code from an authenticator app. */
+    TWO_FACTOR,
+    /** A password, then one of the account's recovery codes. */
+    RECOVERY_CODE,
+    /** The identity provider (single sign-on). */
+    SSO,
+    /** A ticket from SuperAwesomeMagicalOrchestrator on the same device. */
+    ORCHESTRATOR,
+    /** The app, approved from a browser that was signed in (`/api/auth/app/token`). */
+    APP_APPROVAL,
+}
+
+/** What the second step of a sign-in takes. */
+@Serializable
+enum class SecondStepMethod { TOTP, RECOVERY_CODE }
+
+/**
+ * A right password for an account with two-factor on: no sign-in yet, only [token], which lasts
+ * until [expiresAt] (five minutes) and takes a few wrong codes before it's dropped.
+ */
+@Serializable
+data class SecondStep(
+    val token: String,
+    val expiresAt: Long,
+    val methods: List<SecondStepMethod> = listOf(SecondStepMethod.TOTP, SecondStepMethod.RECOVERY_CODE),
+)
+
+/**
+ * `POST /api/auth/login`'s answer when the password was right and a code is needed: HTTP 401, so an
+ * app that doesn't know about two-factor shows [error] instead of signing in half-way.
+ */
+@Serializable
+data class SecondStepNeeded(val error: String, val secondStep: SecondStep)
+
+/** `POST /api/auth/login/code`: the code from the authenticator app (6 digits), or a recovery code. */
+@Serializable
+data class SecondStepRequest(val token: String, val code: String)
+
+/** Where the person's two-factor sign-in stands (`GET /api/security/two-factor`). */
+@Serializable
+data class TwoFactorStatus(
+    /** Whether this account can use it: it signs in with a password (single sign-on relies on its provider). */
+    val available: Boolean,
+    val enabled: Boolean,
+    val enabledAt: Long? = null,
+    /** Recovery codes not used yet. */
+    val recoveryCodesLeft: Int = 0,
+    /** The server's admin asks everyone with a password to use it. */
+    val required: Boolean = false,
+    /** When an admin last turned it off, with a password reset (so the person can notice). */
+    val clearedByAdminAt: Long? = null,
+)
+
+/**
+ * A new authenticator to add (`POST /api/security/two-factor/setup`): the apps show [otpauthUri] as
+ * a QR code, and [secret] for typing in. Nothing changes until a first code confirms it.
+ */
+@Serializable
+data class TwoFactorSetup(
+    /** Base32, without padding. */
+    val secret: String,
+    val otpauthUri: String,
+    val issuer: String,
+    val accountName: String,
+    val algorithm: String = "SHA1",
+    val digits: Int = 6,
+    val periodSeconds: Int = 30,
+    /** Confirm before this, or start again. */
+    val expiresAt: Long,
+)
+
+/** A code from the authenticator app, or a recovery code. */
+@Serializable
+data class CodeRequest(val code: String)
+
+/** Turning two-factor off: the password and a code. */
+@Serializable
+data class TwoFactorOff(val password: String, val code: String)
+
+/** New recovery codes: shown this once, never again (only their hashes are kept). */
+@Serializable
+data class RecoveryCodes(val codes: List<String>, val status: TwoFactorStatus)
+
+// ---- Automatic sign-out ----
+
+/** "Sign out after N of not using it". */
+@Serializable
+enum class IdleSignOut(val minutes: Int?, val label: String) {
+    OFF(null, "Off"),
+    MINUTES_15(15, "15 minutes"),
+    HOUR_1(60, "1 hour"),
+    HOURS_8(480, "8 hours"),
+    DAY_1(1440, "1 day"),
+    WEEK_1(10080, "1 week"),
+    ;
+
+    companion object {
+        val DEFAULT = WEEK_1
+    }
+}
+
+/**
+ * The person's automatic sign-out (`GET/PUT /api/security/idle`). Browsers are signed out by the
+ * server after [effectiveMinutes] unused; the Android app keeps its sign-in (it syncs in the
+ * background) and locks itself after the same time instead.
+ */
+@Serializable
+data class IdleSettings(
+    val choice: IdleSignOut = IdleSignOut.DEFAULT,
+    /** What applies: the person's choice, or the admin's maximum if that's shorter. Null: off. */
+    val effectiveMinutes: Int? = IdleSignOut.DEFAULT.minutes,
+    /** The longest the server's admin allows; null: no limit. */
+    val adminMaximum: IdleSignOut? = null,
+    /** The choices to offer (none longer than [adminMaximum]). */
+    val choices: List<IdleSignOut> = IdleSignOut.entries,
+)
+
+@Serializable
+data class IdleChange(val choice: IdleSignOut)
+
+// ---- Sign-ins ----
+
+/** A browser or the app signed in, for "Was this you?" (`GET /api/security/sessions`). */
+@Serializable
+data class SignInSession(
+    val id: String,
+    /** [SessionKind.WEB] or [SessionKind.APP]. */
+    val kind: SessionKind,
+    /** "Firefox on Windows", the app's device name. */
+    val device: String,
+    val createdAt: Long,
+    val lastSeenAt: Long,
+    val expiresAt: Long,
+    val current: Boolean = false,
+    /** The address it signed in from (sign-ins from before this was kept have none). */
+    val signedInFrom: String? = null,
+    val method: SignInMethod? = null,
+)
+
+@Serializable
+data class SignedOut(val count: Int)
+
+// ---- Access history ----
+
+/** What an access history entry is about. Kinds a newer server adds read as [OTHER]. */
+@Serializable(with = AccessKindSerializer::class)
+enum class AccessKind {
+    SIGN_IN,
+    SIGN_IN_FAILED,
+    SIGN_OUT,
+    /** A key or link made: an upload key, Home Assistant, the watch, an AI connector link. */
+    KEY_MADE,
+    TWO_FACTOR_ON,
+    TWO_FACTOR_OFF,
+    RECOVERY_CODES_MADE,
+    RECOVERY_CODE_USED,
+    PASSWORD_CHANGED,
+    /** Someone viewing what's shared with them: one entry a day for each. */
+    SHARE_VIEWED,
+    /** An AI connector link used: one entry a day for each. */
+    CONNECTOR_USED,
+    RECORDS_SYNCED,
+    EXPORT,
+    REPORT,
+    /** A way out paused or resumed (Settings › Where your data goes). */
+    DATA_PATH_CHANGED,
+    OTHER,
+}
+
+object AccessKindSerializer : KSerializer<AccessKind> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("com.health.api.AccessKind", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: AccessKind) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): AccessKind = decoder.decodeString().let { name -> AccessKind.entries.firstOrNull { it.name == name } } ?: AccessKind.OTHER
+}
+
+/**
+ * One thing that happened to the account. A day's summary ([SHARE_VIEWED], [CONNECTOR_USED],
+ * wrong passwords from one address, a records connection brought up to date) is one entry from
+ * [at] to [until].
+ */
+@Serializable
+data class AccessEvent(
+    val id: String,
+    val at: Long,
+    val kind: AccessKind,
+    /** In plain words: "Signed in with a password and a code", "Sam looked at what you share". */
+    val what: String,
+    /** The last time, for a day's summary. */
+    val until: Long? = null,
+    /** How many times, where that means something (wrong passwords). */
+    val count: Int? = null,
+    val method: SignInMethod? = null,
+    /** The address it came from, as this server saw it (never looked up anywhere). */
+    val ip: String? = null,
+    /** "Firefox on Windows", "The app", from the User-Agent or the app's device name. */
+    val device: String? = null,
+    /** The sign-in it was made with, where there's one (it may have ended since). */
+    val sessionId: String? = null,
+    val session: String? = null,
+    /** The first sign-in from this device. */
+    val newDevice: Boolean = false,
+    /** Worth a look: wrong passwords or codes, a recovery code used, two-factor turned off, an admin's change. */
+    val attention: Boolean = false,
+)
+
+/** `GET /api/security/history?days=`: the person's own, newest first. Admins can't read anyone's. */
+@Serializable
+data class AccessHistory(val events: List<AccessEvent>, val days: Int, val keptDays: Int = 400)
+
+// ---- The overview ----
+
+@Serializable
+data class DisclaimerStatus(
+    val text: String = Notices.DISCLAIMER,
+    val button: String = Notices.DISCLAIMER_BUTTON,
+    val version: Int = Notices.DISCLAIMER_VERSION,
+    val acknowledgedAt: Long? = null,
+    /** Show it now: this person hasn't said "Got it" to this version. */
+    val show: Boolean = true,
+)
+
+/** Settings › Security in one go (`GET /api/security`). */
+@Serializable
+data class SecurityOverview(
+    val twoFactor: TwoFactorStatus,
+    val idle: IdleSettings,
+    val disclaimer: DisclaimerStatus,
+    /** When an admin last set the password. */
+    val passwordSetByAdminAt: Long? = null,
+    val historyKeptDays: Int = 400,
+)

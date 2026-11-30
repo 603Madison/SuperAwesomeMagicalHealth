@@ -1,6 +1,7 @@
 package com.health.server.neuro
 
 import com.health.api.ApiJson
+import com.health.server.security.noteAccess
 import com.health.api.BodyChange
 import com.health.api.CommunicationCard
 import com.health.api.EnergyDay
@@ -215,6 +216,7 @@ fun Route.neuroTransitionRoutes(services: Services) {
         val workouts = services.records.workouts(user.id, zone.start(from), zone.end(to))
         val weights = services.records.samples(user.id, zone.start(from), zone.end(to), listOf(Metric.WEIGHT, Metric.BODY_FAT))
         val zip = FitExport.zip(workouts, weights)
+        call.noteAccess(services, user.id, com.health.api.AccessKind.EXPORT, "Workouts and weights were exported as FIT files ($from to $to)")
         call.response.header(HttpHeaders.ContentDisposition, ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "superawesomemagicalhealth-fit-$from-to-$to.zip").toString())
         call.response.header(HttpHeaders.CacheControl, "private, no-store")
         call.respondBytes(zip, ContentType.Application.Zip)

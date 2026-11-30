@@ -20,6 +20,11 @@ data class ServerConfig(
     val overrides: Map<String, String> = emptyMap(),
     /** Lets webhooks, Mealie and push reach the server's own loopback: for tests only (never from the environment). */
     val outboundLoopback: Boolean = false,
+    /**
+     * Take plain HTTP from anywhere (`SAMH_ALLOW_HTTP`): for development and tests only, with a
+     * warning at start. Otherwise only HTTPS is taken (security/Transport.kt), but from this machine itself.
+     */
+    val allowHttp: Boolean = false,
 ) {
     val databaseFile: File get() = File(dataDir, "samh.db")
     val secretKeyFile: File get() = File(dataDir, "secret.key")
@@ -36,6 +41,7 @@ data class ServerConfig(
             // A placeholder copied from an example is known to everyone: a password is made instead.
             adminPassword = env["SAMH_ADMIN_PASSWORD"]?.ifBlank { null }?.takeUnless { it.trim().lowercase() in PLACEHOLDER_PASSWORDS },
             overrides = env.filterKeys { it in OVERRIDES }.filterValues { it.isNotBlank() },
+            allowHttp = env["SAMH_ALLOW_HTTP"]?.lowercase() in setOf("1", "true", "yes"),
         )
 
         /** Example passwords that must never become the admin's. */
@@ -52,6 +58,8 @@ data class ServerConfig(
             "SAMH_OIDC_ADMIN_GROUP",
             "SAMH_OIDC_SCOPES",
             "SAMH_LOCAL_LOGIN",
+            "SAMH_REQUIRE_TWO_FACTOR",
+            "SAMH_HTTP_ON_HOME_NETWORK",
             "SAMH_FOOD_DATABASE",
             "SAMH_USDA_FOODS",
             "SAMH_USDA_API_KEY",

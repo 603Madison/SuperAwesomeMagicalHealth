@@ -19,8 +19,11 @@ import com.health.api.User
 import java.util.concurrent.ConcurrentHashMap
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** The signed-in person making a request, and the sign-in they used. */
-data class Principal(val user: User, val session: SessionInfo, val viaCookie: Boolean)
+/**
+ * The signed-in person making a request, and the sign-in they used. [needsTwoFactor]: signed in
+ * while the server asks them to set up two-factor first.
+ */
+data class Principal(val user: User, val session: SessionInfo, val viaCookie: Boolean, val needsTwoFactor: Boolean = false)
 
 private class Resolved(val principal: Principal?)
 
@@ -41,21 +44,47 @@ suspend fun ApplicationCall.principal(services: Services, allowUpload: Boolean =
     // Someone viewing another account's shared data may only read, and only what can be shared.
     if (request.header(com.health.server.care.SharedView.HEADER) != null) com.health.server.care.SharedView.check(this)
     attributes.getOrNull(PrincipalKey)?.let { resolved ->
-        return resolved.principal?.takeIf { it.session.kind.opensApi(allowUpload) }?.let { passwordChosen(it) }
+        return resolved.principal?.takeIf { it.session.kind.opensApi(allowUpload) }?.let { passwordChosen(it) }?.let { twoFactorChosen(services, it) }
     }
     val bearer = request.header(HttpHeaders.Authorization)?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
     val cookie = request.cookies[SESSION_COOKIE]
     val token = bearer ?: cookie
-    val found = token?.let { services.sessions.resolve(it) }
+    val found = token?.let { services.sessions.find(it) }
         // Upload keys and connector links never come as a cookie, and links only open /mcp.
-        ?.takeIf { (bearer != null || it.second.kind == SessionKind.WEB) && !it.second.kind.isConnector }
-        ?.let { (user, session) -> Principal(user, session, viaCookie = bearer == null) }
+        ?.takeIf { (bearer != null || it.session.kind == SessionKind.WEB) && !it.session.kind.isConnector }
+        ?.let { Principal(it.user, it.session, viaCookie = bearer == null, needsTwoFactor = it.needsTwoFactor) }
     if (found != null && found.viaCookie && request.local.method !in SAFE_METHODS && request.header(CSRF_HEADER) == null) {
         throw ApiError.forbidden("Missing $CSRF_HEADER header")
     }
     attributes.put(PrincipalKey, Resolved(found))
-    return found?.takeIf { it.session.kind.opensApi(allowUpload) }?.let { passwordChosen(it) }
+    return found?.takeIf { it.session.kind.opensApi(allowUpload) }?.let { passwordChosen(it) }?.let { twoFactorChosen(services, it) }
 }
+
+/** Who this request was found to be, if [principal] has looked already (for recording what it did once it's done). */
+fun ApplicationCall.resolvedPrincipal(): Principal? = attributes.getOrNull(PrincipalKey)?.principal
+
+/**
+ * Whether [principal] must set up two-factor before anything else: they signed in while the server
+ * asks everyone with a password to use it, and they haven't yet. Asked at sign-in, never of a
+ * sign-in made before (the phone app's background sync keeps working).
+ */
+suspend fun twoFactorSetupRequired(services: Services, principal: Principal): Boolean =
+    principal.needsTwoFactor && !principal.user.twoFactor && principal.user.hasPassword && services.settings.get().requireTwoFactor
+
+/** Until two-factor is set up, where that's asked: only what setting it up needs (who they are, the setup, the notice, signing out). */
+private suspend fun ApplicationCall.twoFactorChosen(services: Services, principal: Principal): Principal {
+    if (!principal.needsTwoFactor || !twoFactorSetupRequired(services, principal)) return principal
+    val path = request.local.uri.substringBefore('?')
+    val get = request.local.method == HttpMethod.Get
+    val open = path.startsWith("/api/auth/") || (path == "/api/me" && get) || (path == "/api/security" && get) ||
+        path == "/api/security/two-factor" || path == "/api/security/two-factor/setup" || path == "/api/security/two-factor/confirm" ||
+        path == "/api/security/disclaimer"
+    if (!open) throw ApiError.forbidden(SET_UP_TWO_FACTOR)
+    return principal
+}
+
+/** Said to every other request until two-factor is set up, where the server asks for it. */
+const val SET_UP_TWO_FACTOR = "Set up two-factor sign-in first: this server asks everyone with a password to use it"
 
 /**
  * An admin set this person's password (a new account, or a reset): until they choose their own,
@@ -82,7 +111,9 @@ private fun SessionKind.opensApi(allowUpload: Boolean) =
  */
 suspend fun ApplicationCall.requireUser(services: Services): User {
     val principal = principal(services) ?: throw ApiError.unauthorized()
-    request.header(com.health.server.care.SharedView.HEADER)?.let { owner -> return services.sharing.view(this, principal, owner) }
+    request.header(com.health.server.care.SharedView.HEADER)?.let { owner ->
+        return services.sharing.view(this, principal, owner).also { services.access.shareViewed(it.id, principal) }
+    }
     return principal.user
 }
 
@@ -162,6 +193,8 @@ class LoginThrottle(
     private val maxFailuresPerAccount: Int = 200,
     private val windowMs: Long = 15L * 60 * 1000,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** What's said once the limit is reached. */
+    private val refusal: String = "Too many wrong passwords. Try again in a few minutes.",
 ) {
     private val failures = ConcurrentHashMap<String, List<Long>>()
 
@@ -176,7 +209,7 @@ class LoginThrottle(
     fun check(address: String, account: String): Long {
         val now = clock()
         if (keys(address, account).any { (key, max) -> recent(key, now) >= max }) {
-            throw ApiError.tooMany("Too many wrong passwords. Try again in a few minutes.")
+            throw ApiError.tooMany(refusal)
         }
         add(address, account, now)
         return now

@@ -31,6 +31,10 @@ data class User(
     val mustChangePassword: Boolean = false,
     /** When an admin last set the password (a new account's or a reset), so the person can notice. */
     val passwordSetByAdminAt: Long? = null,
+    /** Two-factor sign-in is on (the secret itself is never sent anywhere). */
+    val twoFactor: Boolean = false,
+    /** When an admin last turned two-factor off (with a password reset), so the person can notice. */
+    val twoFactorClearedByAdminAt: Long? = null,
 ) {
     val isAdmin: Boolean get() = role == Role.ADMIN
 }
@@ -93,9 +97,13 @@ data class AuthConfig(
 @Serializable
 data class LoginRequest(val username: String, val password: String, val app: Boolean = false, val deviceName: String = "")
 
-/** A sign-in: browsers get a cookie, the app gets [token]. */
+/**
+ * A sign-in: browsers get a cookie, the app gets [token]. With [twoFactorSetupRequired], the server
+ * asks everyone with a password to use two-factor and this person hasn't yet: until they set it up
+ * (`/api/security/two-factor/setup`), only that, the notice and signing out work.
+ */
 @Serializable
-data class SignedIn(val user: User, val token: String? = null)
+data class SignedIn(val user: User, val token: String? = null, val twoFactorSetupRequired: Boolean = false)
 
 @Serializable
 data class AppCodeRequest(val challenge: String)
@@ -111,7 +119,14 @@ data class AppTokenRequest(val code: String, val verifier: String, val deviceNam
 data class OrchestratorSignIn(val ticket: String, val deviceName: String = "")
 
 @Serializable
-data class Me(val user: User, val session: SessionInfo)
+data class Me(
+    val user: User,
+    val session: SessionInfo,
+    /** Show the first-run notice ([Notices.DISCLAIMER]); "Got it" is `POST /api/security/disclaimer`. */
+    val showDisclaimer: Boolean = false,
+    /** As in [SignedIn.twoFactorSetupRequired]. */
+    val twoFactorSetupRequired: Boolean = false,
+)
 
 @Serializable
 data class ErrorBody(val error: String)

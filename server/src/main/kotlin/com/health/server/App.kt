@@ -22,6 +22,9 @@ import com.health.server.neuro.neuroTransitionRoutes
 import com.health.server.platform.layoutRoutes
 import com.health.server.platform.feedRoutes
 import com.health.server.records.recordsRoutes
+import com.health.server.security.httpsOnly
+import com.health.server.security.securityRoutes
+import io.ktor.http.isSuccess
 import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -83,6 +86,8 @@ fun Application.module(services: Services) {
         bodyLimit { call -> bodyLimitFor(call.request.path()) }
     }
     if (services.config.trustProxy) install(XForwardedHeaders)
+    // Only HTTPS, before anything else reads the request (security/Transport.kt).
+    httpsOnly(services)
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
         header("Referrer-Policy", "same-origin")
@@ -108,6 +113,15 @@ fun Application.module(services: Services) {
                 if (call.request.path().startsWith("/api/") && call.response.headers[HttpHeaders.CacheControl] == null) {
                     call.response.header(HttpHeaders.CacheControl, "private, no-store")
                 }
+            }
+        },
+    )
+    // The access history's part in what routes did (medical records brought up to date: security/Security.kt).
+    install(
+        io.ktor.server.application.createApplicationPlugin("AccessHistory") {
+            onCallRespond { call, _ ->
+                val status = call.response.status()
+                services.security.afterCall(call, status == null || status.isSuccess())
             }
         },
     )
@@ -154,6 +168,7 @@ fun Application.module(services: Services) {
         layoutRoutes(services)
         feedRoutes(services)
         recordsRoutes(services)
+        securityRoutes(services)
         route("/api/{...}") {
             handle { call.respond(HttpStatusCode.NotFound, ErrorBody("No such API")) }
         }

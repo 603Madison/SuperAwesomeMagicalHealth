@@ -308,7 +308,10 @@ The first start logs the break-glass admin's password once:
 journalctl --user -u superawesomemagicalhealth | grep -A3 "break-glass"
 ```
 
-Then open `http://<server>:8090`. `AutoUpdate=registry` lets `podman auto-update` keep it current.
+Then open its HTTPS address. The server only takes HTTPS (see [Security](#security)): put it behind
+an HTTPS reverse proxy (Caddy, nginx, Traefik), or, just to get started on your home network, set
+`SAMH_HTTP_ON_HOME_NETWORK=true` and open `http://<server>:8090`. `AutoUpdate=registry` lets
+`podman auto-update` keep it current.
 
 ### Compose
 
@@ -347,6 +350,38 @@ stays as it is; the server brings its database up to date when it starts.
 podman exec superawesomemagicalhealth /opt/samh/bin/samh-server reset-admin-password
 ```
 
+## Security
+
+Built to HIPAA's Security Rule technical safeguards as good practice (it isn't covered by HIPAA,
+and isn't HIPAA compliant: see [above](#before-you-start-hipaa-and-what-you-put-in)).
+
+- **HTTPS only.** Plain HTTP is sent to the https address (pages) or refused (everything else),
+  and browsers are told to keep to HTTPS for a year (HSTS). Cookies are `Secure`, `HttpOnly` and
+  `SameSite=Strict`. Behind a reverse proxy, set `SAMH_PUBLIC_URL=https://…` and
+  `SAMH_TRUST_PROXY=true`. Requests from the server's own machine (health checks, an SSH tunnel)
+  still work. **Admin › Server › Take plain HTTP from home-network addresses**
+  (`SAMH_HTTP_ON_HOME_NETWORK`) is for getting started or a device that can't do HTTPS: plain HTTP
+  isn't encrypted, so anyone else on the network can read passwords and health data on the way
+  (and in a container, every visitor can look like a home-network address). `SAMH_ALLOW_HTTP=true`
+  takes plain HTTP from anywhere, for development and tests only.
+- **Two-factor sign-in** (Settings › Security) for accounts with a password: any authenticator app
+  (6-digit codes), with ten one-time recovery codes. Single sign-on relies on its provider's.
+  **Admin › Require two-factor for everyone with a password** (`SAMH_REQUIRE_TWO_FACTOR`, off by
+  default) asks people without it to set it up at their next sign-in. An admin resetting someone's
+  password can turn their two-factor off (for a lost phone); they're told, and it's in their access
+  history. `reset-admin-password` turns the break-glass admin's off too.
+- **Access history** (Settings › Security): your sign-ins (and wrong passwords), sign-outs, new
+  devices and keys, two-factor and password changes, who looked at what you share and when your AI
+  connector links were used (a line a day each), medical records brought up to date, exports and
+  reports, and the ways out you paused or resumed, each with when, the address it came from and a
+  rough device. Kept 400 days, sealed, and only yours: admins can't read it, shares never show it,
+  and it's never offered to AI. **Was this you?** lists your sign-ins, to sign out one or everywhere
+  else.
+- **Automatic sign-out**: browsers sign out after a time unused that you choose (15 minutes to a
+  week, a week by default; an admin can set the longest). The phone app locks itself after the same
+  time instead, since it syncs in the background.
+- Passkeys aren't supported yet.
+
 ## Single sign-on with Authentik
 
 1. In Authentik, create an **OAuth2/OpenID Provider** (confidential client, signing key set) and
@@ -380,6 +415,9 @@ around the proxy and claim any address in its headers.
 | `SAMH_OIDC_ISSUER`, `SAMH_OIDC_CLIENT_ID`, `SAMH_OIDC_CLIENT_SECRET` | Single sign-on (turns it on) |
 | `SAMH_OIDC_BUTTON_LABEL`, `SAMH_OIDC_SCOPES`, `SAMH_OIDC_USER_GROUP`, `SAMH_OIDC_ADMIN_GROUP` | Its details |
 | `SAMH_LOCAL_LOGIN` | `false`: only the break-glass admin uses a password |
+| `SAMH_REQUIRE_TWO_FACTOR` | `true`: everyone with a password sets up two-factor at their next sign-in |
+| `SAMH_HTTP_ON_HOME_NETWORK` | `true`: also take plain HTTP from home-network addresses (unencrypted: see [Security](#security)) |
+| `SAMH_ALLOW_HTTP` | `true`: take plain HTTP from anywhere. Development and tests only |
 | `SAMH_USDA_API_KEY` | USDA FoodData Central's key (free, from api.data.gov/signup): food search and barcodes |
 | `SAMH_USDA_FOODS` | `false`: don't ask USDA FoodData Central |
 | `SAMH_FOOD_DATABASE` | `true`: also ask Open Food Facts when USDA doesn't know a food (off for new servers) |

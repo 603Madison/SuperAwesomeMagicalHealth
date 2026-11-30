@@ -20,6 +20,11 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
+import com.health.api.AccessKind
+import com.health.server.auth.onHttps
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("samh.admin")
 
 @Serializable
 data class NewUser(val username: String, val displayName: String = "", val password: String, val role: Role = Role.USER)
@@ -27,8 +32,9 @@ data class NewUser(val username: String, val displayName: String = "", val passw
 @Serializable
 data class UserChange(val displayName: String? = null, val role: Role? = null, val disabled: Boolean? = null)
 
+/** An admin's new (temporary) password for someone; [clearTwoFactor] also turns their two-factor off, which they're told. */
 @Serializable
-data class PasswordReset(val password: String)
+data class PasswordReset(val password: String, val clearTwoFactor: Boolean = false)
 
 @Serializable
 data class AdminSettings(
@@ -51,6 +57,12 @@ data class AdminSettings(
     /** Settings fixed by environment variables, which win at every start. */
     val fromEnvironment: List<String>,
     val version: String,
+    /** `SAMH_ALLOW_HTTP` is on: plain HTTP from anywhere (development and tests only). */
+    val allowHttpForDevelopment: Boolean = false,
+    /** Whether this request reached the server over HTTPS (directly or through a trusted proxy). */
+    val requestOverHttps: Boolean = false,
+    /** What to say beside "Take plain HTTP from home-network addresses" before it's turned on. */
+    val plainHttpRisk: String = com.health.server.security.Transport.HOME_NETWORK_RISK,
 )
 
 @Serializable
@@ -90,8 +102,12 @@ fun Route.adminRoutes(services: Services) {
                     if (id == admin.id && (change.role == Role.USER || change.disabled == true)) {
                         throw ApiError.badRequest("You can't demote or turn off your own account")
                     }
+                    val wasDisabled = services.users.byId(id)?.disabled
                     val updated = services.users.update(id, change.displayName, change.role, change.disabled)
-                    if (updated.disabled) services.sessions.revokeAll(updated.id)
+                    if (updated.disabled) {
+                        services.sessions.revokeAll(updated.id)
+                        if (wasDisabled == false) services.access.record(updated.id, AccessKind.SIGN_OUT, "An admin turned your account off, which signed you out everywhere", attention = true)
+                    }
                     call.respond(updated)
                 }
                 delete {
@@ -104,17 +120,29 @@ fun Route.adminRoutes(services: Services) {
                     call.respond(mapOf("ok" to true))
                 }
                 post("/password") {
-                    call.requireAdmin(services)
+                    val admin = call.requireAdmin(services)
                     val id = call.parameters["id"].orEmpty()
                     val user: User = services.users.byId(id) ?: throw ApiError.notFound("No such user")
                     if (user.oidc && !user.hasPassword) throw ApiError.badRequest("${user.username} signs in through single sign-on")
-                    services.users.setPassword(id, call.receive<PasswordReset>().password, byAdmin = true)
+                    val reset = call.receive<PasswordReset>()
+                    services.users.setPassword(id, reset.password, byAdmin = true)
                     services.sessions.revokeAll(id)
-                    call.respond(mapOf("ok" to true))
+                    // An admin can turn someone's two-factor off with the reset (a lost phone), never read it.
+                    val cleared = reset.clearTwoFactor && user.twoFactor
+                    if (cleared) services.twoFactor.clear(id, byAdmin = true)
+                    log.info("{} set a new password for {}{}", admin.username, user.username, if (cleared) " and turned their two-factor sign-in off" else "")
+                    services.access.record(
+                        id, AccessKind.PASSWORD_CHANGED,
+                        "An admin set a new password for you" + (if (cleared) " and turned your two-factor sign-in off" else "") + ", which signed you out everywhere",
+                        attention = true,
+                    )
+                    call.respond(services.users.byId(id)!!)
                 }
                 delete("/sessions") {
                     call.requireAdmin(services)
-                    services.sessions.revokeAll(call.parameters["id"].orEmpty())
+                    val id = call.parameters["id"].orEmpty()
+                    services.sessions.revokeAll(id)
+                    if (services.users.byId(id) != null) services.access.record(id, AccessKind.SIGN_OUT, "An admin signed you out everywhere", attention = true)
                     call.respond(mapOf("ok" to true))
                 }
             }
@@ -135,7 +163,10 @@ fun Route.adminRoutes(services: Services) {
             if (moved && change.oidcClientSecret == null && services.settings.oidcClientSecret().isNotEmpty()) {
                 throw ApiError.badRequest("Enter the client secret again for the new identity provider")
             }
+            val idleBefore = services.settings.get().maxIdleSignOut
             services.settings.update { next }
+            // A new longest automatic sign-out applies to browsers already signed in, too.
+            if (next.maxIdleSignOut != idleBefore) services.security.applyIdleToAll()
             change.oidcClientSecret?.let { services.settings.setOidcClientSecret(it.trim()) }
             change.usdaApiKey?.let { services.settings.setUsdaApiKey(it.trim()) }
             change.recordSecrets.forEach { (provider, secret) -> services.settings.setRecordSecret(provider, secret.trim()) }
@@ -198,6 +229,8 @@ private suspend fun adminSettings(services: Services, call: io.ktor.server.appli
     recordKeys = services.medicalRecords.keys.list(),
     fromEnvironment = services.config.overrides.keys.filter { it in ServerConfig.OVERRIDES }.sorted(),
     version = Services.version,
+    allowHttpForDevelopment = services.config.allowHttp,
+    requestOverHttps = call.onHttps(services),
 )
 
 private fun validated(settings: ServerSettings): ServerSettings {
@@ -214,7 +247,8 @@ private fun validated(settings: ServerSettings): ServerSettings {
         throw ApiError.badRequest("The issuer must be a web address")
     }
     return settings.copy(
-        crisisResources = settings.crisisResources.map { r ->
+        maxIdleSignOut = settings.maxIdleSignOut?.takeIf { it != com.health.api.IdleSignOut.OFF },
+        crisisResources =settings.crisisResources.map { r ->
             r.copy(name = r.name.trim().take(120), contact = r.contact.trim().take(200), region = r.region?.trim()?.take(120)?.ifBlank { null },
                 url = r.url?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.take(300), note = r.note?.trim()?.take(300)?.ifBlank { null })
         }.filter { it.name.isNotEmpty() && it.contact.isNotEmpty() }.take(40),
