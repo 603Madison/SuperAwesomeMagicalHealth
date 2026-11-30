@@ -7,7 +7,9 @@ import com.health.server.Services
 import com.health.server.auth.principal
 import com.health.server.auth.publicBase
 import com.health.server.auth.requireUser
+import io.ktor.http.ContentType
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.response.respondText
 import io.ktor.server.request.receive
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -20,7 +22,7 @@ import io.ktor.server.routing.route
 
 /**
  * Medical records (docs/API.md, "Medical records"). Everything needs the signed-in person, but the
- * portal's redirect back, which carries its own single-use `state`. Never shared: /api/records
+ * portal's redirect back, which carries its own single-use `state`, and the server's public keys. Never shared: /api/records
  * isn't in SharedView's list, so a request viewing someone else's data is refused.
  */
 fun Route.recordsRoutes(services: Services) {
@@ -29,6 +31,11 @@ fun Route.recordsRoutes(services: Services) {
 
     route("/api/records") {
         get { call.respond(records.state(call.requireUser(services).id)) }
+        get("/jwks.json") {
+            // This server's public keys, for Epic to check its client assertions: no sign-in, nothing of anyone's.
+            call.response.header("Cache-Control", "public, max-age=300")
+            call.respondText(records.keys.jwks(), ContentType.Application.Json)
+        }
         get("/organizations") {
             call.respond(records.organizations(call.requireUser(services).id, call.request.queryParameters["q"]?.take(200)))
         }

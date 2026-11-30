@@ -20,6 +20,11 @@ import com.health.server.util.Days
 import com.health.server.util.Passwords
 import com.health.server.util.Random
 import com.health.server.util.SecretBox
+import com.nimbusds.jose.JOSEObjectType
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.crypto.RSASSAVerifier
+import com.nimbusds.jose.jwk.JWKSet
+import com.nimbusds.jwt.SignedJWT
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.request.delete
@@ -76,6 +81,7 @@ class RecordsTest {
         var expectedChallenge: String? = null
         var labsVersion = 1
         var accessGone = false
+        var rejectClient = false
 
         lateinit var origin: String
         val mgb get() = "$origin/mgb/api/FHIR/R4"
@@ -120,7 +126,9 @@ class RecordsTest {
 
         private fun token(form: Map<String, String>, auth: String?, athena: Boolean): MockResponse {
             tokenRequests += form to auth
-            val bad = MockResponse().setResponseCode(400).setHeader("Content-Type", "application/json").setBody("""{"error":"invalid_grant","error_description":"secret-upstream-words"}""")
+            // A hospital that hasn't taken this server's key (or secret) yet.
+            if (rejectClient) return MockResponse().setResponseCode(401).setHeader("Content-Type", "application/json").setBody("""{"error":"invalid_client","error_description":"secret-upstream-words"}""")
+            val bad =MockResponse().setResponseCode(400).setHeader("Content-Type", "application/json").setBody("""{"error":"invalid_grant","error_description":"secret-upstream-words"}""")
             return when (form["grant_type"]) {
                 "authorization_code" -> {
                     if (form["code"] != "good-code" || !form["redirect_uri"].orEmpty().endsWith("/api/records/callback")) return bad
@@ -428,6 +436,7 @@ class RecordsTest {
         val (exchange, auth) = fake.tokenRequests.single()
         assertEquals(Credentials.basic("epic-client-id", "epic-client-secret"), auth)
         assertNull(exchange["client_id"])
+        assertNull(exchange["client_assertion"])
         assertEquals("authorization_code", exchange["grant_type"])
         // A state is used once.
         assertEquals(RecordsService.EXPIRED, param(me.callback("code=good-code&state=$stateParam"), "error"))
@@ -576,6 +585,7 @@ class RecordsTest {
         assertNull(auth)
         assertEquals("athena-client-id", exchange["client_id"])
         assertNotNull(exchange["code_verifier"])
+        assertNull(exchange["client_assertion"])
 
         val connection = me.get("/api/records").obj()["connections"]!!.jsonArray.single().jsonObject
         assertEquals("Dover Family Practice", connection.str("organization"))
@@ -719,5 +729,176 @@ class RecordsTest {
         assertEquals(HttpStatusCode.BadRequest, me.postJson("/api/records/connect", """{"organization":"x","fhirBaseUrl":"${fake.mgb}"}""").status)
         assertEquals(HttpStatusCode.BadRequest, me.postJson("/api/records/connect", """{"organization":"x","fhirBaseUrl":"${fake.athena}","provider":"ATHENA"}""").status)
         assertEquals(before, fake.asked.size)
+    }
+
+    // ---- This server's key (private_key_jwt)
+
+    private suspend fun ApplicationTestBuilder.publishedKeys(): JWKSet {
+        val r = client.get("/api/records/jwks.json")
+        assertEquals(HttpStatusCode.OK, r.status)
+        assertEquals("public, max-age=300", r.headers[HttpHeaders.CacheControl])
+        assertTrue(r.headers[HttpHeaders.ContentType]!!.startsWith("application/json"))
+        val text = r.bodyAsText()
+        // Public halves only: never a private part.
+        for (key in ApiJson.parseToJsonElement(text).jsonObject["keys"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(setOf("kty", "n", "e", "use", "alg", "kid"), key.keys)
+            assertEquals("RSA", key.str("kty"))
+            assertEquals("sig", key.str("use"))
+            assertEquals("RS384", key.str("alg"))
+        }
+        return JWKSet.parse(text).also { set -> assertTrue(set.keys.none { it.isPrivate }) }
+    }
+
+    /** Checks [assertion] is signed by a published key and says what Epic needs; returns its `jti`. */
+    private fun checkAssertion(assertion: String, keys: JWKSet, audience: String): String {
+        val jwt = SignedJWT.parse(assertion)
+        assertEquals(JWSAlgorithm.RS384, jwt.header.algorithm)
+        assertEquals(JOSEObjectType.JWT, jwt.header.type)
+        val key = keys.getKeyByKeyId(jwt.header.keyID)!!.toRSAKey()
+        assertTrue(jwt.verify(RSASSAVerifier(key)))
+        val claims = jwt.jwtClaimsSet
+        assertEquals("epic-client-id", claims.issuer)
+        assertEquals("epic-client-id", claims.subject)
+        assertEquals(listOf(audience), claims.audience)
+        assertTrue(claims.jwtid.length >= 20)
+        assertEquals(now, claims.issueTime.time)
+        assertTrue(claims.expirationTime.time > now && claims.expirationTime.time - now <= 5 * 60_000L)
+        return claims.jwtid
+    }
+
+    @Test
+    fun `with this server's key, Epic is sent a signed assertion the published keys verify`() = serverTest(services()) { s ->
+        s.settings.update {
+            it.copy(records = RecordsSettings(epic = PortalApp(true, "epic-client-id", ClientAuth.KEY), athena = PortalApp(true, "athena-client-id", ClientAuth.KEY)))
+        }
+        // A secret saved from before doesn't go once the key is chosen.
+        s.settings.setRecordSecret(RecordProvider.EPIC, "epic-client-secret")
+        val me = noRedirects().also { it.login("admin", "break-glass-pw") }
+
+        // Published without signing in: one key, made the first time it's needed, the same after.
+        val keys = publishedKeys()
+        val kid = keys.keys.single().keyID
+        assertEquals(kid, publishedKeys().keys.single().keyID)
+
+        val location = me.callback("code=good-code&state=${me.connect(fake.mgb).queryParameter("state")}")
+        val id = param(location, "connected")
+        assertNotNull(location, id)
+        val (exchange, auth) = fake.tokenRequests.single()
+        assertNull(auth)
+        assertEquals("authorization_code", exchange["grant_type"])
+        assertEquals("epic-client-id", exchange["client_id"])
+        assertEquals(RecordsService.JWT_BEARER, exchange["client_assertion_type"])
+        assertEquals(setOf("grant_type", "code", "redirect_uri", "code_verifier", "client_id", "client_assertion_type", "client_assertion"), exchange.keys)
+        val tokenEndpoint = "${fake.origin}/mgb/oauth2/token"
+        val first = checkAssertion(exchange["client_assertion"]!!, keys, tokenEndpoint)
+        assertEquals(kid, SignedJWT.parse(exchange["client_assertion"]).header.keyID)
+
+        // Renewing access: a new assertion each time (its own jti).
+        now += 2 * 3_600_000L
+        me.post("/api/records/$id/sync") { csrf() }
+        val (refresh, refreshAuth) = fake.tokenRequests.last()
+        assertEquals("refresh_token", refresh["grant_type"])
+        assertNull(refreshAuth)
+        val second = checkAssertion(refresh["client_assertion"]!!, keys, tokenEndpoint)
+        assertFalse(first == second)
+
+        // athenahealth with the key too: revoking proves it the same way, to its token endpoint.
+        val athena = me.callback("code=good-code&state=${me.connect(fake.athena, RecordProvider.ATHENA).queryParameter("state")}")
+        val athenaId = param(athena, "connected")!!
+        assertEquals(HttpStatusCode.OK, me.delete("/api/records/$athenaId") { csrf() }.status)
+        val revoked = fake.revoked.single()
+        assertEquals(RecordsService.JWT_BEARER, revoked["client_assertion_type"])
+        assertEquals("athena-client-id", revoked["client_id"])
+        val athenaClaims = SignedJWT.parse(revoked["client_assertion"]).also { assertTrue(it.verify(RSASSAVerifier(keys.getKeyByKeyId(kid).toRSAKey()))) }.jwtClaimsSet
+        assertEquals(listOf("${fake.origin}/athena/oauth2/token"), athenaClaims.audience)
+        assertEquals("athena-client-id", athenaClaims.issuer)
+
+        // The key is kept sealed: nothing of it in the clear, and the same key after a restart.
+        val stored = s.db.tx { one("SELECT value FROM settings WHERE key = 'records.keys'") { it.string("value") } }!!
+        assertFalse(stored.contains(kid) || stored.contains("RSA") || stored.contains(keys.keys.single().toRSAKey().modulus.toString()))
+        val again = com.health.server.records.RecordKeys(s.db, s.box, { now })
+        assertEquals(kid, JWKSet.parse(again.jwks()).keys.single().keyID)
+        // Nothing of the assertion or the key in the log.
+        val logged = logs.list.map { it.formattedMessage }
+        assertTrue(logged.none { line -> line.contains(exchange["client_assertion"]!!) || line.contains("epic-client-secret") })
+    }
+
+    @Test
+    fun `a new key, with the old one still published for a while, only an admin makes one, and the admin page never shows a key`() = serverTest(services()) { s ->
+        s.settings.update { it.copy(records = RecordsSettings(epic = PortalApp(true, "epic-client-id", ClientAuth.KEY))) }
+        val me = noRedirects().also { it.login("admin", "break-glass-pw") }
+        s.users.create("sam", "Sam", password = "sam-password-123")
+        val sam = noRedirects().also { it.login("sam", "sam-password-123") }
+
+        // Nothing made until it's needed; the address to register is on the admin page.
+        val page = me.get("/api/admin/settings").obj()
+        assertEquals("http://localhost${RecordsService.JWKS_PATH}", page.str("recordsJwksUrl"))
+        assertEquals("http://localhost/api/records/jwks.json", page.str("recordsJwksUrl"))
+        assertTrue(page["recordKeys"]!!.jsonArray.isEmpty())
+        val old = publishedKeys().keys.single().keyID
+
+        // Only an admin makes a new key, or sees the settings.
+        assertEquals(HttpStatusCode.Forbidden, sam.post("/api/admin/records/keys") { csrf() }.status)
+        assertEquals(HttpStatusCode.Forbidden, sam.get("/api/admin/settings").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/admin/records/keys") { csrf() }.status)
+        assertEquals(old, publishedKeys().keys.single().keyID)
+
+        val made = me.post("/api/admin/records/keys") { csrf() }
+        assertEquals(HttpStatusCode.OK, made.status)
+        val list = made.json().jsonArray.map { it.jsonObject }
+        assertEquals(2, list.size)
+        val current = list.single { it["current"]!!.jsonPrimitive.boolean }
+        val retired = list.single { !it["current"]!!.jsonPrimitive.boolean }
+        assertEquals(old, retired.str("kid"))
+        assertEquals(now + com.health.server.records.RecordKeys.KEEP_MS, retired.str("publishedUntil").toLong())
+        // The page lists them by kid and date alone.
+        val listed = me.get("/api/admin/settings").seen().obj()["recordKeys"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(listed.all { it.keys == setOf("kid", "createdAt", "current", "publishedUntil") || it.keys == setOf("kid", "createdAt", "current") })
+        assertTrue(answers.none { it.contains("\"d\"") || it.contains("\"n\"") })
+
+        // Both published; the new one signs.
+        val both = publishedKeys()
+        assertEquals(setOf(old, current.str("kid")), both.keys.map { it.keyID }.toSet())
+        val signed = SignedJWT.parse(s.medicalRecords.keys.assertion("epic-client-id", "https://example/token"))
+        assertEquals(current.str("kid"), signed.header.keyID)
+
+        // A month on, the old one's gone from the list.
+        now += com.health.server.records.RecordKeys.KEEP_MS + 1
+        assertEquals(listOf(current.str("kid")), publishedKeys().keys.map { it.keyID })
+    }
+
+    @Test
+    fun `a hospital that doesn't accept this server's app says what to do, and keeps the access it has`() = serverTest(services()) { s ->
+        s.settings.update { it.copy(records = RecordsSettings(epic = PortalApp(true, "epic-client-id", ClientAuth.KEY))) }
+        val me = noRedirects().also { it.login("admin", "break-glass-pw") }
+        fake.rejectClient = true
+        val refused = me.callback("code=good-code&state=${me.connect(fake.mgb).queryParameter("state")}")
+        assertEquals(RecordsService.APP_REFUSED, param(refused, "error"))
+        assertTrue(me.get("/api/records").obj()["connections"]!!.jsonArray.isEmpty())
+
+        // Connected, then the portal stops accepting the app: the access is kept for when it's put right.
+        fake.rejectClient = false
+        val id = param(me.callback("code=good-code&state=${me.connect(fake.mgb).queryParameter("state")}"), "connected")!!
+        fake.rejectClient = true
+        now += 2 * 3_600_000L
+        val problem = me.post("/api/records/$id/sync") { csrf() }.obj()
+        assertEquals(RecordsService.APP_REFUSED, problem.str("problem"))
+        assertTrue(problem["keepsUpdating"]!!.jsonPrimitive.boolean)
+        fake.rejectClient = false
+        now += RecordsService.SYNC_GAP_MS
+        assertNull(me.post("/api/records/$id/sync") { csrf() }.obj()["problem"])
+    }
+
+    @Test
+    fun `a setup saved before there was a choice keeps using its secret`() {
+        val db = Database.inMemory()
+        Schema.migrate(db)
+        val box = SecretBox(Random.bytes(32))
+        kotlinx.coroutines.runBlocking {
+            db.tx { update("INSERT OR REPLACE INTO settings (key, value) VALUES ('server', ?)", """{"records":{"epic":{"enabled":true,"clientId":"epic-client-id"}}}""") }
+            val epic = SettingsStore(db, box).get().records.epic
+            assertEquals(ClientAuth.SECRET, epic.auth)
+            assertTrue(epic.ready)
+        }
     }
 }

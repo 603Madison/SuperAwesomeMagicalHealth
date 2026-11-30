@@ -2276,6 +2276,10 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
 .records-admin-list { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
 .records-admin-row { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .secret-state { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; }
+.records-key { display: flex; flex-direction: column; gap: 8px; }
+.records-key .secret-state { justify-content: space-between; }
+.records-admin-row .tabs { margin-bottom: 0; background: var(--card); }
+.records-admin-row .copy-row { background: var(--card); }
 .records-howto summary { cursor: pointer; color: var(--primary); font-weight: var(--w-medium); font-size: 0.9rem; }
 .records-howto ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; color: var(--muted); }
 .records-howto strong { color: var(--text); }

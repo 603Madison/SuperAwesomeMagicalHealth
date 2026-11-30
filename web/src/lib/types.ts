@@ -731,10 +731,28 @@ export interface ServerSettings {
   records?: RecordsSettings;
 }
 
-/** One registered medical records app: on or off, and the client ID the system gave it. */
+/**
+ * How a records app proves it's itself to the portal (server ClientAuth): this server's key
+ * (`private_key_jwt`, its public half at /api/records/jwks.json) or the client secret (a public client without one).
+ */
+export type ClientAuth = "SECRET" | "KEY";
+
+/** One registered medical records app: on or off, the client ID the system gave it, and how it proves it's the app. */
 export interface PortalApp {
   enabled: boolean;
   clientId: string;
+  /** Left out by servers before the choice: SECRET. */
+  auth?: ClientAuth;
+}
+
+/** One of the server's records keys (never the key itself). */
+export interface RecordKeyInfo {
+  kid: string;
+  createdAt: number;
+  /** The one that signs now. */
+  current: boolean;
+  /** A replaced key: published until then. */
+  publishedUntil?: number | null;
 }
 
 export interface RecordsSettings {
@@ -791,6 +809,10 @@ export interface AdminSettings {
   recordSecretsSet?: RecordProvider[];
   /** The address to register with Epic and athenahealth as the redirect URI. */
   recordsRedirectUri?: string;
+  /** The JWK Set URL to register with Epic: this server's public keys. */
+  recordsJwksUrl?: string;
+  /** The keys published there; empty until the first is needed. */
+  recordKeys?: RecordKeyInfo[];
   fromEnvironment: string[];
   version: string;
 }

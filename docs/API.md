@@ -839,8 +839,8 @@ the servings field with it; nothing is logged until the person adds the food.
 A hospital, clinic or practice's own record of the person, read from its patient portal through
 the standard patient API (SMART on FHIR, R4) of **Epic** (MyChart) and **athenahealth**
 (athenaPatient). Read-only: nothing is ever written back. The server's admin registers an app with
-each system once (Admin › Medical records: client ID, optional client secret for lasting access,
-and the redirect URI below); people then connect their own portals. Access tokens are sealed on the
+each system once (Admin › Medical records: client ID, how the server proves it's the app, and the
+redirect URI below); people then connect their own portals. Access tokens are sealed on the
 server and never sent to the apps. Never shared (no `X-SAMH-View`), not offered to the assistant or
 connector links, and gated by `DataPath.HEALTH_RECORDS`: while it's paused, `connect`, `sync` and
 `organizations` answer 409 with "Medical records is paused in Settings › Where your data goes", and
@@ -852,10 +852,29 @@ nothing is fetched.
 | `GET /api/records/organizations?q=` | `RecordOrganization[]`: up to 25 Epic organizations whose names have every word of `q` (each the start of a word in the name, any case) from Epic's public endpoint list (`https://open.epic.com/Endpoints/R4`, kept a week), then athenahealth's single entry ("A practice on athenahealth", `https://api.platform.athenahealth.com/fhir/r4`), for the systems set up. An empty `q` gives athenahealth's entry alone |
 | `POST /api/records/connect` | `RecordConnect` → `RecordAuthorize`: the portal's sign-in address. `fhirBaseUrl` must be exactly an address on Epic's list (a slash at the end doesn't matter) or athenahealth's, over https, for that `provider`; anything else is 400 and never asked. SMART discovery at `{fhirBaseUrl}/.well-known/smart-configuration` (else the CapabilityStatement's oauth-uris at `{fhirBaseUrl}/metadata`); PKCE S256; `state` (32 random bytes) bound to the person, single use, ten minutes; `aud` = `fhirBaseUrl`. Scopes: Epic `launch/patient openid fhirUser offline_access patient/*.read`; athenahealth `launch/patient openid fhirUser offline_access patient/Patient.r` and `patient/{type}.rs` for each type read |
 | `GET /api/records/callback?code=&state=` | Where the portal sends the browser back (the redirect URI to register: `{public URL}/api/records/callback`). No session needed: the `state` says whose it is (when a session cookie does come, it must be the same person's). Nothing is connected yet: the portal's code is kept, sealed under a new single-use token, for five minutes, and the browser goes on to `/records?confirm={token}` on the web, or `samhealth://records?confirm={token}` for the phone app. Otherwise `?error=` with a code the apps turn into its sentence (`expired`, `someone-else`, `denied`, `refused`; anything else is said as a plain failure), so a link made up elsewhere can't put words of its own on the page |
-| `POST /api/records/confirm` | `{"token":"…"}` → `RecordConnection`. Only the signed-in person who started the sign-in can confirm it (anyone else: 403, and the token is spent), so nobody else on the server can have someone's record land with them. Exchanges the code (the client secret as HTTP Basic when one is set, else `client_id` with PKCE alone), saves the connection (the same portal and patient again reuses its connection) and brings the record in (waiting a few seconds, then carrying on in the background) |
+| `POST /api/records/confirm` | `{"token":"…"}` → `RecordConnection`. Only the signed-in person who started the sign-in can confirm it (anyone else: 403, and the token is spent), so nobody else on the server can have someone's record land with them. Exchanges the code (proving it's the app as below), saves the connection (the same portal and patient again reuses its connection) and brings the record in (waiting a few seconds, then carrying on in the background) |
 | `POST /api/records/{id}/sync` | Brings that record up to date now (refreshing access a minute before it runs out, keeping a new refresh token if the portal rotates it) → `RecordConnection`, whose `problem` says what went wrong ("Sign in again to bring it up to date" when the portal no longer accepts its access). 409 when it's paused or the system is no longer set up |
 | `DELETE /api/records/{id}?keep=false` | Disconnects: forgets its access (asking the portal to end it, where it offers revoking), and with `keep=false` (the default) removes the connection and everything it brought in, labs too. `keep=true` keeps what's here: the connection stays listed without access (`problem` says it's disconnected, `keepsUpdating` false) until it's removed or connected again, and its labs stay in Labs with their `source` |
 | `GET /api/records/items?kind=&connection=` | `RecordItem[]`, newest first (400 for an unknown `kind`) |
+| `GET /api/records/jwks.json` | This server's public keys as a JSON Web Key Set (`application/json`, `Cache-Control: public, max-age=300`), the **JWK Set URL** to register with Epic (`{public URL}/api/records/jwks.json`). No sign-in; nothing of anyone's. Public halves only: each key is `kty` `RSA`, `n`, `e`, `use` `sig`, `alg` `RS384` and `kid` (its RFC 7638 thumbprint). The signing key is made the first time it's needed |
+
+**How the server proves it's the app** (`ServerSettings.records.{epic,athena}.auth`, `ClientAuth`),
+on the code exchange, each refresh and revoking:
+
+- `KEY`: SMART's asymmetric client authentication (`private_key_jwt`). The form carries
+  `client_id`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and
+  `client_assertion`: a JWT signed RS384 with the current key (`kid` and `typ` `JWT` in its header),
+  `iss` = `sub` = the client ID, `aud` = the portal's token endpoint (for revoking too), a random
+  `jti`, `iat`, and `exp` four minutes on. No `Authorization` header, and no secret goes, even if one
+  is saved. The key pair (RSA 2048) is kept sealed in the settings table (`records.keys`).
+- `SECRET` (the default, and what a setup saved before the choice is): the client secret as HTTP
+  Basic when one is saved, else a public client (`client_id` with PKCE alone).
+
+When the portal answers `invalid_client` (it doesn't accept this server as the app: a hospital not
+yet activated with the key, or a wrong secret), connecting is refused with "This hospital or practice
+hasn't accepted this server's app yet. Whoever runs this server can check Admin › Medical records",
+and a connection that can't renew its access says the same as its `problem`, keeping its access for
+when it's put right.
 
 What's read, per connection: `Patient` (only to check it's the person's own; on athenahealth, also
 the practice's name), lab `Observation`s (`category=laboratory`; those with a plain number are also
@@ -972,6 +991,12 @@ may read (and, for `MCP_WRITE`, log to). `tools/list` describes each tool.
 `POST /api/admin/users/{id}/password`, `DELETE /api/admin/users/{id}/sessions`,
 `GET/PUT /api/admin/settings`, `POST /api/admin/oidc/test`, `POST /api/admin/orchestrator/test`
 `{url}` → `{ok, message}` (whether an orchestrator answers there).
+
+**Medical records' key** (Admin › Medical records › Epic). `AdminSettings.recordsJwksUrl` is the
+JWK Set URL to register; `recordKeys` lists the published keys as `RecordKeyInfo` (`kid`,
+`createdAt`, `current`, and for a replaced key `publishedUntil`), never a key itself.
+`POST /api/admin/records/keys` makes a new key to sign with → `RecordKeyInfo[]`: the one before stops
+signing but stays in the JWK Set for 30 days, so setups under way keep working. Admins only.
 
 **USDA's food list on this server** (Admin › Food search; `ServerSettings.usdaLocal`: `use`,
 `packaged`, `autoUpdate`). With `use` and a copy here, food searches and barcodes are answered from

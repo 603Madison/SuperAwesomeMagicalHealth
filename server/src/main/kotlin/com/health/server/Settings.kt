@@ -78,8 +78,8 @@ data class UsdaLocalSettings(
 
 /**
  * The apps this server registered to read people's medical records from their patient portals:
- * with Epic (fhir.epic.com) and athenahealth (its developer portal). Each one's client secret, for
- * lasting access, is kept sealed apart ([SettingsStore.recordSecret]).
+ * with Epic (fhir.epic.com) and athenahealth (its developer portal). Each proves it's the app with
+ * this server's key ([ClientAuth.KEY]) or its client secret, kept sealed apart ([SettingsStore.recordSecret]).
  */
 @Serializable
 data class RecordsSettings(
@@ -95,10 +95,23 @@ data class RecordsSettings(
     val providers: List<com.health.api.RecordProvider> get() = com.health.api.RecordProvider.entries.filter { of(it).ready }
 }
 
-/** One registered app: on or off, and the client ID the system gave it. */
+/**
+ * One registered app: on or off, the client ID the system gave it, and how this server proves it's
+ * that app when it asks for access ([auth]; a setup saved before there was a choice is [ClientAuth.SECRET]).
+ */
 @Serializable
-data class PortalApp(val enabled: Boolean = false, val clientId: String = "") {
+data class PortalApp(val enabled: Boolean = false, val clientId: String = "", val auth: ClientAuth = ClientAuth.SECRET) {
     val ready: Boolean get() = enabled && clientId.isNotBlank()
+}
+
+/** How a records app proves it's itself to the portal's token endpoint (and its revoking). */
+@Serializable
+enum class ClientAuth {
+    /** The client secret as HTTP Basic when one is saved, else a public client (`client_id` with PKCE alone). */
+    SECRET,
+
+    /** A client assertion signed with this server's key (`private_key_jwt`, RS384; records/RecordKeys.kt), published at /api/records/jwks.json. */
+    KEY,
 }
 
 /** The server's settings, kept in the database and changed from the admin page. */

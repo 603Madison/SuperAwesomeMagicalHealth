@@ -2,7 +2,7 @@ import type {
   AdminSettings, AuthConfig, CheckIn, DayFeed, DaySummary, Device, Food, FoodDay, FoodEntry, FoodSearch, FoodSuggestions, Meal, Metric, Nutrients,
   OidcSettings, Point, Profile, Sample, ServerSettings, SessionInfo, SleepSummary, Trends, User, WaterEntry, Workout,
   ContinenceEntry, ContinenceSummary, ContinenceWearing, ContinenceDiary, MealiePlan, MealieRecipes, MealieStatus, ShoppingList, ProductStats, CrisisResource, CycleDay, CycleOverview, DoseLog, JournalEntry, LabResult, Medication, MedsDay, MedsHistory, RecordProvider, UsdaLocalStatus,
-  HealthRecords, RecordAuthorize, RecordConnect, RecordConnection, RecordItem, RecordKind, RecordOrganization,
+  HealthRecords, RecordAuthorize, RecordConnect, RecordConnection, RecordItem, RecordKeyInfo, RecordKind, RecordOrganization,
   MindSummary, MindfulnessSession, Meditation, MeditationSession, MeditationSettings, MeditationSummary, Module, MoodEntry, ScreenerDefinition, ScreenerResult,
   Appointment, BloodPressure, Digest, DoseChange, Drink, DrinksDay, DrinksSummary, Contraction, Feed, GlucoseReading, Habit,
   HabitStatus, HabitTick, HormoneOverview, HormoneSettings, HotFlash, IntegrationKey, KickSession, LifeStageInfo,
@@ -549,6 +549,8 @@ export const api = {
   /** Saves the server's settings; each secret given is changed (an empty one removes it), the rest kept. */
   saveSettings: (settings: ServerSettings, secrets: SettingsSecrets = {}) => put<AdminSettings>("/api/admin/settings", { settings, ...secrets }),
   testOidc: (oidc: OidcSettings) => post<{ ok: boolean; message: string }>("/api/admin/oidc/test", oidc),
+  /** Admin › Medical records: a new key to sign with (the one before stays published 30 days). */
+  newRecordKey: () => post<RecordKeyInfo[]>("/api/admin/records/keys"),
   testOrchestrator: (url: string) => post<{ ok: boolean; message: string }>("/api/admin/orchestrator/test", { url }),
   // USDA's food list kept on this server (Admin › Food search).
   usdaLocal: () => get<UsdaLocalStatus>("/api/admin/usda-local"),

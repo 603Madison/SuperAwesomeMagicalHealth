@@ -42,6 +42,10 @@ data class AdminSettings(
     val recordSecretsSet: List<com.health.api.RecordProvider> = emptyList(),
     /** The address to register with Epic and athenahealth as the app's redirect URI. */
     val recordsRedirectUri: String = "",
+    /** The JWK Set URL to register with Epic: this server's public keys. */
+    val recordsJwksUrl: String = "",
+    /** The keys published there (never the keys themselves); empty until the first is needed. */
+    val recordKeys: List<com.health.server.records.RecordKeyInfo> = emptyList(),
     /** Settings fixed by environment variables, which win at every start. */
     val fromEnvironment: List<String>,
     val version: String,
@@ -136,6 +140,12 @@ fun Route.adminRoutes(services: Services) {
             call.respond(adminSettings(services, call))
         }
 
+        // Admin › Medical records' "Make a new key": the one before stops signing but stays published a while.
+        post("/records/keys") {
+            call.requireAdmin(services)
+            call.respond(services.medicalRecords.keys.rotate())
+        }
+
         post("/oidc/test") {
             call.requireAdmin(services)
             val oidc = call.receive<OidcSettings>()
@@ -181,6 +191,8 @@ private suspend fun adminSettings(services: Services, call: io.ktor.server.appli
     usdaApiKeySet = services.settings.usdaApiKey().isNotEmpty(),
     recordSecretsSet = com.health.api.RecordProvider.entries.filter { services.settings.recordSecret(it).isNotEmpty() },
     recordsRedirectUri = "${com.health.server.auth.publicBase(services, call)}${com.health.server.records.RecordsService.CALLBACK_PATH}",
+    recordsJwksUrl = "${com.health.server.auth.publicBase(services, call)}${com.health.server.records.RecordsService.JWKS_PATH}",
+    recordKeys = services.medicalRecords.keys.list(),
     fromEnvironment = services.config.overrides.keys.filter { it in ServerConfig.OVERRIDES }.sorted(),
     version = Services.version,
 )

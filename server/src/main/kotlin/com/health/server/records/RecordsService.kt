@@ -12,6 +12,7 @@ import com.health.api.RecordKind
 import com.health.api.RecordOrganization
 import com.health.api.RecordProvider
 import com.health.server.ApiError
+import com.health.server.ClientAuth
 import com.health.server.Services
 import com.health.server.auth.OidcClient
 import com.health.server.modules.EntryKind
@@ -65,6 +66,9 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
     private val log = LoggerFactory.getLogger("samh.records")
     private val clock = services.clock
     private val store = RecordStore(services.db, services.box, clock)
+
+    /** The key this server proves it's the app with, where a system is set to [ClientAuth.KEY]. */
+    val keys = RecordKeys(services.db, services.box, clock)
     private val loopback get() = services.config.outboundLoopback
 
     // Hospitals are on the internet: never a private address (but this machine in tests), never a redirect.
@@ -282,8 +286,9 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.warn("A portal didn't give access for a sign-in: {}", (e as? Refused)?.let { "HTTP ${it.status}" } ?: e.javaClass.simpleName)
-            throw ApiError.badRequest(EXCHANGE_FAILED)
+            log.warn("A portal didn't give access for a sign-in: {}", (e as? Refused)?.let { "HTTP ${it.status}${it.error?.let { c -> " $c" }.orEmpty()}" } ?: e.javaClass.simpleName)
+            // The portal didn't know this server's app (a hospital not yet given the key, or the secret it was given): say what to do.
+            throw ApiError.badRequest(if ((e as? Refused)?.appRefused == true) APP_REFUSED else EXCHANGE_FAILED)
         }
         val patient = tokens.patient ?: throw ApiError.badRequest("The portal didn't say whose record it is, so nothing was connected")
         val access = RecordStore.Access(
@@ -317,18 +322,40 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
 
     private class Tokens(val access: String, val refresh: String?, val expiresAt: Long?, val patient: String?, val scope: String?)
 
-    /** The portal said no ([status]); its words are never passed on. */
-    private class Refused(val status: Int) : IOException("Refused")
+    /**
+     * The portal said no ([status], and OAuth's [error] code when it gave one of its own list); its
+     * words are never passed on.
+     */
+    private class Refused(val status: Int, val error: String? = null) : IOException("Refused") {
+        /** It didn't accept this server as the app (`invalid_client`): signing in again won't help. */
+        val appRefused get() = error == "invalid_client"
+    }
+
+    /**
+     * How this server proves it's [provider]'s registered app on [request] (with its [form]) to the
+     * portal whose token endpoint is [tokenEndpoint]: a client assertion signed with this server's
+     * key ([ClientAuth.KEY]); else the client secret as HTTP Basic; else a public client's `client_id`.
+     */
+    private suspend fun identify(provider: RecordProvider, tokenEndpoint: String, form: FormBody.Builder, request: Request.Builder) {
+        val app = services.settings.get().records.of(provider)
+        if (app.auth == ClientAuth.KEY) {
+            form.add("client_id", app.clientId)
+                .add("client_assertion_type", JWT_BEARER)
+                .add("client_assertion", keys.assertion(app.clientId, tokenEndpoint))
+            return
+        }
+        val secret = services.settings.recordSecret(provider)
+        if (secret.isEmpty()) form.add("client_id", app.clientId) else request.header("Authorization", Credentials.basic(app.clientId, secret))
+    }
 
     private suspend fun token(provider: RecordProvider, endpoint: String, form: FormBody.Builder): Tokens {
-        val clientId = services.settings.get().records.of(provider).clientId
-        val secret = services.settings.recordSecret(provider)
-        if (secret.isEmpty()) form.add("client_id", clientId)
-        val request = Request.Builder().url(endpoint).header("Accept", "application/json")
-            .apply { if (secret.isNotEmpty()) header("Authorization", Credentials.basic(clientId, secret)) }
-            .post(form.build()).build()
-        val answer = send(request)
-        if (answer.code !in 200..299) throw Refused(answer.code)
+        val builder = Request.Builder().url(endpoint).header("Accept", "application/json")
+        identify(provider, endpoint, form, builder)
+        val answer = send(builder.post(form.build()).build())
+        if (answer.code !in 200..299) {
+            val error = runCatching { (ApiJson.parseToJsonElement(answer.body) as? JsonObject)?.str("error") }.getOrNull()
+            throw Refused(answer.code, error?.takeIf { it in OAUTH_ERRORS })
+        }
         val json = runCatching { ApiJson.parseToJsonElement(answer.body) as? JsonObject }.getOrNull() ?: throw Refused(answer.code)
         val access = json.str("access_token")?.takeIf { it.isNotBlank() } ?: throw Refused(answer.code)
         val expires = json.num("expires_in")?.toLong()?.takeIf { it > 0 }
@@ -383,9 +410,14 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         var access = try {
             fresh(c)
         } catch (e: Refused) {
+            log.info("Medical records: a connection's access couldn't be renewed ({}: HTTP {})", id, e.status)
+            // This server wasn't accepted as the app: the access is kept, for once the admin has put it right.
+            if (e.appRefused) {
+                store.save(c, problem(APP_REFUSED), attempted = now)
+                return
+            }
             // Refused for good (400 invalid_grant, 401): access is gone; anything else may pass.
             val gone = e.status in 400..401
-            log.info("Medical records: a connection's access couldn't be renewed ({}: HTTP {})", id, e.status)
             store.save(c, problem(if (gone) SIGN_IN_AGAIN else UNREACHABLE, gone), attempted = now)
             return
         } catch (e: IOException) {
@@ -544,11 +576,11 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         val endpoint = c.access.revokeEndpoint ?: return
         val (token, hint) = c.access.refreshToken?.let { it to "refresh_token" } ?: c.access.accessToken?.let { it to "access_token" } ?: return
         try {
-            val clientId = services.settings.get().records.of(c.provider).clientId
-            val secret = services.settings.recordSecret(c.provider)
-            val form = FormBody.Builder().add("token", token).add("token_type_hint", hint).apply { if (secret.isEmpty()) add("client_id", clientId) }.build()
-            val request = Request.Builder().url(endpoint).apply { if (secret.isNotEmpty()) header("Authorization", Credentials.basic(clientId, secret)) }.post(form).build()
-            send(request)
+            val form = FormBody.Builder().add("token", token).add("token_type_hint", hint)
+            val request = Request.Builder().url(endpoint)
+            // An assertion names the authorization server by its token endpoint, here too.
+            identify(c.provider, c.access.tokenEndpoint, form, request)
+            send(request.post(form.build()).build())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -597,6 +629,11 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
     companion object {
         /** Where the portal sends the person back after they allow it: registered with each system as the redirect URI. */
         const val CALLBACK_PATH = "/api/records/callback"
+        /** Where this server's public keys are published (no sign-in): the JWK Set URL to register with Epic. */
+        const val JWKS_PATH = "/api/records/jwks.json"
+        const val JWT_BEARER = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+        /** OAuth's own error codes (RFC 6749 5.2): the only words of a portal's ever looked at. */
+        private val OAUTH_ERRORS = setOf("invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope")
         const val EPIC_DIRECTORY = "https://open.epic.com/Endpoints/R4"
         const val ATHENA_BASE = "https://api.platform.athenahealth.com/fhir/r4"
         const val ATHENA_NAME = "A practice on athenahealth"
@@ -645,6 +682,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         const val DENIED = "You didn't allow it, so nothing was connected"
         const val PORTAL_REFUSED = "The portal didn't connect it. Try again in a moment"
         const val EXCHANGE_FAILED = "The portal didn't give access, so nothing was connected. Try again in a moment"
+        const val APP_REFUSED = "This hospital or practice hasn't accepted this server's app yet. Whoever runs this server can check Admin › Medical records"
 
         fun notSetUp(provider: RecordProvider) = "Medical records from ${provider.label} aren't set up on this server"
 
