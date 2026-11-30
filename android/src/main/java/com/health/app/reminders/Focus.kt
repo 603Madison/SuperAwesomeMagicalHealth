@@ -192,6 +192,8 @@ object FocusAlerts {
                 .setContentText("$minutes minutes in. A stretch, some water, a look out of the window. Or carry on: your call.")
                 .setAutoCancel(true)
                 .setTimeoutAfter(60_000L)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_CHIME).setSmallIcon(R.drawable.ic_notification).setContentTitle("Focus timer").build())
                 .setContentIntent(openIntent(context))
                 .build()
             @Suppress("MissingPermission") // checked in canNotify

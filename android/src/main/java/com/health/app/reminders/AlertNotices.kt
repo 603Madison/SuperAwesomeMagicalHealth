@@ -28,14 +28,17 @@ class AlertNotices(private val context: Context) {
     /** The alerts told of, oldest first ([Alerts.noticeKey]). */
     fun told(): List<String> = prefs.getString(KEY, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
 
-    /** Tells the person of each of [result]'s alerts not told of yet ([canNotify]: the app may show notifications). Returns how many. */
-    fun tell(result: HealthAlerts, canNotify: Boolean): Int {
+    /**
+     * Tells the person of each of [result]'s alerts not told of yet ([canNotify]: the app may show
+     * notifications). [discreet] (the app is locked): only the words a locked screen shows. Returns how many.
+     */
+    fun tell(result: HealthAlerts, canNotify: Boolean, discreet: Boolean = false): Int {
         if (!canNotify) return 0
         val due = Alerts.toTell(result.alerts, result.settings, told().toSet())
         if (due.isEmpty()) return 0
         channels()
         // Oldest first, so the newest is on top.
-        due.reversed().forEach(::show)
+        due.reversed().forEach { show(it, discreet) }
         prefs.edit { putString(KEY, Alerts.rememberTold(told(), due.map(Alerts::noticeKey)).joinToString("\n")) }
         return due.size
     }
@@ -49,7 +52,7 @@ class AlertNotices(private val context: Context) {
     /** Forgets what was told (signing out). */
     fun clear() = prefs.edit { remove(KEY) }
 
-    private fun show(alert: HealthAlert) {
+    private fun show(alert: HealthAlert, discreet: Boolean) {
         val urgent = alert.level == AlertLevel.URGENT
         val channel = if (urgent) CHANNEL_URGENT else CHANNEL
         val open = PendingIntent.getActivity(
@@ -58,10 +61,10 @@ class AlertNotices(private val context: Context) {
                 .putExtra(MainActivity.EXTRA_OPEN, "alerts"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = Alerts.firstSentence(alert.body)
+        val text = if (discreet) PRIVATE_TEXT else Alerts.firstSentence(alert.body)
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(alert.title)
+            .setContentTitle(if (discreet) Alerts.privateTitle(alert.level) else alert.title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setWhen(alert.createdAt)
@@ -73,7 +76,7 @@ class AlertNotices(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle(Alerts.privateTitle(alert.level)).setContentText("Open the app to see it").build(),
+                    .setContentTitle(Alerts.privateTitle(alert.level)).setContentText(PRIVATE_TEXT).build(),
             )
             .setContentIntent(open)
             .build()
@@ -101,6 +104,7 @@ class AlertNotices(private val context: Context) {
 
     companion object {
         private const val KEY = "told"
+        const val PRIVATE_TEXT = "Open the app to see it"
         const val CHANNEL = "health-alerts"
         const val CHANNEL_URGENT = "health-alerts-urgent"
 

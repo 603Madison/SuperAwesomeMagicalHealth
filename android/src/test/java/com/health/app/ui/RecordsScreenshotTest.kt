@@ -144,7 +144,7 @@ class RecordsScreenshotTest {
         shows("Medical records")
         shows("Your server's admin hasn't set this up yet.")
         hides("Open Admin")
-        hides("Your hospital or health system")
+        hides("Your hospital, practice or insurer")
         save("records_notset_light")
     }
 
@@ -173,8 +173,8 @@ class RecordsScreenshotTest {
             RecordsScreen(RecordsState(HealthRecords(both), loading = false, results = found), RecordsActions(search = { searched += it }, connect = { connects += it }), now, zone)
         }
         shows("Connect your patient portal")
-        shows("Search by its name, like Mass General Brigham.")
-        shows("You'll sign in on your portal's own page. Your record comes straight to this server; nothing else sees it.")
+        shows("Search by its name, like Mass General Brigham or Anthem.")
+        shows("You'll sign in on its own page. What it holds comes straight to this server; nothing else sees it.")
         compose.onNode(hasSetTextAction()).performTextInput("mass")
         assertEquals("mass", searched.last())
         shows("Massachusetts Eye and Ear")

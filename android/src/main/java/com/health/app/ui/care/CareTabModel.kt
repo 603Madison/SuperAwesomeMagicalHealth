@@ -11,6 +11,7 @@ import com.health.app.attempt
 import com.health.app.data.DeviceChoices
 import com.health.app.net.ServerApi
 import com.health.app.net.appointments
+import com.health.app.net.claimsSummary
 import com.health.app.net.continenceWearing
 import com.health.app.net.hormones
 import com.health.app.net.mealiePlan
@@ -72,6 +73,8 @@ class CareViewModel(private val c: Container) : ViewModel() {
         viewModelScope.launch { c.revision.drop(1).collect { load() } }
         viewModelScope.launch { c.profile.map { it?.modules }.distinctUntilChanged().drop(1).collect { load() } }
         viewModelScope.launch { c.fields.map { it?.effective to it?.foodNumbers }.distinctUntilChanged().drop(1).collect { load() } }
+        // An insurer connected (or the last one gone): Claims' card comes or goes.
+        viewModelScope.launch { c.claims.map { it?.connected == true }.distinctUntilChanged().drop(1).collect { load() } }
         viewModelScope.launch {
             combine(choices.photoLock, PhotoUnlock.unlocked) { on, open -> on && !open }.distinctUntilChanged().drop(1).collect(::photosLocked)
         }
@@ -102,6 +105,7 @@ class CareViewModel(private val c: Container) : ViewModel() {
         viewing = c.viewing.value != null,
         photosLocked = photosLocked,
         meditation = c.viewing.value == null || com.health.api.Module.MIND in c.shownModules(),
+        claims = c.viewing.value == null && c.claims.value?.connected == true,
         clock = { "" },
     )
 
@@ -140,6 +144,8 @@ class CareViewModel(private val c: Container) : ViewModel() {
                 CarePart.PHOTOS -> api.photoAlbums().sumOf { it.count }.let { v -> { d: CareData -> d.copy(photos = v.takeUnless { photosLocked }) } }
                 CarePart.ROUTINES -> api.routines().let { v -> { d: CareData -> d.copy(routines = v) } }
                 CarePart.MEDITATION -> api.meditationSummary(30).let { v -> { d: CareData -> d.copy(meditation = v) } }
+                // The person's own alone (never through a share): always the app's own sign-in.
+                CarePart.CLAIMS -> c.api.claimsSummary().also(c::claimsLoaded).let { v -> { d: CareData -> d.copy(claims = v) } }
             }
         }
         _state.update { s ->

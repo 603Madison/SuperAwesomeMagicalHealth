@@ -58,6 +58,7 @@ import com.health.api.AuthConfig
 import com.health.app.R
 import com.health.app.net.ServerAddress
 import com.health.app.net.ServerApi
+import com.health.app.net.SignIn
 import com.health.app.ui.components.AppCard
 import com.health.app.ui.components.Backdrop
 import com.health.app.ui.components.appContainer
@@ -71,7 +72,10 @@ class SignInActions(
     val browserSignIn: (String) -> String,
     /** Opens the page for the sign-in just started. */
     val openBrowser: (String) -> Unit = {},
-    val passwordSignIn: suspend (server: String, username: String, password: String) -> Unit,
+    /** Signs in with a password: done, or a code is needed (two-factor). */
+    val passwordSignIn: suspend (server: String, username: String, password: String) -> SignIn.PasswordResult,
+    /** The second step: the token the password gave, and the code (or a recovery code). */
+    val codeSignIn: suspend (server: String, token: String, code: String, serverName: String) -> Unit = { _, _, _, _ -> },
     /** Signs in as whoever is signed in to SuperAwesomeMagicalOrchestrator on this phone. */
     val orchestratorSignIn: () -> Unit = {},
 )
@@ -103,12 +107,16 @@ fun SignInRoute(finishing: Boolean, error: String?) {
             browserSignIn = { c.signIn.prepareBrowserSignIn(it) },
             openBrowser = { c.signIn.openBrowserSignIn(it) },
             passwordSignIn = { s, u, p -> c.signIn.signInWithPassword(s, u, p) },
+            codeSignIn = { s, t, code, name -> c.signIn.signInWithCode(s, t, code, name) },
             orchestratorSignIn = { c.orchestratorSignIn.tapped(c.scope) },
         ),
         orchestrator = orchestrator.label,
         orchestratorPlace = orchestrator.place,
     )
 }
+
+/** A password sign-in waiting for its code: the server, the step it gave, and the server's name. */
+data class CodeStep(val server: String, val step: com.health.api.SecondStep, val serverName: String)
 
 /** A calm note that a plain http address out on the internet isn't encrypted; signing in still works. */
 @Composable
@@ -139,6 +147,8 @@ fun SignInScreen(
     orchestrator: String? = null,
     /** "at health.example.com": the server that button signs in to, when the person is being asked to agree to it. */
     orchestratorPlace: String? = null,
+    /** The code step already asked for (screenshots). */
+    initialCode: CodeStep? = null,
 ) {
     val scope = rememberCoroutineScope()
     var address by rememberSaveable { mutableStateOf(initialServer.removePrefix("https://")) }
@@ -148,6 +158,10 @@ fun SignInScreen(
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    // The password was right and two-factor is on: the code step, until it's done, expires or is left.
+    var codeStep by remember { mutableStateOf(initialCode) }
+    var code by remember { mutableStateOf("") }
+    var recovery by remember { mutableStateOf(false) }
     // A browser sign-in just started: its server and the pairing code to check on the page.
     var pairing by remember { mutableStateOf<Pair<String, String>?>(null) }
     pairing?.let { (server, code) ->
@@ -188,9 +202,41 @@ fun SignInScreen(
         message = null
         scope.launch {
             try {
-                actions.passwordSignIn(server, username.trim(), password)
+                val result = actions.passwordSignIn(server, username.trim(), password)
+                if (result is SignIn.PasswordResult.CodeNeeded) {
+                    codeStep = CodeStep(server, result.step, result.serverName)
+                    code = ""
+                    recovery = false
+                }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 message = e.message ?: "Couldn't sign in"
+            }
+            busy = false
+        }
+    }
+
+    fun backToPassword(why: String?) {
+        codeStep = null
+        code = ""
+        password = ""
+        message = why
+    }
+
+    fun signInWithCode(step: CodeStep) {
+        if (SecondStepLogic.expired(step.step, System.currentTimeMillis())) return backToPassword(SecondStepLogic.EXPIRED)
+        busy = true
+        message = null
+        scope.launch {
+            try {
+                actions.codeSignIn(step.server, step.step.token, SecondStepLogic.clean(code, recovery), step.serverName)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                when (SecondStepLogic.outcome(e)) {
+                    SecondStepLogic.Outcome.START_AGAIN -> backToPassword(SecondStepLogic.message(e))
+                    else -> {
+                        code = ""
+                        message = SecondStepLogic.message(e)
+                    }
+                }
             }
             busy = false
         }
@@ -222,12 +268,13 @@ fun SignInScreen(
                 )
                 AppCard(padding = 20.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        message?.let {
+                        val step = codeStep
+                        message?.takeIf { step == null }?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                         }
                         val current = config
                         // Above the usual ways: one tap, as whoever is signed in to the orchestrator here.
-                        if (orchestrator != null && !finishing) {
+                        if (orchestrator != null && !finishing && step == null) {
                             Button(onClick = actions.orchestratorSignIn, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
                                 Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -238,6 +285,11 @@ fun SignInScreen(
                             Text("or", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         when {
+                            step != null && !finishing -> CodeForm(
+                                code = code, onCode = { code = it }, recovery = recovery, onRecovery = { recovery = it; code = "" },
+                                canRecover = SecondStepLogic.takesRecovery(step.step), busy = busy, message = message,
+                                onSubmit = { signInWithCode(step) }, onBack = { backToPassword(null) },
+                            )
                             finishing -> {
                                 CircularProgressIndicator()
                                 Text("Finishing signing in…")

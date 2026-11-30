@@ -7,7 +7,10 @@ import android.os.Build
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import com.health.api.SecondStep
+import com.health.api.SignedIn
 import com.health.app.data.Prefs
+import com.health.app.ui.signin.SecondStepLogic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +27,13 @@ import java.util.Base64
  * page hands back a one-time code at `samhealth://signed-in`, which only works together with the
  * secret this app made for that sign-in (PKCE), so another app catching the link gets nothing.
  */
-class SignIn(private val context: Context, private val api: ServerApi, private val prefs: Prefs) {
+class SignIn(
+    private val context: Context,
+    private val api: ServerApi,
+    private val prefs: Prefs,
+    /** Told of each sign-in made here (whether two-factor still has to be set up). */
+    private val onSignedIn: (SignedIn) -> Unit = {},
+) {
     private val pending = context.getSharedPreferences("sign-in", Context.MODE_PRIVATE)
 
     private val _finishing = MutableStateFlow(false)
@@ -56,10 +65,30 @@ class SignIn(private val context: Context, private val api: ServerApi, private v
         }
     }
 
-    suspend fun signInWithPassword(server: String, username: String, password: String) {
+    /**
+     * Signs in with a password: done, or (with two-factor on) the second step to take with
+     * [signInWithCode]. Nothing is kept until a sign-in is whole.
+     */
+    suspend fun signInWithPassword(server: String, username: String, password: String): PasswordResult {
         val config = api.authConfig(server)
-        val signedIn = api.login(server, username, password, deviceName())
-        prefs.signIn(server, signedIn.token ?: throw ServerException(0, "The server sent no sign-in"), signedIn.user, config.serverName)
+        val signedIn = try {
+            api.login(server, username, password, deviceName())
+        } catch (e: ServerException) {
+            val step = SecondStepLogic.secondStep(e) ?: throw e
+            return PasswordResult.CodeNeeded(step, config.serverName)
+        }
+        keep(server, signedIn, config.serverName)
+        return PasswordResult.Done
+    }
+
+    /** The second step: [token] from [PasswordResult.CodeNeeded], and the authenticator app's code or a recovery code. */
+    suspend fun signInWithCode(server: String, token: String, code: String, serverName: String) {
+        keep(server, api.loginCode(server, token, code), serverName)
+    }
+
+    private suspend fun keep(server: String, signedIn: SignedIn, serverName: String) {
+        prefs.signIn(server, signedIn.token ?: throw ServerException(0, "The server sent no sign-in"), signedIn.user, serverName)
+        onSignedIn(signedIn)
     }
 
     /**
@@ -104,8 +133,16 @@ class SignIn(private val context: Context, private val api: ServerApi, private v
         if (expected == null || link.getQueryParameter("state") != expected) throw ServerException(0, "That sign-in link wasn't for this sign-in")
         val config = api.authConfig(server)
         val signedIn = api.exchangeCode(server, code, verifier, deviceName())
-        prefs.signIn(server, signedIn.token ?: throw ServerException(0, "The server sent no sign-in"), signedIn.user, config.serverName)
+        keep(server, signedIn, config.serverName)
         pending.edit { clear() }
+    }
+
+    /** How a password sign-in went. */
+    sealed interface PasswordResult {
+        data object Done : PasswordResult
+
+        /** The password was right; a code is needed ([step]'s token lasts five minutes). */
+        data class CodeNeeded(val step: SecondStep, val serverName: String) : PasswordResult
     }
 
     companion object {

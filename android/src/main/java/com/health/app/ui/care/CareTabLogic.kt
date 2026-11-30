@@ -78,15 +78,18 @@ enum class CareArea(val module: Module?, val route: String) {
     PHOTOS(Module.PHOTOS, "photos"),
     /** Guided meditation: everyone's, whatever's on ([NavPage.MEDITATION]); last unless the person moves it. */
     MEDITATION(null, "meditation"),
+    /** Insurance claims ([NavPage.CLAIMS]): the person's own, once an insurer is connected; never shared. */
+    CLAIMS(null, "claims"),
     ;
 
     /** One name per place: the feature's own, or the page's. */
-    val title: String get() = module?.label ?: NavPage.MEDITATION.label
+    val title: String get() = module?.label ?: if (this == CLAIMS) NavPage.CLAIMS.label else NavPage.MEDITATION.label
 
-    /** Food is the page [NavPage.FOOD] in the features list, Meditation [NavPage.MEDITATION]; the rest are their features' names. */
-    val navId: String get() = when (module) {
-        Module.NUTRITION -> NavPage.FOOD.name
-        null -> NavPage.MEDITATION.name
+    /** Food is the page [NavPage.FOOD] in the features list, Meditation [NavPage.MEDITATION], Claims [NavPage.CLAIMS]; the rest are their features' names. */
+    val navId: String get() = when {
+        this == CLAIMS -> NavPage.CLAIMS.name
+        module == Module.NUTRITION -> NavPage.FOOD.name
+        module == null -> NavPage.MEDITATION.name
         else -> module.name
     }
 
@@ -95,8 +98,9 @@ enum class CareArea(val module: Module?, val route: String) {
          * The areas for [modules] (and Meditation, with [meditation]), in the default order. Hormone therapy is part of Medications and
          * progress photos part of Transition, so each is a card of its own only without the other.
          */
-        fun shown(modules: Set<Module>, meditation: Boolean = false): List<CareArea> = entries.filter { a ->
+        fun shown(modules: Set<Module>, meditation: Boolean = false, claims: Boolean = false): List<CareArea> = entries.filter { a ->
             if (a == MEDITATION) return@filter meditation
+            if (a == CLAIMS) return@filter claims
             a.module in modules && when (a) {
                 HORMONES -> Module.MEDICATIONS !in modules
                 PHOTOS -> Module.TRANSITION !in modules
@@ -108,7 +112,7 @@ enum class CareArea(val module: Module?, val route: String) {
 
 /** What the tab loads, each on its own, so one that fails or is slow never holds up the rest. */
 enum class CarePart {
-    DAY, MEDS, LABS, HORMONES, WEARING, CONTINENCE, SUPPLIES, APPOINTMENTS, MEALS, PLAN, TRANSITION, VOICE, PHOTOS, ROUTINES, MEDITATION;
+    DAY, MEDS, LABS, HORMONES, WEARING, CONTINENCE, SUPPLIES, APPOINTMENTS, MEALS, PLAN, TRANSITION, VOICE, PHOTOS, ROUTINES, MEDITATION, CLAIMS;
 
     companion object {
         /** Extras whose failing is said on their own pages, not here (tonight's Mealie plan). */
@@ -137,6 +141,8 @@ data class CareData(
     val routines: List<Routine>? = null,
     /** Guided meditation's last month (the person's own, or shared with Mind). */
     val meditation: MeditationSummary? = null,
+    /** This year's insurance claims (the person's own; never while viewing a share). */
+    val claims: com.health.api.ClaimsSummary? = null,
 )
 
 /**
@@ -160,6 +166,8 @@ data class CareContext(
     val viewing: Boolean = false,
     /** Whether Meditation has its card: always for the person's own; while viewing, only with Mind shared. */
     val meditation: Boolean = false,
+    /** Whether Claims has its card: an insurer connected, and the person's own data showing. */
+    val claims: Boolean = false,
     val clock: (Long) -> String,
 )
 
@@ -231,11 +239,12 @@ object CareParts {
             CareArea.PHOTOS -> if (!ctx.photosLocked) add(CarePart.PHOTOS)
             CareArea.NEURO -> addAll(listOf(CarePart.DAY, CarePart.ROUTINES))
             CareArea.MEDITATION -> add(CarePart.MEDITATION)
+            CareArea.CLAIMS -> add(CarePart.CLAIMS)
             else -> add(CarePart.DAY)
         }
     }
 
-    fun needed(ctx: CareContext): Set<CarePart> = CareArea.shown(ctx.modules, ctx.meditation).flatMapTo(LinkedHashSet()) { of(it, ctx) }
+    fun needed(ctx: CareContext): Set<CarePart> = CareArea.shown(ctx.modules, ctx.meditation, ctx.claims).flatMapTo(LinkedHashSet()) { of(it, ctx) }
 }
 
 /** Anything due in the next few hours first (soonest first), then the rest as they were. */
@@ -273,6 +282,7 @@ object CareCards {
             CareArea.SYMPTOMS -> symptoms(data)
             CareArea.HABITS -> habits(data, ctx)
             CareArea.MEDITATION -> meditation(data, ctx)
+            CareArea.CLAIMS -> claims(data, ctx)
         }
         if (built.hasContent) return built
         val parts = CareParts.of(area, ctx)
@@ -416,6 +426,25 @@ object CareCards {
         }
         val line = s?.let { if (it.weekMinutes > 0) "${it.weekMinutes.roundToInt()} min this week" else "Nothing yet this week" }
         return CareCard(CareArea.MEDITATION, now = now, lines = listOfNotNull(line))
+    }
+
+    // ---- Insurance claims: this year's totals, and new denials with a way straight to the newest
+
+    private fun claims(data: CareData, ctx: CareContext): CareCard {
+        val s = data.claims ?: return CareCard(CareArea.CLAIMS)
+        val newest = s.newDenials.firstOrNull()
+        val now = newest?.let { c ->
+            CareNow(
+                com.health.app.ui.claims.ClaimsText.newDenialsLine(s, ctx.today) ?: "A claim was denied",
+                if (s.newDenials.size == 1) listOfNotNull(c.what ?: c.drug, com.health.app.ui.claims.ClaimsText.owe(c)).joinToString(" · ").ifEmpty { null } else "The newest: " + com.health.app.ui.claims.ClaimsText.rowTitle(c),
+                CareAction(CareActionKind.START, "Open", "Open the denied claim", route = com.health.app.ui.claims.ClaimsText.route(c.id)).takeUnless { ctx.readOnly },
+            )
+        }
+        val lines = listOfNotNull(
+            com.health.app.ui.claims.ClaimsText.yearLine(s).replaceFirstChar(Char::uppercase),
+            com.health.app.ui.claims.ClaimsText.deniedLine(s)?.replaceFirstChar(Char::uppercase),
+        )
+        return CareCard(CareArea.CLAIMS, now = now, lines = lines)
     }
 
     // ---- Autism & ADHD

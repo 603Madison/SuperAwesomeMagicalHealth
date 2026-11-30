@@ -89,6 +89,8 @@ object TodayRows {
             NowAction.ALERT_OPEN -> "alerts"
             // The evening's wind-down: the Meditation page, its player opening on that one.
             NowAction.MEDITATION_OPEN -> id(action, "meditationId", "id")?.let { "meditation?play=$it" } ?: "meditation"
+            // A newly denied claim: opening it marks it seen, so the item goes.
+            NowAction.CLAIM_OPEN -> id(action, "claimId", "id")?.let(com.health.app.ui.claims.ClaimsText::route) ?: com.health.app.ui.claims.ClaimsText.ROUTE
             else -> item.page?.let { InsightLinks.target(it, modules).route }
         }
     }
@@ -116,6 +118,7 @@ object TodayRows {
             item.kind == TimelineKind.MEASUREMENT && measurements -> "measurements"
             item.kind == TimelineKind.VOICE_PRACTICE -> "transition/voice-training"
             item.page == AppPage.APPOINTMENTS && ref != null -> "appointments/edit?id=$ref"
+            item.kind == TimelineKind.CLAIM && ref != null -> com.health.app.ui.claims.ClaimsText.route(ref)
             item.page == AppPage.CYCLE && ref != null && Regex("""\d{4}-\d{2}-\d{2}""").matches(ref) -> "cycle?log=$ref"
             item.page == AppPage.TODAY -> null
             else -> item.page?.let { InsightLinks.target(it, modules, measurements).route }

@@ -12,6 +12,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import com.health.app.ui.security.AppLockRoute
+import com.health.app.ui.security.DisclaimerScreen
+import com.health.app.ui.security.LockTiming
+import com.health.app.ui.security.TwoFactorSetupRoute
+import com.health.app.ui.security.WindowPrivacy
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import com.health.app.ui.MainScaffold
 import com.health.app.ui.records.RecordsLogic
@@ -42,6 +49,17 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val finishing by c.signIn.finishing.collectAsState()
             val signInError by c.signIn.error.collectAsState()
             val orchestrator by c.orchestratorSignIn.offer.collectAsState()
+            val setupRequired by c.twoFactorSetupRequired.collectAsState()
+            val disclaimer by c.showDisclaimer.collectAsState()
+            val locked by c.appLock.locked.collectAsState()
+            val lockMinutes by c.appLock.minutes.collectAsState()
+            val scope = rememberCoroutineScope()
+            // The app's lock: the window kept out of screenshots only while it's locked; the
+            // recent-apps preview blank whenever the lock is on (Android 13 and later).
+            LaunchedEffect(locked, lockMinutes, settings.signedIn) {
+                WindowPrivacy.set(this@MainActivity, "app-lock", settings.signedIn && LockTiming.secure(lockMinutes, locked))
+                WindowPrivacy.preview(this@MainActivity, settings.signedIn && LockTiming.hidePreview(lockMinutes))
+            }
             // The status and navigation bars' icons follow the app's theme, which may not be the phone's.
             val dark = isAppInDarkTheme(settings.themeMode)
             LaunchedEffect(dark) {
@@ -52,13 +70,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
             HealthTheme(settings.themeMode, settings.wallpaperColors, settings.boldText, settings.palette) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    if (settings.signedIn && !finishing && !orchestrator.working && settings.user?.mustChangePassword == true) {
+                    val signedIn = settings.signedIn && !finishing && !orchestrator.working
+                    when {
+                        // Locked: only the lock screen is drawn; what's behind it waits (background sync carries on).
+                        signedIn && locked -> AppLockRoute(c.appLock)
                         // An admin set the password: the person chooses their own before anything else.
-                        ChoosePasswordRoute()
-                    } else if (settings.signedIn && !finishing && !orchestrator.working) {
-                        MainScaffold(open = openRoute.value, onOpened = { openRoute.value = null })
-                    } else {
-                        SignInRoute(finishing || orchestrator.working, signInError)
+                        signedIn && settings.user?.mustChangePassword == true -> ChoosePasswordRoute()
+                        // The first-run notice, once.
+                        signedIn && disclaimer -> DisclaimerScreen(onGotIt = { scope.launch { c.acknowledgeDisclaimer() } })
+                        // The server asks for two-factor: set it up before anything else.
+                        signedIn && setupRequired -> TwoFactorSetupRoute(onBack = null, onDone = {}, required = true)
+                        signedIn -> MainScaffold(open = openRoute.value, onOpened = { openRoute.value = null })
+                        else -> SignInRoute(finishing || orchestrator.working, signInError)
                     }
                 }
             }
@@ -72,6 +95,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Back in sight: locked if it was away as long as "Sign out automatically" says.
+        container.appLock.started()
         // Opening the app is a good moment to bring in what the ring and watch recorded.
         val c = container
         if (c.settings.value.signedIn) c.syncNowQuietly()
@@ -80,9 +105,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         c.resumeStrapRecording()
     }
 
+    override fun onStop() {
+        super.onStop()
+        container.appLock.stopped()
+    }
+
     /** The server's sign-in page sends the app back here with its one-time code. */
     private fun handle(intent: Intent?) {
-        intent?.getStringExtra(EXTRA_OPEN)?.takeIf { it.matches(Regex("[a-z/?=&-]{1,40}")) }?.let { openRoute.value = it }
+        intent?.getStringExtra(EXTRA_OPEN)?.takeIf { it.matches(Regex("[a-z][A-Za-z0-9/?=&._-]{0,99}")) }?.let { openRoute.value = it }
         val link = intent?.data ?: return
         if (link.scheme == "samhealth" && link.host == "records") return backFromPortal(intent, link)
         if (link.scheme != "samhealth" || link.host != "signed-in") return

@@ -3,7 +3,6 @@ package com.health.app.ui.modules.photos
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -42,11 +41,12 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
 
 /** Keeps the window out of screenshots, screen recordings and the recent-apps preview while it's shown. */
 @Composable
-fun SecureWindow() {
+fun SecureWindow(reason: String = "photos") {
     val activity = LocalContext.current.findActivity() ?: return
-    DisposableEffect(activity) {
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    // Shared with the app's lock and two-factor's secret: the flag goes only once none of them asks.
+    DisposableEffect(activity, reason) {
+        com.health.app.ui.security.WindowPrivacy.set(activity, reason, true)
+        onDispose { com.health.app.ui.security.WindowPrivacy.set(activity, reason, false) }
     }
 }
 
