@@ -70,6 +70,8 @@ class PrivacyService(private val services: Services) {
         val usdaHere = server.usdaLocal.use && services.usdaLocal.ready
         // Only those that can still reach their portal (one disconnected but kept sends nothing).
         val records = services.medicalRecords.linked(user.id)
+        val insurers = services.medicalRecords.linked(user.id, insurer = true)
+        val insurerSetUp = server.records.providers.filter { it.insurer }
         val destinations = listOfNotNull(
             DataDestination(
                 DataPath.FOOD_DATABASE, "Open Food Facts", "A non-profit food database anyone can use",
@@ -102,6 +104,15 @@ class PrivacyService(private val services: Services) {
                 whenSent = "When you connect, and once a day after to bring your record up to date",
                 state = state(DataPath.HEALTH_RECORDS, records.isNotEmpty(), server.records.providers.isNotEmpty()),
                 count = records.size, setUp = "records",
+            ),
+            DataDestination(
+                DataPath.INSURER, "Your insurer",
+                (insurers.map { it.provider.label } + insurerSetUp.map { it.label }).distinct().ifEmpty { listOf("Anthem") }.joinToString(" and ") + ", for your claims",
+                hosts = services.medicalRecords.hosts(user.id, insurer = true),
+                what = "You sign in on your insurer's own page; then this server asks it for your claims and your plan. Nothing of yours is sent to it, and nothing is ever changed there.",
+                whenSent = "Only when connected: when you connect, and once a day after to bring your claims up to date",
+                state = state(DataPath.INSURER, insurers.isNotEmpty(), insurerSetUp.isNotEmpty()),
+                count = insurers.size, setUp = "records",
             ),
             DataDestination(
                 DataPath.WEATHER, "National Weather Service", "The US government's weather service",

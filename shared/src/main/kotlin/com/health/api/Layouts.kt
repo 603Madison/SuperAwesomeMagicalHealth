@@ -142,4 +142,6 @@ enum class NavPage(val label: String) {
     ALERTS("Health alerts"),
     /** Guided meditation: everyone's, whatever's on. */
     MEDITATION("Meditation"),
+    /** Insurance claims: a Care area once an insurer is connected (its id is Care's card id too). Never shared. */
+    CLAIMS("Claims"),
 }

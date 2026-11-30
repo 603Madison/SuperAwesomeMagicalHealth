@@ -1,6 +1,9 @@
 package com.health.server.records
 
 import com.health.api.ApiJson
+import com.health.api.Claim
+import com.health.api.ClaimStatus
+import com.health.api.CoverageSummary
 import com.health.api.RecordItem
 import com.health.api.RecordKind
 import com.health.api.RecordProvider
@@ -62,6 +65,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
     private fun connectionContext(userId: String, id: String) = "record-connection:$userId:$id"
     private fun itemContext(userId: String, id: String) = "record-item:$userId:$id"
     private fun pendingContext(userId: String, hash: String) = "record-pending:$userId:$hash"
+    private fun claimContext(userId: String, id: String) = "record-claim:$userId:$id"
 
     // ---- Connections
 
@@ -170,6 +174,172 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
         }
     }
 
+    // ---- An insurer's claims and coverage
+
+    /** How many claims each of the person's connections brought in. */
+    suspend fun claimCounts(userId: String): Map<String, Int> = db.tx {
+        query("SELECT connection_id, COUNT(*) AS n FROM record_claims WHERE user_id = ? AND kind = ? GROUP BY connection_id", userId, CLAIM) {
+            it.string("connection_id") to it.int("n")
+        }
+    }.toMap()
+
+    private class ClaimRow(val id: String, val connectionId: String, val noticeAt: Long?, val seenAt: Long?, val dismissedAt: Long?, val data: String)
+
+    private fun com.health.server.db.Row.toClaimRow() = ClaimRow(
+        string("id"), string("connection_id"), longOrNull("notice_at"), longOrNull("seen_at"), longOrNull("dismissed_at"), string("data"),
+    )
+
+    private fun openClaim(userId: String, r: ClaimRow): Claim? = runCatching {
+        ApiJson.decodeFromString(Claim.serializer(), box.open(r.data, claimContext(userId, r.id)))
+            .copy(id = r.id, connectionId = r.connectionId, deniedSeenAt = r.noticeAt, seenAt = r.seenAt, dismissedAt = r.dismissedAt)
+    }.getOrNull()
+
+    /**
+     * The person's claims, newest first: with [since] (a day, "YYYY-MM-DD"), those whose care was
+     * on or after it (and those without a day); with [from] and [to], only those days.
+     */
+    suspend fun claims(userId: String, since: String? = null, from: String? = null, to: String? = null): List<Claim> {
+        val days = from != null && to != null
+        val rows = db.tx {
+            query(
+                "SELECT id, connection_id, notice_at, seen_at, dismissed_at, data FROM record_claims WHERE user_id = ? AND kind = ?" +
+                    (if (since != null) " AND (date IS NULL OR date >= ?)" else "") +
+                    (if (days) " AND date >= ? AND date <= ?" else ""),
+                *listOfNotNull(userId, CLAIM, since, from.takeIf { days }, to.takeIf { days }).toTypedArray(),
+            ) { it.toClaimRow() }
+        }
+        return rows.mapNotNull { openClaim(userId, it) }.sortedWith(CLAIM_ORDER)
+    }
+
+    suspend fun claim(userId: String, id: String): Claim? = db.tx {
+        one("SELECT id, connection_id, notice_at, seen_at, dismissed_at, data FROM record_claims WHERE user_id = ? AND kind = ? AND id = ?", userId, CLAIM, id) { it.toClaimRow() }
+    }?.let { openClaim(userId, it) }
+
+    /** Denials first seen here since [since], not opened or put away: for Right now and the phone's notification. */
+    suspend fun newDenials(userId: String, since: Long): List<Claim> = db.tx {
+        query(
+            "SELECT id, connection_id, notice_at, seen_at, dismissed_at, data FROM record_claims " +
+                "WHERE user_id = ? AND kind = ? AND notice_at >= ? AND seen_at IS NULL AND dismissed_at IS NULL",
+            userId, CLAIM, since,
+        ) { it.toClaimRow() }
+    }.mapNotNull { openClaim(userId, it) }.filter { it.status == ClaimStatus.DENIED }.sortedByDescending { it.deniedSeenAt ?: 0L }
+
+    /** Marks claim [id] seen (or, with none, every claim); false when there's no such claim. */
+    suspend fun claimSeen(userId: String, id: String?): Boolean {
+        val now = clock()
+        return db.tx {
+            if (id == null) {
+                update("UPDATE record_claims SET seen_at = ? WHERE user_id = ? AND kind = ? AND seen_at IS NULL", now, userId, CLAIM)
+                true
+            } else {
+                update("UPDATE record_claims SET seen_at = COALESCE(seen_at, ?) WHERE user_id = ? AND kind = ? AND id = ?", now, userId, CLAIM, id) > 0
+            }
+        }
+    }
+
+    /** Puts claim [id] away (seen too); false when there's no such claim. */
+    suspend fun claimDismissed(userId: String, id: String): Boolean {
+        val now = clock()
+        return db.tx {
+            update(
+                "UPDATE record_claims SET dismissed_at = COALESCE(dismissed_at, ?), seen_at = COALESCE(seen_at, ?) WHERE user_id = ? AND kind = ? AND id = ?",
+                now, now, userId, CLAIM, id,
+            ) > 0
+        }
+    }
+
+    /** The plans the person is covered by: current ones first. */
+    suspend fun coverage(userId: String): List<CoverageSummary> {
+        val rows = db.tx {
+            query("SELECT id, connection_id, data FROM record_claims WHERE user_id = ? AND kind = ?", userId, COVERAGE) {
+                Triple(it.string("id"), it.string("connection_id"), it.string("data"))
+            }
+        }
+        return rows.mapNotNull { (id, connection, data) ->
+            runCatching { ApiJson.decodeFromString(CoverageSummary.serializer(), box.open(data, claimContext(userId, id))).copy(id = id, connectionId = connection) }.getOrNull()
+        }.sortedWith(compareByDescending<CoverageSummary> { it.active }.thenByDescending { it.memberSince ?: "" })
+    }
+
+    /**
+     * Saves what a sync read: each claim and plan in place of the one with its key, or new; with
+     * [claimsComplete] / [coverageComplete], what's no longer there goes. A claim that's denied now
+     * and wasn't before (or is new) is marked as a new denial, to tell the person once. At a
+     * connection's [firstImport], only those processed (or, without that, cared for) on or after
+     * [recentSince] are, so years of history don't all arrive as news. Returns how many are new denials.
+     */
+    suspend fun replaceClaims(
+        userId: String,
+        connectionId: String,
+        claims: List<Carin.MappedClaim>,
+        coverage: List<Carin.MappedCoverage>,
+        claimsComplete: Boolean,
+        coverageComplete: Boolean,
+        firstImport: Boolean,
+        recentSince: String,
+    ): Int {
+        val now = clock()
+        return db.tx {
+            class Old(val id: String, val key: String, val kind: String, val noticeAt: Long?, val data: String)
+            val existing = query("SELECT id, source_key, kind, notice_at, data FROM record_claims WHERE user_id = ? AND connection_id = ?", userId, connectionId) {
+                Old(it.string("id"), it.string("source_key"), it.string("kind"), it.longOrNull("notice_at"), it.string("data"))
+            }.associateBy { it.key }
+            var news = 0
+            for (m in claims) {
+                val old = existing[m.key]
+                val rowId = old?.id ?: Random.id()
+                val denied = m.claim.status == ClaimStatus.DENIED
+                val wasDenied = old != null && runCatching {
+                    ApiJson.decodeFromString(Claim.serializer(), box.open(old.data, claimContext(userId, old.id))).status == ClaimStatus.DENIED
+                }.getOrDefault(false)
+                val recent = (m.claim.processedOn ?: m.claim.serviceDate ?: "") >= recentSince
+                val fresh = denied && !wasDenied && (!firstImport || old != null || recent)
+                val notice = when {
+                    !denied -> null
+                    fresh -> now
+                    else -> old?.noticeAt
+                }
+                if (fresh) news++
+                val sealed = box.seal(
+                    ApiJson.encodeToString(Claim.serializer(), m.claim.copy(id = "", connectionId = "", deniedSeenAt = null, seenAt = null, dismissedAt = null)),
+                    claimContext(userId, rowId),
+                )
+                when {
+                    // Newly denied: news again, until it's opened or put away.
+                    old != null && fresh -> update(
+                        "UPDATE record_claims SET kind = ?, date = ?, notice_at = ?, seen_at = NULL, dismissed_at = NULL, data = ?, updated_at = ? WHERE id = ?",
+                        CLAIM, m.claim.serviceDate, notice, sealed, now, rowId,
+                    )
+                    old != null -> update(
+                        "UPDATE record_claims SET kind = ?, date = ?, notice_at = ?, data = ?, updated_at = ? WHERE id = ?",
+                        CLAIM, m.claim.serviceDate, notice, sealed, now, rowId,
+                    )
+                    else -> update(
+                        "INSERT INTO record_claims (id, user_id, connection_id, source_key, kind, date, notice_at, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        rowId, userId, connectionId, m.key, CLAIM, m.claim.serviceDate, notice, sealed, now,
+                    )
+                }
+            }
+            for (m in coverage) {
+                val old = existing[m.key]
+                val rowId = old?.id ?: Random.id()
+                val sealed = box.seal(ApiJson.encodeToString(CoverageSummary.serializer(), m.coverage.copy(id = "", connectionId = "")), claimContext(userId, rowId))
+                if (old != null) {
+                    update("UPDATE record_claims SET kind = ?, date = ?, data = ?, updated_at = ? WHERE id = ?", COVERAGE, m.coverage.memberSince, sealed, now, rowId)
+                } else {
+                    update(
+                        "INSERT INTO record_claims (id, user_id, connection_id, source_key, kind, date, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        rowId, userId, connectionId, m.key, COVERAGE, m.coverage.memberSince, sealed, now,
+                    )
+                }
+            }
+            val kept = (claims.map { it.key } + coverage.map { it.key }).toSet()
+            existing.values.filter { o -> o.key !in kept && ((o.kind == CLAIM && claimsComplete) || (o.kind == COVERAGE && coverageComplete)) }
+                .forEach { update("DELETE FROM record_claims WHERE id = ?", it.id) }
+            news
+        }
+    }
+
+
     // ---- Sign-ins on their way
 
     /** Keeps a sign-in for ten minutes, by a hash of its [state]. */
@@ -206,6 +376,16 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
     }
 
     private fun hashOf(state: String) = sha256("records:$state").hex()
+
+    companion object {
+        const val CLAIM = "claim"
+        const val COVERAGE = "coverage"
+
+        /** Newest care first; then the newest processed. */
+        val CLAIM_ORDER: Comparator<Claim> = compareByDescending<Claim> { it.serviceDate ?: it.processedOn ?: "" }
+            .thenByDescending { it.processedOn ?: "" }
+            .thenBy { it.id }
+    }
 
     // ---- Epic's list of organizations (public)
 

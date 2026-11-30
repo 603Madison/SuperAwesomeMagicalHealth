@@ -78,29 +78,37 @@ data class UsdaLocalSettings(
 
 /**
  * The apps this server registered to read people's medical records from their patient portals:
- * with Epic (fhir.epic.com) and athenahealth (its developer portal). Each proves it's the app with
+ * with Epic (fhir.epic.com) and athenahealth (its developer portal); and their claims from an
+ * insurer's patient access API (Anthem's, anthem.com/developers). Each proves it's the app with
  * this server's key ([ClientAuth.KEY]) or its client secret, kept sealed apart ([SettingsStore.recordSecret]).
  */
 @Serializable
 data class RecordsSettings(
     val epic: PortalApp = PortalApp(),
     val athena: PortalApp = PortalApp(),
+    /** Anthem's Patient Access API (anthem.com/developers), for claims: its [PortalApp.fhirBaseUrl] is the sandbox's or production's. */
+    val anthem: PortalApp = PortalApp(),
 ) {
     fun of(provider: com.health.api.RecordProvider): PortalApp = when (provider) {
         com.health.api.RecordProvider.EPIC -> epic
         com.health.api.RecordProvider.ATHENA -> athena
+        com.health.api.RecordProvider.ANTHEM -> anthem
     }
 
-    /** The systems that are on, with a client ID. */
-    val providers: List<com.health.api.RecordProvider> get() = com.health.api.RecordProvider.entries.filter { of(it).ready }
+    /** The systems that are on, with a client ID (and, for an insurer, its address). */
+    val providers: List<com.health.api.RecordProvider> get() = com.health.api.RecordProvider.entries.filter {
+        of(it).ready && (!it.insurer || of(it).fhirBaseUrl.isNotBlank())
+    }
 }
 
 /**
  * One registered app: on or off, the client ID the system gave it, and how this server proves it's
  * that app when it asks for access ([auth]; a setup saved before there was a choice is [ClientAuth.SECRET]).
+ * [fhirBaseUrl] is only for an insurer, whose one address the admin sets (Epic's come from its list,
+ * athenahealth's is fixed): `https://`, with no slash at the end.
  */
 @Serializable
-data class PortalApp(val enabled: Boolean = false, val clientId: String = "", val auth: ClientAuth = ClientAuth.SECRET) {
+data class PortalApp(val enabled: Boolean = false, val clientId: String = "", val auth: ClientAuth = ClientAuth.SECRET, val fhirBaseUrl: String = "") {
     val ready: Boolean get() = enabled && clientId.isNotBlank()
 }
 

@@ -85,6 +85,8 @@ object InsightLinks {
         AppPage.DEVICES -> Target(page, "devices", "Devices")
         AppPage.ALERTS -> Target(page, "alerts", "Health alerts")
         AppPage.MEDITATION -> Target(page, "meditation", "Meditation")
+        // Placeholder until the Claims page is built: medical records, where the insurer is connected.
+        AppPage.CLAIMS -> Target(page, "records", "Claims")
     }
 
     /**

@@ -205,6 +205,8 @@ class Services(
             com.health.server.photos.PhotoHooks(photos),
             com.health.server.modules.MeditationHooks(meditation, clock),
             alerts,
+            // An insurer's claims: only new denials in Right now and on the timeline (never shared).
+            medicalRecords.claims,
         )
     }
 
@@ -282,6 +284,9 @@ class Services(
                     records = current.records.copy(
                         epic = env["SAMH_EPIC_CLIENT_ID"]?.trim()?.let { PortalAppOf(it) } ?: current.records.epic,
                         athena = env["SAMH_ATHENA_CLIENT_ID"]?.trim()?.let { PortalAppOf(it) } ?: current.records.athena,
+                        anthem = (env["SAMH_ANTHEM_CLIENT_ID"]?.trim()?.let { PortalAppOf(it) } ?: current.records.anthem).let { a ->
+                            env["SAMH_ANTHEM_FHIR_URL"]?.trim()?.trimEnd('/')?.let { a.copy(fhirBaseUrl = it) } ?: a
+                        },
                     ),
                     oidc = current.oidc.copy(
                         enabled = if (env["SAMH_OIDC_ISSUER"] != null && env["SAMH_OIDC_CLIENT_ID"] != null) true else current.oidc.enabled,
@@ -298,6 +303,7 @@ class Services(
             env["SAMH_USDA_API_KEY"]?.let { settings.setUsdaApiKey(it.trim()) }
             env["SAMH_EPIC_CLIENT_SECRET"]?.let { settings.setRecordSecret(com.health.api.RecordProvider.EPIC, it.trim()) }
             env["SAMH_ATHENA_CLIENT_SECRET"]?.let { settings.setRecordSecret(com.health.api.RecordProvider.ATHENA, it.trim()) }
+            env["SAMH_ANTHEM_CLIENT_SECRET"]?.let { settings.setRecordSecret(com.health.api.RecordProvider.ANTHEM, it.trim()) }
         }
         sessions.purgeExpired()
     }

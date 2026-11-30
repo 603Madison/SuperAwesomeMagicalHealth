@@ -111,12 +111,14 @@ enum class AppPage {
     PHOTOS, BODY, SLEEP, ACTIVITY, TRENDS, DEVICES, ALERTS,
     /** Guided meditation: everyone's (a viewer reaches its sessions only with Mind shared). */
     MEDITATION,
+    /** Insurance claims (Claims.kt): the person's own, never shared. */
+    CLAIMS,
     ;
 
     /** The feature a page belongs to (shown to someone viewing a share only if it's shared), or null for the pages everyone has. */
     val module: Module?
         get() = when (this) {
-            TODAY, TRENDS, DEVICES, SUPPLIES, ALERTS, MEDITATION -> null
+            TODAY, TRENDS, DEVICES, SUPPLIES, ALERTS, MEDITATION, CLAIMS -> null
             FOOD -> Module.NUTRITION
             MEDS -> Module.MEDICATIONS
             MIND -> Module.MIND
@@ -136,7 +138,7 @@ enum class AppPage {
         }
 
     /** Only the person's own (not while viewing someone's share). */
-    val ownOnly: Boolean get() = this == DEVICES || this == ALERTS
+    val ownOnly: Boolean get() = this == DEVICES || this == ALERTS || this == CLAIMS
 
     companion object {
         /** A feature's own page. */

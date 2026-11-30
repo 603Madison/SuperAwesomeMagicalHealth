@@ -5,7 +5,9 @@ import kotlinx.serialization.Serializable
 /*
  * Medical records (You › Medical records, /api/records): a hospital, clinic or practice's own
  * record of the person, read from its patient portal through the standard patient API that US
- * health record systems offer (SMART on FHIR, R4): Epic's and athenahealth's. Read-only: nothing is
+ * health record systems offer (SMART on FHIR, R4): Epic's and athenahealth's; and an insurer's
+ * claims and coverage, through the patient access API US health plans offer (CARIN Blue Button:
+ * Anthem's, Claims.kt). Read-only: nothing is
  * ever written back. The sign-in happens at the portal; the server keeps its access sealed and
  * never sends it to the apps. Never shared, and not offered to the assistant or connector links.
  * Lab results also go into Medications › Labs, marked with where they came from.
@@ -13,17 +15,22 @@ import kotlinx.serialization.Serializable
 
 /** The health record systems this server can read from, each through the app its admin registered there. */
 @Serializable
-enum class RecordProvider(val label: String) {
+enum class RecordProvider(val label: String, val insurer: Boolean = false) {
     /** Hospitals and health systems on Epic (MyChart): each organization has its own address, from Epic's public list. */
     EPIC("Epic"),
     /** Practices on athenahealth (athenaPatient): one address for all; the practice is chosen at sign-in. */
     ATHENA("athenahealth"),
+    /**
+     * Anthem (Elevance Health), a health insurer: claims and coverage from its Patient Access API, at
+     * the one address the server's admin set (sandbox or production). Brings claims, not a record.
+     */
+    ANTHEM("Anthem", insurer = true),
 }
 
-/** Somewhere to connect: an organization on Epic, or athenahealth's practices. */
+/** Somewhere to connect: an organization on Epic, athenahealth's practices, or an insurer. */
 @Serializable
 data class RecordOrganization(
-    /** As its system lists it: "Mass General Brigham"; "A practice on athenahealth". */
+    /** As its system lists it: "Mass General Brigham"; "A practice on athenahealth"; "Anthem Blue Cross and Blue Shield". */
     val name: String,
     /** The FHIR R4 address its records are read from. */
     val fhirBaseUrl: String,
@@ -65,6 +72,8 @@ data class RecordConnection(
     val keepsUpdating: Boolean = false,
     /** How many of each kind came from it. */
     val counts: Map<RecordKind, Int> = emptyMap(),
+    /** For an insurer: how many claims came from it. */
+    val claims: Int = 0,
 )
 
 /** The page's state: whether this server can connect to Epic at all, and what's connected. */
@@ -75,6 +84,8 @@ data class HealthRecords(
     /** Paused in Settings › Where your data goes: nothing is fetched until it's resumed. */
     val paused: Boolean = false,
     val connections: List<RecordConnection> = emptyList(),
+    /** Insurers ([RecordProvider.insurer]) paused in Settings › Where your data goes ([DataPath.INSURER]), apart from records. */
+    val insurerPaused: Boolean = false,
 )
 
 /** One thing from a connected record, in plain words. */

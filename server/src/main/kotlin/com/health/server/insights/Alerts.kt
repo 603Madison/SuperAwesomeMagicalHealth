@@ -41,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class AlertService(private val services: Services) : FeatureHooks {
     override val module: Module? = null
+    override val ownOnly: Boolean = true
     private val log = LoggerFactory.getLogger("samh.alerts")
     private val checked = ConcurrentHashMap<String, Long>()
     private val db get() = services.db
