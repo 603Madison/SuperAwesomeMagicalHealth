@@ -39,6 +39,15 @@
   asks `services.privacy.allows(userId, DataPath.…)` first and is listed in
   `platform/Privacy.kt`'s map (Settings › Where your data goes): a new one gets a `DataPath`, a gate
   and an entry there.
+- Insurance claims (`records/` with `RecordProvider.ANTHEM`, an insurer; `/api/claims`): CARIN
+  ExplanationOfBenefit read through the records machinery, sealed in `record_claims`, never shared or
+  offered to AI; a new denial is a Right now item and a phone notification after sync.
+- Security (`security/`): two-factor (TOTP and recovery codes), each person's own access history
+  (`services.access`; record anything new that reads or widens where data goes), sessions, automatic
+  sign-out (the phone mirrors it with an app lock), and HTTPS only (`httpsOnly` WARN by default; ON
+  only from an HTTPS request). The whole database is encrypted at rest (`db/AtRest.kt`, SQLCipher 4,
+  key from `secret.key` or `SAMH_KEY_FILE`): never weaken the safe-migration steps. The app isn't
+  HIPAA compliant and copy must never claim it is (README, the first-run notice, TERMS.md, PRIVACY.md).
 - Admins manage accounts and never read anyone's data: no cross-account reads anywhere (no
   every-account connector link, no "view as"). A password an admin sets is temporary
   (`mustChangePassword`), and the person is told when an admin last set it.
