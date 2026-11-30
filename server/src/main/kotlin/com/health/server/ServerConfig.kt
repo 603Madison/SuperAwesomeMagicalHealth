@@ -60,6 +60,7 @@ data class ServerConfig(
             "SAMH_LOCAL_LOGIN",
             "SAMH_REQUIRE_TWO_FACTOR",
             "SAMH_HTTP_ON_HOME_NETWORK",
+            "SAMH_HTTPS_ONLY",
             "SAMH_FOOD_DATABASE",
             "SAMH_USDA_FOODS",
             "SAMH_USDA_API_KEY",

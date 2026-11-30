@@ -911,8 +911,22 @@ export interface ServerSettings {
   requireTwoFactor?: boolean;
   /** The longest anyone's automatic sign-out may be; null: no limit. */
   maxIdleSignOut?: IdleSignOut | null;
-  /** Take plain HTTP from home-network addresses (AdminSettings.plainHttpRisk says the risk). */
+  /** With httpsOnly ON, still take plain HTTP from home-network addresses (AdminSettings.plainHttpRisk says the risk). */
   plainHttpOnHomeNetwork?: boolean;
+  /** What plain HTTP gets: WARN by default; ON only from an HTTPS request (else 409). */
+  httpsOnly?: HttpsOnly;
+}
+
+/** OFF: answered; WARN: answered and noted (the default); ON: sent to HTTPS or refused. */
+export type HttpsOnly = "OFF" | "WARN" | "ON";
+
+/** AdminSettings.plainHttp: "Some requests reached this server over plain HTTP (last: …, from a home-network/outside address)". */
+export interface PlainHttpStatus {
+  lastAt?: number;
+  fromHomeNetwork: boolean;
+  watchingSince: number;
+  /** "Ready to turn on": a day watched, none in the last 24 hours. */
+  readyToTurnOn: boolean;
 }
 
 /**
@@ -1007,6 +1021,8 @@ export interface AdminSettings {
   requestOverHttps?: boolean;
   /** What to say beside the home-network plain HTTP option before it's turned on. */
   plainHttpRisk?: string;
+  /** Plain HTTP that HTTPS only would turn away, lately. */
+  plainHttp?: PlainHttpStatus;
 }
 
 /** POST /api/admin/users/{id}/password: a temporary password; clearTwoFactor also turns their two-factor off (they're told). */

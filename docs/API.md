@@ -60,20 +60,37 @@ HIPAA and nothing says it's "HIPAA compliant". Models are in `shared/…/Securit
 here is the signed-in person's own (a browser or the app): never through a share (`X-SAMH-View`
 answers 403), never a key or a connector link, and admins can't read anyone else's.
 
-**HTTPS only.** A request that didn't come over HTTPS (directly, through a trusted proxy's
-`X-Forwarded-Proto` with `SAMH_TRUST_PROXY`, or at the server's `https://` public address) is
-redirected to the https address (301) for `GET`/`HEAD`, and refused (403, `{error}`) otherwise,
-before any route reads it. Still taken over plain HTTP: requests from the machine itself with no
-proxy headers (health checks, SSH tunnels, development), `GET /api/health`, everything with
-`SAMH_ALLOW_HTTP=true` (development and tests only; logged as a warning at start), and
-home-network addresses (private IPv4, 100.64/10, link-local, IPv6 ULA) when the admin turns on
-`ServerSettings.plainHttpOnHomeNetwork` (or `SAMH_HTTP_ON_HOME_NETWORK=true`), whose risk
-`AdminSettings.plainHttpRisk` says. Over HTTPS every answer carries
-`Strict-Transport-Security: max-age=31536000`; the session cookie is `HttpOnly`, `SameSite=Strict`
-and `Secure`.
+**HTTPS only** (`ServerSettings.httpsOnly`, `HttpsOnly`: `OFF`, `WARN`, `ON`; `SAMH_HTTPS_ONLY=off|warn|on`).
+A request counts as HTTPS when it came directly over TLS, through a trusted proxy's
+`X-Forwarded-Proto` (with `SAMH_TRUST_PROXY`), or at the server's `https://` public address.
+Plain HTTP from the network is handled by the mode:
 
-**Two-factor sign-in** (accounts with a password; single sign-on relies on its provider, and the
-orchestrator's tickets are taken as before). TOTP (RFC 6238: SHA1, 30-second steps, 6 digits, a
+- `WARN` (every server's to start with, new or upgraded): answered as before, so nobody behind a
+  proxy the server wasn't told to trust is locked out. It's noted in `AdminSettings.plainHttp`
+  (`PlainHttpStatus`: `lastAt`, `fromHomeNetwork`, `watchingSince`, and `readyToTurnOn` once a day
+  has passed with none) and in the server's log once a day. Sign-ins made over it are marked
+  `attention` in the person's history ("…, over plain HTTP (not encrypted)").
+- `OFF`: answered and noted in `AdminSettings.plainHttp`, with no log line.
+- `ON`: redirected to the https address (301) for `GET`/`HEAD`, refused (403, `{error}`)
+  otherwise, before any route reads it.
+
+`PUT /api/admin/settings` turning it `ON` answers **409** "This page reached the server over plain
+HTTP, so turning this on would lock you out. Set SAMH_PUBLIC_URL and SAMH_TRUST_PROXY first (see
+README)" unless that request itself counts as HTTPS (`AdminSettings.requestOverHttps`).
+
+In every mode, these are never refused or noted: requests from the machine itself with no proxy
+headers (health checks, SSH tunnels, development), `GET /api/health`, and everything with
+`SAMH_ALLOW_HTTP=true` (development and tests only; logged as a warning at start). With `ON`,
+home-network addresses (private IPv4, 100.64/10, link-local, IPv6 ULA) are also taken over plain
+HTTP when the admin turns on `ServerSettings.plainHttpOnHomeNetwork` (or
+`SAMH_HTTP_ON_HOME_NETWORK=true`), whose risk `AdminSettings.plainHttpRisk` says. Only answers to
+HTTPS requests carry `Strict-Transport-Security: max-age=31536000`, and the session cookie is
+`Secure` whenever the request is HTTPS (always `HttpOnly`, `SameSite=Strict`).
+
+**Two-factor sign-in** (accounts with a password). Single sign-on relies on its provider. A
+SuperAwesomeMagicalOrchestrator ticket is a trusted sign-in like single sign-on: it's taken without
+a code even when the account has two-factor on (and isn't asked to set it up when the admin requires
+it), and the history records it with method `ORCHESTRATOR`. TOTP (RFC 6238: SHA1, 30-second steps, 6 digits, a
 step either side taken, each code once). The secret is sealed in the person's settings and never
 sent back after setup; ten recovery codes, kept only as hashes, are shown once.
 
@@ -1078,8 +1095,8 @@ password is temporary, everyone's signed out, and with `clearTwoFactor` their tw
 off too (logged, in their access history, and `User.twoFactorClearedByAdminAt` tells them). `User.twoFactor`
 says whether it's on; an admin never sees a secret or anyone's history. Security settings in
 `ServerSettings`: `requireTwoFactor` (off by default), `maxIdleSignOut` (null: no limit),
-`plainHttpOnHomeNetwork`; `AdminSettings` adds `allowHttpForDevelopment`, `requestOverHttps` and
-`plainHttpRisk`. `samh-server reset-admin-password` also turns the break-glass admin's two-factor off.
+`httpsOnly` (`WARN` by default; `ON` only from an HTTPS request, else 409), `plainHttpOnHomeNetwork`;
+`AdminSettings` adds `allowHttpForDevelopment`, `requestOverHttps`, `plainHttpRisk` and `plainHttp`. `samh-server reset-admin-password` also turns the break-glass admin's two-factor off.
 
 **Medical records' key** (Admin › Medical records › Epic). `AdminSettings.recordsJwksUrl` is the
 JWK Set URL to register; `recordKeys` lists the published keys as `RecordKeyInfo` (`kid`,

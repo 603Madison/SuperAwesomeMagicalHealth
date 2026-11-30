@@ -69,10 +69,16 @@ data class ServerSettings(
     /** The longest anyone's automatic sign-out may be (Settings › Security); null: no limit. */
     val maxIdleSignOut: com.health.api.IdleSignOut? = null,
     /**
-     * Take plain HTTP from home-network addresses (security/Transport.kt says the risk). Off: only
-     * HTTPS, but from this machine itself.
+     * With [httpsOnly] on, still take plain HTTP from home-network addresses (security/Transport.kt
+     * says the risk).
      */
     val plainHttpOnHomeNetwork: Boolean = false,
+    /**
+     * What plain HTTP from the network gets (security/Transport.kt): answered and noted ([com.health.api.HttpsOnly.WARN],
+     * every server's to start with), or sent to HTTPS and refused ([com.health.api.HttpsOnly.ON], which Admin only
+     * allows from a request that reached the server over HTTPS).
+     */
+    val httpsOnly: com.health.api.HttpsOnly = com.health.api.HttpsOnly.WARN,
 )
 
 /**

@@ -97,7 +97,10 @@ class SecurityService(private val services: Services) {
         services.users.touchLogin(user.id)
         val session = SessionInfo(SessionStore.idOf(token), kind, name.take(120), 0, 0, 0)
         val newDevice = rememberDevice(user.id, name)
-        access.record(user.id, AccessKind.SIGN_IN, signInText(kind, method), where, method, session, newDevice = newDevice, attention = method == SignInMethod.RECOVERY_CODE)
+        // Over plain HTTP across a network, the password or token travelled unencrypted: worth a look.
+        val plain = call.overPlainHttp
+        val what = signInText(kind, method) + if (plain) ", over plain HTTP (not encrypted)" else ""
+        access.record(user.id, AccessKind.SIGN_IN, what, where, method, session, newDevice = newDevice, attention = method == SignInMethod.RECOVERY_CODE || plain)
         return token to setupFirst
     }
 

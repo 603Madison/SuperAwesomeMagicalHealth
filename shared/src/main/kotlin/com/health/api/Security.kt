@@ -242,6 +242,36 @@ data class AccessEvent(
 @Serializable
 data class AccessHistory(val events: List<AccessEvent>, val days: Int, val keptDays: Int = 400)
 
+// ---- HTTPS only ----
+
+/**
+ * What the server does with plain HTTP from the network (`ServerSettings.httpsOnly`,
+ * `SAMH_HTTPS_ONLY`). [WARN] for every server until its admin turns it [ON], so an upgrade never
+ * locks anyone out behind a proxy the server wasn't told to trust.
+ */
+@Serializable
+enum class HttpsOnly {
+    /** Plain HTTP is answered, and noted for Admin › Server. */
+    OFF,
+    /** Plain HTTP is answered, noted for Admin › Server, logged once a day, and sign-ins over it are marked in the person's history. */
+    WARN,
+    /** Plain HTTP is sent to the https address (GET, HEAD) or refused. */
+    ON,
+}
+
+/** Whether plain HTTP has reached the server lately (`AdminSettings.plainHttp`). */
+@Serializable
+data class PlainHttpStatus(
+    /** The last plain HTTP request from the network (not this machine itself); null: none seen. */
+    val lastAt: Long? = null,
+    /** Whether it came from a home-network address (else from outside). */
+    val fromHomeNetwork: Boolean = false,
+    /** Since when the server has been watching. */
+    val watchingSince: Long,
+    /** "Ready to turn on": watched for a day, and no plain HTTP in the last 24 hours. */
+    val readyToTurnOn: Boolean = false,
+)
+
 // ---- The overview ----
 
 @Serializable

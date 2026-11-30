@@ -505,15 +505,87 @@ class SignInSecurityTest {
 
     // ---- HTTPS only ----
 
-    private fun productionConfig(trustProxy: Boolean = false, allowHttp: Boolean = false) = ServerConfig(
+    /** A server as people run it; [mode]: `SAMH_HTTPS_ONLY` (null: the default, warn). */
+    private fun productionConfig(trustProxy: Boolean = false, allowHttp: Boolean = false, mode: String? = "on") = ServerConfig(
         dataDir = Files.createTempDirectory("samh-https").toFile(), adminPassword = "break-glass-pw", outboundLoopback = true,
-        trustProxy = trustProxy, allowHttp = allowHttp,
+        trustProxy = trustProxy, allowHttp = allowHttp, overrides = mode?.let { mapOf("SAMH_HTTPS_ONLY" to it) }.orEmpty(),
     )
 
     private val adminLogin = """{"username":"admin","password":"break-glass-pw"}"""
 
     @Test
-    fun `plain HTTP is sent to HTTPS for pages, and refused for anything else`() = serverTest(testServices(productionConfig())) { services ->
+    fun `by default plain HTTP is still answered, but noted for the admin and marked in the history`() = serverTest(testServices(productionConfig(trustProxy = true, mode = null))) { services ->
+        assertEquals(com.health.api.HttpsOnly.WARN, services.settings.get().httpsOnly)
+        val client = createClient { followRedirects = false }
+        // Plain HTTP through the proxy (or a proxy not trusted, the upgrade case): answered as before, with no HSTS.
+        assertEquals(HttpStatusCode.OK, client.get("/api/auth/config") { header("X-Forwarded-For", "203.0.113.9") }.status)
+        services.users.create("maddie", password = "correct horse")
+        val app = client.post("/api/auth/login") { header("X-Forwarded-For", "203.0.113.9"); json(login(app = true)) }
+        assertEquals(HttpStatusCode.OK, app.status)
+        assertNull(app.headers["Strict-Transport-Security"])
+        val token = app.obj().str("token")
+        // The phone's background sync keeps working.
+        assertEquals(HttpStatusCode.OK, client.get("/api/day/today") { bearerAuth(token); header("X-Forwarded-For", "203.0.113.9") }.status)
+        val signIn = client.get("/api/security/history") { bearerAuth(token) }.obj()["events"]!!.jsonArray.map { it.jsonObject }.first { it.str("kind") == "SIGN_IN" }
+        assertEquals("Signed in on the app with a password, over plain HTTP (not encrypted)", signIn.str("what"))
+        assertEquals("true", signIn.str("attention"))
+
+        // Admin › Server says so: the last time, and from outside.
+        val admin = adminBrowser()
+        val plain = admin.get("/api/admin/settings").obj()["plainHttp"]!!.jsonObject
+        assertNotNull(plain["lastAt"])
+        assertEquals("false", plain.str("fromHomeNetwork"))
+        assertEquals("false", plain.str("readyToTurnOn"))
+        client.get("/api/auth/config") { header("X-Forwarded-For", "192.168.1.20") }
+        assertEquals("true", admin.get("/api/admin/settings").obj()["plainHttp"]!!.jsonObject.str("fromHomeNetwork"))
+        // Sign-ins from this machine itself (an SSH tunnel, development) aren't marked.
+        assertTrue(admin.history().first { it.str("kind") == "SIGN_IN" }["attention"]?.jsonPrimitive?.content != "true")
+    }
+
+    @Test
+    fun `off answers plain HTTP without a redirect`() = serverTest(testServices(productionConfig(mode = "off"))) { services ->
+        assertEquals(com.health.api.HttpsOnly.OFF, services.settings.get().httpsOnly)
+        val client = createClient { followRedirects = false }
+        assertEquals(HttpStatusCode.OK, client.get("/api/auth/config") { header("X-Forwarded-For", "203.0.113.9") }.status)
+        assertEquals(HttpStatusCode.OK, client.post("/api/auth/login") { header("X-Forwarded-For", "203.0.113.9"); json(adminLogin) }.status)
+        assertTrue(Transport.modeOf("ON") == com.health.api.HttpsOnly.ON && Transport.modeOf("warn") == com.health.api.HttpsOnly.WARN && Transport.modeOf("nonsense") == null)
+    }
+
+    @Test
+    fun `HTTPS only can only be turned on from a page that reached the server over HTTPS`() {
+        val clock = AtomicLong(start)
+        serverTest(testServices(productionConfig(mode = null), clock = clock::get)) { services ->
+            suspend fun HttpClient.turnOn(base: String): HttpResponse {
+                val settings = get("$base/api/admin/settings").obj()["settings"]!!.jsonObject
+                val on = JsonObject(settings + ("httpsOnly" to kotlinx.serialization.json.JsonPrimitive("ON")))
+                return putJson("$base/api/admin/settings", JsonObject(mapOf("settings" to on)).toString())
+            }
+            // Over plain HTTP (here, this machine itself): it would lock the admin out.
+            val plain = adminBrowser().turnOn("")
+            assertEquals(HttpStatusCode.Conflict, plain.status)
+            assertEquals(Transport.WOULD_LOCK_OUT, plain.obj().str("error"))
+            assertEquals(com.health.api.HttpsOnly.WARN, services.settings.get().httpsOnly)
+
+            // "Ready to turn on": a day watched with no plain HTTP.
+            val https = createClient { install(HttpCookies) }
+            assertEquals(HttpStatusCode.OK, https.post("https://localhost/api/auth/login") { json(adminLogin) }.status)
+            assertEquals("false", https.get("https://localhost/api/admin/settings").obj()["plainHttp"]!!.jsonObject.str("readyToTurnOn"))
+            clock.addAndGet(25 * 3_600_000L)
+            assertEquals("true", https.get("https://localhost/api/admin/settings").obj()["plainHttp"]!!.jsonObject.str("readyToTurnOn"))
+
+            val turned = https.turnOn("https://localhost")
+            assertEquals(HttpStatusCode.OK, turned.status)
+            assertEquals(com.health.api.HttpsOnly.ON, services.settings.get().httpsOnly)
+            assertEquals("max-age=31536000", turned.headers["Strict-Transport-Security"])
+            val cookie = https.post("https://localhost/api/auth/login") { json(adminLogin) }.headers.getAll(HttpHeaders.SetCookie)!!.first { it.startsWith("samh_session=") }
+            assertTrue("Secure" in cookie)
+            // Now plain HTTP from outside is turned away.
+            assertEquals(HttpStatusCode.Forbidden, createClient { }.post("/api/auth/login") { header("X-Forwarded-For", "203.0.113.9"); json(adminLogin) }.status)
+        }
+    }
+
+    @Test
+    fun `with HTTPS only on, plain HTTP is sent to HTTPS for pages, and refused for anything else`() = serverTest(testServices(productionConfig())) { services ->
         val client = createClient { followRedirects = false }
         // Through a proxy that isn't trusted: it isn't this machine, and nothing says it's HTTPS.
         val page = client.get("/today?x=1") { header("X-Forwarded-For", "203.0.113.9") }
@@ -566,7 +638,7 @@ class SignInSecurityTest {
     fun `the development flag takes plain HTTP from anywhere, and only when it's set`() {
         assertFalse(ServerConfig.fromEnvironment(emptyMap()).allowHttp)
         assertTrue(ServerConfig.fromEnvironment(mapOf("SAMH_ALLOW_HTTP" to "true")).allowHttp)
-        assertTrue("SAMH_HTTP_ON_HOME_NETWORK" in ServerConfig.OVERRIDES)
+        assertTrue("SAMH_HTTP_ON_HOME_NETWORK" in ServerConfig.OVERRIDES && "SAMH_HTTPS_ONLY" in ServerConfig.OVERRIDES)
         serverTest(testServices(productionConfig(allowHttp = true))) {
             val client = createClient { followRedirects = false }
             assertEquals(HttpStatusCode.OK, client.post("/api/auth/login") { header("X-Forwarded-For", "203.0.113.9"); json(adminLogin) }.status)

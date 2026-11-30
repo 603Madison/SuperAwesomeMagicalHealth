@@ -102,6 +102,8 @@ class Services(
     val twoFactor = com.health.server.security.TwoFactorService(users, userSettings, clock)
     val access = com.health.server.security.AccessLog(db, box, profiles, clock)
     val security: com.health.server.security.SecurityService by lazy { com.health.server.security.SecurityService(this) }
+    /** When plain HTTP last reached the server, for Admin › Server (security/Transport.kt). */
+    val transport = com.health.server.security.PlainHttpLog(db, clock)
     val days = DayService(db, profiles, records, clock)
     val ingest = Ingest(db, devices, records, days, profiles, clock)
     val fit = FitImporter(ingest)
@@ -289,6 +291,7 @@ class Services(
                     localLogin = flag("SAMH_LOCAL_LOGIN") ?: current.localLogin,
                     requireTwoFactor = flag("SAMH_REQUIRE_TWO_FACTOR") ?: current.requireTwoFactor,
                     plainHttpOnHomeNetwork = flag("SAMH_HTTP_ON_HOME_NETWORK") ?: current.plainHttpOnHomeNetwork,
+                    httpsOnly = com.health.server.security.Transport.modeOf(env["SAMH_HTTPS_ONLY"]) ?: current.httpsOnly,
                     foodDatabase = flag("SAMH_FOOD_DATABASE") ?: current.foodDatabase,
                     usdaFoods = flag("SAMH_USDA_FOODS") ?: current.usdaFoods,
                     records = current.records.copy(
@@ -312,6 +315,8 @@ class Services(
             env["SAMH_ATHENA_CLIENT_SECRET"]?.let { settings.setRecordSecret(com.health.api.RecordProvider.ATHENA, it.trim()) }
         }
         sessions.purgeExpired()
+        // Plain HTTP is watched from the first start (Admin › Server's "Ready to turn on" waits a day).
+        transport.state()
     }
 
     /** A records app from its environment variable: on with a client ID, off without one. */

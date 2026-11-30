@@ -63,6 +63,11 @@ data class AdminSettings(
     val requestOverHttps: Boolean = false,
     /** What to say beside "Take plain HTTP from home-network addresses" before it's turned on. */
     val plainHttpRisk: String = com.health.server.security.Transport.HOME_NETWORK_RISK,
+    /**
+     * Plain HTTP that HTTPS only would turn away: "Some requests reached this server over plain HTTP
+     * (last: …, from a home-network/outside address)", and "Ready to turn on" after a day without.
+     */
+    val plainHttp: com.health.api.PlainHttpStatus? = null,
 )
 
 @Serializable
@@ -163,6 +168,10 @@ fun Route.adminRoutes(services: Services) {
             if (moved && change.oidcClientSecret == null && services.settings.oidcClientSecret().isNotEmpty()) {
                 throw ApiError.badRequest("Enter the client secret again for the new identity provider")
             }
+            // HTTPS only is turned on only from a page the server sees as HTTPS: otherwise it would lock this admin out.
+            if (next.httpsOnly == com.health.api.HttpsOnly.ON && services.settings.get().httpsOnly != com.health.api.HttpsOnly.ON && !call.onHttps(services)) {
+                throw ApiError.conflict(com.health.server.security.Transport.WOULD_LOCK_OUT)
+            }
             val idleBefore = services.settings.get().maxIdleSignOut
             services.settings.update { next }
             // A new longest automatic sign-out applies to browsers already signed in, too.
@@ -231,6 +240,7 @@ private suspend fun adminSettings(services: Services, call: io.ktor.server.appli
     version = Services.version,
     allowHttpForDevelopment = services.config.allowHttp,
     requestOverHttps = call.onHttps(services),
+    plainHttp = services.transport.status(),
 )
 
 private fun validated(settings: ServerSettings): ServerSettings {

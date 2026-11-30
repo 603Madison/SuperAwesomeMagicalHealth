@@ -308,9 +308,8 @@ The first start logs the break-glass admin's password once:
 journalctl --user -u superawesomemagicalhealth | grep -A3 "break-glass"
 ```
 
-Then open its HTTPS address. The server only takes HTTPS (see [Security](#security)): put it behind
-an HTTPS reverse proxy (Caddy, nginx, Traefik), or, just to get started on your home network, set
-`SAMH_HTTP_ON_HOME_NETWORK=true` and open `http://<server>:8090`. `AutoUpdate=registry` lets
+Then open `http://<server>:8090`, or better, put it behind an HTTPS reverse proxy (Caddy, nginx,
+Traefik) and turn on **HTTPS only** (see [Security](#security)). `AutoUpdate=registry` lets
 `podman auto-update` keep it current.
 
 ### Compose
@@ -355,17 +354,26 @@ podman exec superawesomemagicalhealth /opt/samh/bin/samh-server reset-admin-pass
 Built to HIPAA's Security Rule technical safeguards as good practice (it isn't covered by HIPAA,
 and isn't HIPAA compliant: see [above](#before-you-start-hipaa-and-what-you-put-in)).
 
-- **HTTPS only.** Plain HTTP is sent to the https address (pages) or refused (everything else),
-  and browsers are told to keep to HTTPS for a year (HSTS). Cookies are `Secure`, `HttpOnly` and
-  `SameSite=Strict`. Behind a reverse proxy, set `SAMH_PUBLIC_URL=https://…` and
-  `SAMH_TRUST_PROXY=true`. Requests from the server's own machine (health checks, an SSH tunnel)
-  still work. **Admin › Server › Take plain HTTP from home-network addresses**
-  (`SAMH_HTTP_ON_HOME_NETWORK`) is for getting started or a device that can't do HTTPS: plain HTTP
-  isn't encrypted, so anyone else on the network can read passwords and health data on the way
-  (and in a container, every visitor can look like a home-network address). `SAMH_ALLOW_HTTP=true`
-  takes plain HTTP from anywhere, for development and tests only.
+- **HTTPS only** (Admin › Server, or `SAMH_HTTPS_ONLY=off|warn|on`). Every server starts at
+  **warn**, upgrades included: plain HTTP is still answered, but Admin › Server says when some
+  requests last reached the server over it (and whether from a home-network or outside address),
+  the log says so once a day, and sign-ins made over it are marked in the person's access history.
+  Once Admin › Server says **Ready to turn on** (a day with no plain HTTP), turn it **on**: plain
+  HTTP is then sent to the https address (pages) or refused (everything else). Admin only lets you
+  turn it on from a page that reached the server over HTTPS, so it can't lock you out: behind a
+  reverse proxy, set `SAMH_PUBLIC_URL=https://…` and `SAMH_TRUST_PROXY=true` first (otherwise
+  every request through the proxy looks like plain HTTP). In every mode, browsers are told to keep
+  to HTTPS for a year (HSTS) on HTTPS answers only, and cookies are `Secure` whenever the request
+  is HTTPS (always `HttpOnly` and `SameSite=Strict`). Requests from the server's own machine
+  (health checks, an SSH tunnel) always work. With HTTPS only on, **Take plain HTTP from
+  home-network addresses** (`SAMH_HTTP_ON_HOME_NETWORK`) is for a device that can't do HTTPS:
+  plain HTTP isn't encrypted, so anyone else on the network can read passwords and health data on
+  the way (and in a container, every visitor can look like a home-network address).
+  `SAMH_ALLOW_HTTP=true` takes plain HTTP from anywhere, for development and tests only.
 - **Two-factor sign-in** (Settings › Security) for accounts with a password: any authenticator app
-  (6-digit codes), with ten one-time recovery codes. Single sign-on relies on its provider's.
+  (6-digit codes), with ten one-time recovery codes. Single sign-on relies on its provider's, and
+  a sign-in through SuperAwesomeMagicalOrchestrator is trusted the same way (no code asked; it's in
+  the access history as such).
   **Admin › Require two-factor for everyone with a password** (`SAMH_REQUIRE_TWO_FACTOR`, off by
   default) asks people without it to set it up at their next sign-in. An admin resetting someone's
   password can turn their two-factor off (for a lost phone); they're told, and it's in their access
@@ -416,7 +424,8 @@ around the proxy and claim any address in its headers.
 | `SAMH_OIDC_BUTTON_LABEL`, `SAMH_OIDC_SCOPES`, `SAMH_OIDC_USER_GROUP`, `SAMH_OIDC_ADMIN_GROUP` | Its details |
 | `SAMH_LOCAL_LOGIN` | `false`: only the break-glass admin uses a password |
 | `SAMH_REQUIRE_TWO_FACTOR` | `true`: everyone with a password sets up two-factor at their next sign-in |
-| `SAMH_HTTP_ON_HOME_NETWORK` | `true`: also take plain HTTP from home-network addresses (unencrypted: see [Security](#security)) |
+| `SAMH_HTTPS_ONLY` | `warn` (the default): answer plain HTTP and note it; `on`: send it to HTTPS or refuse it; `off` (see [Security](#security)) |
+| `SAMH_HTTP_ON_HOME_NETWORK` | `true`: with HTTPS only on, still take plain HTTP from home-network addresses (unencrypted: see [Security](#security)) |
 | `SAMH_ALLOW_HTTP` | `true`: take plain HTTP from anywhere. Development and tests only |
 | `SAMH_USDA_API_KEY` | USDA FoodData Central's key (free, from api.data.gov/signup): food search and barcodes |
 | `SAMH_USDA_FOODS` | `false`: don't ask USDA FoodData Central |
