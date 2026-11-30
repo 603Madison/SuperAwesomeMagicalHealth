@@ -30,4 +30,15 @@ services:
       # SAMH_OIDC_CLIENT_SECRET: ...
       # SAMH_OIDC_USER_GROUP: health-users
       # SAMH_OIDC_ADMIN_GROUP: health-admins
+      # The database is always encrypted; its key is ./data/secret.key (keep a copy apart from backups).
+      # For ./data alone to open nothing, lock that key with a secret kept elsewhere (README ›
+      # Encryption at rest): `openssl rand -base64 48 > samh-key.txt`, keep a copy safe (lose it and
+      # everything is lost), let the server's user read it (`podman unshare chown 1000:1000 samh-key.txt`,
+      # or `sudo chown 1000:1000` with Docker), then uncomment this and the two `secrets` parts below.
+      # SAMH_KEY_FILE: /run/secrets/samh_key
       TZ: America/New_York
+    # secrets:
+    #   - samh_key
+# secrets:
+#   samh_key:
+#     file: ./samh-key.txt

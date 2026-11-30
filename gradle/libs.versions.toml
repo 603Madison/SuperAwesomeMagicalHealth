@@ -23,7 +23,9 @@ biometric = "1.1.0"
 fragment = "1.9.1"
 # Server
 ktor = "3.6.1"
-sqliteJdbc = "3.54.1.0"
+# SQLite with SQLite3 Multiple Ciphers (Willena's sqlite-jdbc-crypt, a drop-in fork of Xerial's):
+# the whole database is encrypted at rest, in SQLCipher 4's format.
+sqliteJdbc = "3.53.4.0"
 nimbusJoseJwt = "10.10"
 logback = "1.6.7"
 garminFit = "21.221.0"
@@ -87,7 +89,7 @@ ktor-server-body-limit = { module = "io.ktor:ktor-server-body-limit", version.re
 ktor-server-partial-content = { module = "io.ktor:ktor-server-partial-content", version.ref = "ktor" }
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
-sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqliteJdbc" }
+sqlite-jdbc = { module = "io.github.willena:sqlite-jdbc", version.ref = "sqliteJdbc" }
 nimbus-jose-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbusJoseJwt" }
 jackson-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 opentelemetry-bom = { module = "io.opentelemetry:opentelemetry-bom", version.ref = "opentelemetry" }

@@ -11,7 +11,7 @@ of: **mood and mental health**, **your cycle** (and pregnancy, after a birth, pe
 menopause), a **bladder and bowel diary**, **medications** with reminders, **blood pressure and
 glucose**, **symptoms and migraines**, **habits**, **hormone therapy** and **appointments**. Get
 a **weekly digest**, make a **report for your doctor**, and let someone who cares for you **see
-what you choose**. Everything stays on your server, and the private parts are encrypted there.
+what you choose**. Everything stays on your server, encrypted there.
 
 It's part of the SuperAwesomeMagical family (Music, Weather, Cockpit Manager) and looks like it:
 Lexend, rounded cards over a soft glow, and the **Aurora** theme (purple and green) by default,
@@ -35,7 +35,7 @@ with Violet, Ocean and Ember, light and dark.
 **This app isn't covered by HIPAA and isn't HIPAA compliant.** HIPAA applies to healthcare
 providers, health plans and the companies working for them, not to an app you run for yourself,
 and no software is "HIPAA approved". SuperAwesomeMagicalHealth follows HIPAA's security
-safeguards where it can (private parts encrypted, admins can't read anyone's data, a list of
+safeguards where it can (the whole database encrypted on disk, admins can't read anyone's data, a list of
 everywhere data goes), but it's open-source software you or someone you trust runs, with no
 warranty. **Use your best judgement about what you're comfortable putting in it.** If you run it
 for other people, you're responsible for keeping their data safe. See [TERMS.md](TERMS.md) and
@@ -146,8 +146,8 @@ still be shown or hidden by hand, with a note of which condition brought it.
 ## Features you turn on
 
 Settings › What you're tracking › **Features**: each person picks what they use. Activity, sleep, food and body are on
-to start. These are opt-in, encrypted on the server (AES-GCM, with a key file kept beside the
-database), and shown to an AI connector only if the person says so when making its link:
+to start. These are opt-in, each entry sealed on its own (AES-GCM) inside the encrypted
+database, and shown to an AI connector only if the person says so when making its link:
 
 - **Mind**: log mood (with energy, anxiety, feelings and what it's about) as often as you like,
   and see a month of it with **what seems to help** (mood after good nights, on workout days,
@@ -222,7 +222,7 @@ database), and shown to an AI connector only if the person says so when making i
   Mind), **perimenopause** and **after menopause** (hot flashes, months since the last period;
   predictions widen or pause to suit).
 
-And two that aren't private, so they aren't encrypted:
+And two that aren't private, so they're encrypted with the rest of the database but not sealed on their own:
 
 - **Blood pressure & glucose**: from Bluetooth monitors and meters through the phone app, Health
   Connect, or by hand; categories, your own targets, time in range and an A1c estimate.
@@ -281,11 +281,22 @@ install directly. Every release updates the repository (`.github/workflows/fdroi
 
 ## Running it
 
-The image is `ghcr.io/603madison/superawesomemagicalhealth`. Everything it keeps is in `/data`.
+The image is `ghcr.io/603madison/superawesomemagicalhealth`. Everything it keeps is in `/data`
+(readable only by the server's own user):
+
+| | |
+|---|---|
+| `samh.db` (and `samh.db-wal`, `samh.db-shm` while it runs) | The database: everyone's accounts and health data, **encrypted whole** (see [Encryption at rest](#encryption-at-rest)) |
+| `secret.key` | The server's key, made at the first start. Without it nothing can be read: **keep a copy somewhere safe, apart from your backups** (or `secret.key.sealed`, see below) |
+| `photos/` | Progress photos, each sealed (encrypted) with that key |
+| `usda-foods.db` | USDA's public food list, if it's kept on the server (below) |
+| `samh.lock` | Empty: stops two servers using the folder at once |
+| `samh.db.unencrypted` | For a week after a server with an unencrypted database (from before encryption) is updated (below), then shredded |
+
 Keeping USDA's food list on the server (Admin › Food search) adds `usda-foods.db` there: about 4 MB
 for everyday foods, or about 105 MB with packaged foods (about 214 MB is downloaded for that, to a
-temporary file in `/data` that's removed after). It's a copy anyone can download again, so backups
-can leave it out.
+temporary file in `/data` that's removed after). It's public data, so it isn't encrypted; and it's
+a copy anyone can download again, so backups leave it out.
 
 ### Podman (Quadlet, the systemd way, shows in Cockpit)
 
@@ -341,6 +352,71 @@ systemctl --user restart superawesomemagicalhealth
 (With Compose: `podman compose pull && podman compose up -d` in `deploy/`.) Your data in `/data`
 stays as it is; the server brings its database up to date when it starts.
 
+### Encryption at rest
+
+The whole database is encrypted on disk, in SQLCipher 4's format (AES-256 with HMAC-SHA512, each
+page and the WAL), with a key derived from `secret.key`. On top of that, the private features'
+entries, saved sign-ins and photos are each sealed with that key (AES-256-GCM), as before.
+Sorting and other scratch work stays in memory, and pictures are processed in memory, so nothing
+readable goes to temporary files. Admin › Security says **Database encrypted · key from …**, or
+why not.
+
+**A server from before encryption** (one whose database is unencrypted) encrypts it the first
+time it starts after updating, on its own, and only once it's sure (that start takes a little
+longer: about 12 seconds for a 150 MB database): it checks there's room (the database's size
+again, plus a margin), copies the
+database into a new encrypted file beside it, checks the copy (SQLite's integrity check, and every
+table's rows and their contents against the original), and only then swaps it in. The original is
+kept as `samh.db.unencrypted` for 7 days in case anything's wrong (Admin › Security can shred it
+sooner), then shredded. If anything fails before the swap, nothing about the original changes: the
+server carries on with it unencrypted, says why in its log and on Admin › Security, and tries again
+at the next start. A start that stopped part way (a power cut) is put right at the next one. To
+keep a database unencrypted, set `SAMH_ENCRYPT_DATABASE=false` (an encrypted one stays encrypted).
+
+**Where the key is, honestly.** By default `secret.key` sits in the data folder beside the
+database. That protects copies of the database file on its own (a stray copy, a backup, a file
+someone grabbed), but not the whole data folder: anyone with the folder has the key too. For the
+folder alone to be useless, give the server a secret from somewhere else:
+
+- `SAMH_KEY_FILE`: a file outside the data folder, such as a container secret (best), holding at
+  least 32 characters, for example from `openssl rand -base64 48`.
+- `SAMH_KEY`: the secret itself, in the environment (simpler, but anyone who can inspect the
+  container can read it).
+
+With either, the server keeps its key locked in `secret.key.sealed` (AES-256-GCM, with a key
+stretched from your secret by PBKDF2) and shreds `secret.key`. From then on the server won't start
+without that secret, and **if the secret is lost, so is everything**: copy `secret.key` somewhere
+safe before you set it, and keep the secret with your other important passwords. To go back,
+stop the server and run `samh-server unseal-key` with the secret still set, then unset it.
+
+What this doesn't cover: a running server holds the key in memory, so anyone who can get into the
+running server or its container can read what it can. Shredding overwrites a file before deleting
+it, but SSDs and copy-on-write filesystems or snapshots (btrfs, ZFS) may keep old copies of
+blocks: full-disk encryption on the host is what covers those, and is worth having anyway.
+
+### Backups
+
+Admin › Security › **Download an encrypted backup** gives one zip of everything: a consistent copy
+of the database (encrypted), the photos (sealed) and a small `backup.json`. It's taken while the
+server runs. Only this server's key opens it, and the key isn't in it, so keep `secret.key` (or
+`secret.key.sealed` and your `SAMH_KEY_FILE`) safe separately. `usda-foods.db` is left out.
+
+Copying the data folder while the server is stopped is a backup too (with the key in it, so keep
+that copy as safe as the server).
+
+To restore: stop the server, move the data folder aside (keep it until you're happy), and make a
+new, empty one holding only the key (`secret.key`, or `secret.key.sealed` with `SAMH_KEY_FILE` set
+as before) and the backup. Then, with Compose (in `deploy/`):
+
+```bash
+podman compose run --rm superawesomemagicalhealth restore-backup /data/samh-backup-2026-12-01.zip
+```
+
+(Or `samh-server restore-backup <file>` wherever the server runs.) Start the server, and delete the
+zip from the folder. The restore checks the backup was made with this key, and that its database
+opens and passes SQLite's integrity check before it's put in place; it never writes over a
+database that's already there.
+
 ### Lost the admin password?
 
 ```bash
@@ -372,6 +448,8 @@ around the proxy and claim any address in its headers.
 | Variable | |
 |---|---|
 | `SAMH_DATA_DIR` | Where everything is kept (`/data` in the image) |
+| `SAMH_KEY_FILE`, `SAMH_KEY` | A secret from outside the data folder that locks the server's key ([Encryption at rest](#encryption-at-rest)) |
+| `SAMH_ENCRYPT_DATABASE` | `false`: keep an unencrypted database unencrypted (on otherwise) |
 | `SAMH_PORT`, `SAMH_HOST` | Where it listens (8080, all addresses) |
 | `SAMH_ADMIN_USERNAME`, `SAMH_ADMIN_PASSWORD` | The break-glass admin, made at first start |
 | `SAMH_PUBLIC_URL` | The address people use (for sign-in redirects and links) |

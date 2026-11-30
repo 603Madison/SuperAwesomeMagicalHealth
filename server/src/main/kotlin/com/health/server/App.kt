@@ -3,6 +3,7 @@ package com.health.server
 import com.health.api.ApiJson
 import com.health.api.ErrorBody
 import com.health.server.admin.adminRoutes
+import com.health.server.admin.securityRoutes
 import com.health.server.auth.authRoutes
 import com.health.server.auth.onHttps
 import com.health.server.food.foodRoutes
@@ -137,6 +138,7 @@ fun Application.module(services: Services) {
         get("/api/health") { call.respond(Health(true, Services.version)) }
         authRoutes(services)
         adminRoutes(services)
+        securityRoutes(services)
         healthRoutes(services)
         deviceRoutes(services)
         foodRoutes(services)

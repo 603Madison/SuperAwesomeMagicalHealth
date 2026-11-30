@@ -12,17 +12,31 @@ import java.sql.Types
 /**
  * The server's SQLite database. One connection, used by one coroutine at a time: a homelab
  * server has a handful of users, SQLite answers in microseconds, and a single writer can't hit
- * SQLite's lock errors.
+ * SQLite's lock errors. On disk it's encrypted whole ([encrypted], see [AtRest]).
  */
-class Database(url: String) : AutoCloseable {
-    private val connection: Connection = DriverManager.getConnection(url).apply {
-        createStatement().use { statement ->
-            statement.execute("PRAGMA foreign_keys = ON")
-            statement.execute("PRAGMA busy_timeout = 5000")
-            if (!url.contains(":memory:")) {
-                statement.execute("PRAGMA journal_mode = WAL")
-                statement.execute("PRAGMA synchronous = NORMAL")
+class Database private constructor(private val connection: Connection, onDisk: Boolean) : AutoCloseable {
+    constructor(url: String) : this(DriverManager.getConnection(url), !url.contains(":memory:"))
+
+    init {
+        try {
+            // A read first: a wrong key (or a file that isn't a database) fails here, before anything is written.
+            connection.createStatement().use { it.executeQuery("SELECT count(*) FROM sqlite_master").use { rows -> rows.next() } }
+            connection.createStatement().use { statement ->
+                statement.execute("PRAGMA foreign_keys = ON")
+                statement.execute("PRAGMA busy_timeout = 5000")
+                // Sorting and big queries' scratch space stays in memory, never in plain temporary files.
+                statement.execute("PRAGMA temp_store = MEMORY")
+                if (onDisk) {
+                    statement.execute("PRAGMA journal_mode = WAL")
+                    statement.execute("PRAGMA synchronous = NORMAL")
+                    // 16 MB of pages kept in memory (SQLite's default is 2 MB): each page read from the
+                    // encrypted file is decrypted, so reads then cost about what they did unencrypted.
+                    statement.execute("PRAGMA cache_size = -16000")
+                }
             }
+        } catch (e: Exception) {
+            connection.close()
+            throw e
         }
     }
 
@@ -45,11 +59,25 @@ class Database(url: String) : AutoCloseable {
         }
     }
 
+    /**
+     * A consistent copy of the whole database in [target] (`VACUUM INTO`), outside any transaction:
+     * for backups, given an encrypted target by [DatabaseCipher.uri].
+     */
+    suspend fun vacuumInto(target: String) = withContext(dispatcher) {
+        synchronized(connection) {
+            connection.createStatement().use { it.execute("VACUUM INTO '${target.replace("'", "''")}'") }
+        }
+    }
+
     override fun close() = connection.close()
 
     companion object {
+        /** An unencrypted database file: only while [AtRest] hasn't encrypted it yet, or it was told not to. */
         fun file(path: String) = Database("jdbc:sqlite:$path")
         fun inMemory() = Database("jdbc:sqlite::memory:")
+
+        /** The database file encrypted with [key] (made encrypted if it's new); a wrong key fails before anything is written. */
+        fun encrypted(path: String, key: ByteArray) = Database(DatabaseCipher.connectChecked(path, key), onDisk = true)
     }
 }
 
