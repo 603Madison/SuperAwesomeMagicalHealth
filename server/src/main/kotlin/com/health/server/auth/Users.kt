@@ -119,6 +119,15 @@ class UserStore(
         db.tx { update("DELETE FROM users WHERE id = ?", id) }
     }
 
+    /** When two-factor was turned on, or null when it's off (security/TwoFactor.kt keeps the secret). */
+    suspend fun twoFactorAt(id: String): Long? = db.tx { one("SELECT two_factor_at FROM users WHERE id = ?", id) { it.longOrNull("two_factor_at") } }
+
+    /** Two-factor turned on ([at]) or off (null); [byAdmin]: an admin turned it off, which the person is told. */
+    suspend fun setTwoFactor(id: String, at: Long?, byAdmin: Boolean = false) = db.tx {
+        if (byAdmin) update("UPDATE users SET two_factor_at = ?, two_factor_cleared_by_admin_at = ? WHERE id = ?", at, clock(), id)
+        else update("UPDATE users SET two_factor_at = ? WHERE id = ?", at, id)
+    }
+
     suspend fun touchLogin(id: String) = db.tx { update("UPDATE users SET last_login_at = ? WHERE id = ?", clock(), id) }
 
     suspend fun breakGlass(): User? = db.tx { one("SELECT * FROM users WHERE break_glass = 1", map = ::toUser) }
@@ -154,6 +163,8 @@ class UserStore(
             lastLoginAt = row.longOrNull("last_login_at"),
             mustChangePassword = row.bool("must_change_password"),
             passwordSetByAdminAt = row.longOrNull("password_set_by_admin_at"),
+            twoFactor = row.longOrNull("two_factor_at") != null,
+            twoFactorClearedByAdminAt = row.longOrNull("two_factor_cleared_by_admin_at"),
         )
     }
 }

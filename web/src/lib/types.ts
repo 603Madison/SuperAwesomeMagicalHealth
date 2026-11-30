@@ -18,6 +18,10 @@ export interface User {
   mustChangePassword?: boolean;
   /** When an admin last set the password (a new account's or a reset), so the person can notice. */
   passwordSetByAdminAt?: number;
+  /** Two-factor sign-in is on (the secret is never sent). */
+  twoFactor?: boolean;
+  /** When an admin last turned two-factor off (with a password reset), so the person can notice. */
+  twoFactorClearedByAdminAt?: number;
 }
 
 export interface SessionInfo {
@@ -38,6 +42,180 @@ export interface AuthConfig {
   oidc?: { label: string };
   /** Whether apps may sign in with a ticket from SuperAwesomeMagicalOrchestrator. */
   orchestrator?: boolean;
+}
+
+// ---- Security (shared Security.kt; docs/API.md, "Security") ----
+
+/** The first-run notice (Notices.DISCLAIMER), shown once per person; the server's DisclaimerStatus carries it too. */
+export const DISCLAIMER =
+  "This app isn't covered by HIPAA and isn't HIPAA compliant. It follows HIPAA's security safeguards where it can, " +
+  "but it's software you or someone you trust runs, so put in only what you're comfortable with.";
+export const DISCLAIMER_BUTTON = "Got it";
+
+/** POST /api/auth/login with app: true / false. */
+export interface LoginRequest {
+  username: string;
+  password: string;
+  app?: boolean;
+  deviceName?: string;
+}
+
+/** A sign-in. With twoFactorSetupRequired, only setting up two-factor (and the notice, and signing out) works until it's done. */
+export interface SignedIn {
+  user: User;
+  token?: string;
+  twoFactorSetupRequired?: boolean;
+}
+
+/** GET /api/me. */
+export interface Me {
+  user: User;
+  session: SessionInfo;
+  /** Show the first-run notice; "Got it" is POST /api/security/disclaimer. */
+  showDisclaimer?: boolean;
+  twoFactorSetupRequired?: boolean;
+}
+
+export type SignInMethod = "PASSWORD" | "TWO_FACTOR" | "RECOVERY_CODE" | "SSO" | "ORCHESTRATOR" | "APP_APPROVAL";
+export type SecondStepMethod = "TOTP" | "RECOVERY_CODE";
+
+export interface SecondStep {
+  token: string;
+  expiresAt: number;
+  methods: SecondStepMethod[];
+}
+
+/** POST /api/auth/login's answer (HTTP 401) when the password was right and a code is needed. */
+export interface SecondStepNeeded {
+  error: string;
+  secondStep: SecondStep;
+}
+
+/** POST /api/auth/login/code. */
+export interface SecondStepRequest {
+  token: string;
+  /** Six digits from the authenticator app, or a recovery code ("abcde-fghjk", any case). */
+  code: string;
+}
+
+export interface TwoFactorStatus {
+  available: boolean;
+  enabled: boolean;
+  enabledAt?: number;
+  recoveryCodesLeft: number;
+  required: boolean;
+  clearedByAdminAt?: number;
+}
+
+/** POST /api/security/two-factor/setup: show otpauthUri as a QR code, and secret for typing in. */
+export interface TwoFactorSetup {
+  secret: string;
+  otpauthUri: string;
+  issuer: string;
+  accountName: string;
+  algorithm: string;
+  digits: number;
+  periodSeconds: number;
+  expiresAt: number;
+}
+
+export interface CodeRequest {
+  code: string;
+}
+
+export interface TwoFactorOff {
+  password: string;
+  code: string;
+}
+
+/** Shown once, never again. */
+export interface RecoveryCodes {
+  codes: string[];
+  status: TwoFactorStatus;
+}
+
+export type IdleSignOut = "OFF" | "MINUTES_15" | "HOUR_1" | "HOURS_8" | "DAY_1" | "WEEK_1";
+
+/** Each choice's words (IdleSignOut.label). */
+export const IDLE_SIGN_OUT_LABELS: Record<IdleSignOut, string> = {
+  OFF: "Off", MINUTES_15: "15 minutes", HOUR_1: "1 hour", HOURS_8: "8 hours", DAY_1: "1 day", WEEK_1: "1 week",
+};
+
+/** GET/PUT /api/security/idle. */
+export interface IdleSettings {
+  choice: IdleSignOut;
+  /** What applies (the admin's maximum if that's shorter); absent: off. */
+  effectiveMinutes?: number | null;
+  adminMaximum?: IdleSignOut | null;
+  choices: IdleSignOut[];
+}
+
+export interface IdleChange {
+  choice: IdleSignOut;
+}
+
+/** GET /api/security/sessions: browsers and apps signed in. */
+export interface SignInSession {
+  id: string;
+  kind: SessionKind;
+  device: string;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number;
+  current: boolean;
+  signedInFrom?: string;
+  method?: SignInMethod;
+}
+
+export interface SignedOut {
+  count: number;
+}
+
+/** Kinds a newer server adds read as OTHER on the Kotlin side; show them by `what`. */
+export type AccessKind =
+  | "SIGN_IN" | "SIGN_IN_FAILED" | "SIGN_OUT" | "KEY_MADE" | "TWO_FACTOR_ON" | "TWO_FACTOR_OFF" | "RECOVERY_CODES_MADE"
+  | "RECOVERY_CODE_USED" | "PASSWORD_CHANGED" | "SHARE_VIEWED" | "CONNECTOR_USED" | "RECORDS_SYNCED" | "EXPORT" | "REPORT"
+  | "DATA_PATH_CHANGED" | "OTHER";
+
+export interface AccessEvent {
+  id: string;
+  at: number;
+  kind: AccessKind;
+  what: string;
+  /** A day's summary: the last time. */
+  until?: number;
+  count?: number;
+  method?: SignInMethod;
+  ip?: string;
+  device?: string;
+  sessionId?: string;
+  session?: string;
+  newDevice?: boolean;
+  attention?: boolean;
+}
+
+/** GET /api/security/history?days= (1–400, default 30). */
+export interface AccessHistory {
+  events: AccessEvent[];
+  days: number;
+  keptDays: number;
+}
+
+export interface DisclaimerStatus {
+  text: string;
+  button: string;
+  version: number;
+  acknowledgedAt?: number;
+  show: boolean;
+}
+
+/** GET /api/security. */
+export interface SecurityOverview {
+  twoFactor: TwoFactorStatus;
+  idle: IdleSettings;
+  disclaimer: DisclaimerStatus;
+  passwordSetByAdminAt?: number;
+  historyKeptDays: number;
 }
 
 export type Metric =
@@ -731,6 +909,26 @@ export interface ServerSettings {
   usdaLocal?: UsdaLocalSettings;
   /** Medical records: the app registered with each system (secrets are set apart). */
   records?: RecordsSettings;
+  /** Ask everyone with a password to use two-factor (set up at their next sign-in). */
+  requireTwoFactor?: boolean;
+  /** The longest anyone's automatic sign-out may be; null: no limit. */
+  maxIdleSignOut?: IdleSignOut | null;
+  /** With httpsOnly ON, still take plain HTTP from home-network addresses (AdminSettings.plainHttpRisk says the risk). */
+  plainHttpOnHomeNetwork?: boolean;
+  /** What plain HTTP gets: WARN by default; ON only from an HTTPS request (else 409). */
+  httpsOnly?: HttpsOnly;
+}
+
+/** OFF: answered; WARN: answered and noted (the default); ON: sent to HTTPS or refused. */
+export type HttpsOnly = "OFF" | "WARN" | "ON";
+
+/** AdminSettings.plainHttp: "Some requests reached this server over plain HTTP (last: …, from a home-network/outside address)". */
+export interface PlainHttpStatus {
+  lastAt?: number;
+  fromHomeNetwork: boolean;
+  watchingSince: number;
+  /** "Ready to turn on": a day watched, none in the last 24 hours. */
+  readyToTurnOn: boolean;
 }
 
 /**
@@ -849,6 +1047,20 @@ export interface AdminSettings {
   recordKeys?: RecordKeyInfo[];
   fromEnvironment: string[];
   version: string;
+  /** SAMH_ALLOW_HTTP is on: plain HTTP from anywhere (development and tests only). */
+  allowHttpForDevelopment?: boolean;
+  /** Whether this request reached the server over HTTPS. */
+  requestOverHttps?: boolean;
+  /** What to say beside the home-network plain HTTP option before it's turned on. */
+  plainHttpRisk?: string;
+  /** Plain HTTP that HTTPS only would turn away, lately. */
+  plainHttp?: PlainHttpStatus;
+}
+
+/** POST /api/admin/users/{id}/password: a temporary password; clearTwoFactor also turns their two-factor off (they're told). */
+export interface PasswordReset {
+  password: string;
+  clearTwoFactor?: boolean;
 }
 
 // ---- Health modules (shared/src/main/kotlin/com/health/api/Modules.kt) ----

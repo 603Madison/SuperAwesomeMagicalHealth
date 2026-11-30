@@ -24,7 +24,7 @@ private val log = LoggerFactory.getLogger("samh")
  * kept from before encryption, and encrypted backups. None of it shows anyone's data: a backup
  * opens only with this server's key, which isn't in it.
  */
-fun Route.securityRoutes(services: Services) {
+fun Route.adminSecurityRoutes(services: Services) {
     route("/api/admin/security") {
         get {
             call.requireAdmin(services)

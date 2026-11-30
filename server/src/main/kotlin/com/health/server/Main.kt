@@ -18,8 +18,9 @@ fun main(args: Array<String>) {
             "reset-admin-password" -> {
                 // For when the break-glass password is lost: `samh-server reset-admin-password [new]`.
                 val services = Services.open(config)
-                val (username, password) = runBlocking { services.resetBreakGlass(args.getOrNull(1)) }
+                val (username, password, hadTwoFactor) = runBlocking { services.resetBreakGlass(args.getOrNull(1)) }
                 println("The break-glass admin $username now has the password: $password")
+                if (hadTwoFactor) println("Their two-factor sign-in is off now: set it up again in Settings › Security after signing in.")
                 services.close()
             }
             // A backup from Admin › Security, into a data folder that has only this server's key.
@@ -49,6 +50,7 @@ private fun serve(config: ServerConfig) {
     val log = LoggerFactory.getLogger("samh")
     val services = Services.open(config, serving = true)
     runBlocking { services.bootstrap() }
+    runBlocking { com.health.server.security.Transport.startupWarnings(config, services.settings.get()) }
     log.info("SuperAwesomeMagicalHealth server {} listening on {}:{}, data in {}", Services.version, config.host, config.port, config.dataDir)
     val server = embeddedServer(Netty, port = config.port, host = config.host) { module(services) }
     // Reminders, webhooks and the weekly digest, each minute.

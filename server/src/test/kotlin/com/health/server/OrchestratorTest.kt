@@ -173,6 +173,20 @@ class OrchestratorTest {
     }
 
     @Test
+    fun `a ticket is a trusted sign-in like single sign-on - no code even with two-factor on, and it's in the history`() = serverTest(services()) { services ->
+        services.configure(sso = false)
+        val maddie = services.users.create("maddie", password = "local-password")
+        services.users.setTwoFactor(maddie.id, services.clock())
+        services.settings.update { it.copy(requireTwoFactor = true) }
+        val signedIn = send(ticket()).obj()
+        assertEquals(maddie.id, signedIn["user"]!!.jsonObject.str("id"))
+        assertEquals("false", signedIn.str("twoFactorSetupRequired"))
+        val event = services.access.list(maddie.id, 1).first { it.kind == com.health.api.AccessKind.SIGN_IN }
+        assertEquals(com.health.api.SignInMethod.ORCHESTRATOR, event.method)
+        assertEquals("Signed in on the app through SuperAwesomeMagicalOrchestrator", event.what)
+    }
+
+    @Test
     fun `without single sign-on here, the username finds an ordinary account`() = serverTest(services()) { services ->
         services.configure(sso = false)
         val maddie = services.users.create("maddie", password = "local-password")

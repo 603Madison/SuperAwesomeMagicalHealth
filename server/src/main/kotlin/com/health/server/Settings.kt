@@ -61,6 +61,24 @@ data class ServerSettings(
     val usdaLocal: UsdaLocalSettings = UsdaLocalSettings(),
     /** Medical records from patient portals: the app registered with each system (secrets are set apart). */
     val records: RecordsSettings = RecordsSettings(),
+    /**
+     * Ask everyone who signs in with a password to use two-factor: at their next sign-in, those
+     * without it set it up before anything else. Off for new servers.
+     */
+    val requireTwoFactor: Boolean = false,
+    /** The longest anyone's automatic sign-out may be (Settings › Security); null: no limit. */
+    val maxIdleSignOut: com.health.api.IdleSignOut? = null,
+    /**
+     * With [httpsOnly] on, still take plain HTTP from home-network addresses (security/Transport.kt
+     * says the risk).
+     */
+    val plainHttpOnHomeNetwork: Boolean = false,
+    /**
+     * What plain HTTP from the network gets (security/Transport.kt): answered and noted ([com.health.api.HttpsOnly.WARN],
+     * every server's to start with), or sent to HTTPS and refused ([com.health.api.HttpsOnly.ON], which Admin only
+     * allows from a request that reached the server over HTTPS).
+     */
+    val httpsOnly: com.health.api.HttpsOnly = com.health.api.HttpsOnly.WARN,
 )
 
 /**

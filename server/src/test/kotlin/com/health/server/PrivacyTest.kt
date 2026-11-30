@@ -33,7 +33,7 @@ class PrivacyTest {
         assertEquals(emptyList<String>(), empty.paths())
         assertTrue(empty["note"]!!.jsonPrimitive.content.startsWith("Everything else stays on this server"))
         assertEquals(
-            "This server's admins can't open your health data in the app. Whoever runs the computer it's on could, as with any server.",
+            "This server's admins can't open your health data or your access history in the app. Whoever runs the computer it's on could, as with any server.",
             empty["admins"]!!.jsonPrimitive.content,
         )
         // This one has Open Food Facts, USDA's fallback, on.

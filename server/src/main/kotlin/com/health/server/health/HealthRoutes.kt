@@ -1,6 +1,7 @@
 package com.health.server.health
 
 import com.health.api.CheckIn
+import com.health.server.security.noteAccess
 import com.health.api.DeviceChoices
 import com.health.api.FitImportResult
 import com.health.api.IngestBatch
@@ -247,6 +248,7 @@ fun Route.deviceRoutes(services: Services) {
             val user = call.requireUser(services)
             val name = runCatching { call.receive<UploadKeyRequest>() }.getOrDefault(UploadKeyRequest()).name.trim().take(80).ifBlank { "Upload key" }
             val token = services.sessions.create(user.id, SessionKind.UPLOAD, name)
+            call.noteAccess(services, user.id, com.health.api.AccessKind.KEY_MADE, "You made the upload key \"$name\"")
             val id = com.health.server.auth.SessionStore.idOf(token)
             call.respond(UploadKey(id, name, token, "${publicBase(services, call)}/api/ingest"))
         }

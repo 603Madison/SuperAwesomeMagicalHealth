@@ -17,14 +17,15 @@ Errors come back as `{"error": "A message meant for people"}` with a fitting sta
 |---|---|
 | `GET /api/health` | `{ok, version}` |
 | `GET /api/auth/config` | `AuthConfig`: server name, whether passwords are offered, the SSO button, `orchestrator` (whether tickets are taken) |
-| `POST /api/auth/login` | `LoginRequest` → `SignedIn` (`app: true` gets a token instead of a cookie) |
+| `POST /api/auth/login` | `LoginRequest` → `SignedIn` (`app: true` gets a token instead of a cookie). With two-factor on: **401** `SecondStepNeeded` `{error, secondStep: {token, expiresAt, methods}}` and no sign-in yet (see Security) |
+| `POST /api/auth/login/code` | `SecondStepRequest` `{token, code}` → `SignedIn` (a cookie or the app's token, as asked at the first step). 400 wrong code (the token stays, for 5 wrong codes); 401 the token expired or was used up (enter the password again); 429 too many wrong codes |
 | `POST /api/auth/logout` | Ends this sign-in |
 | `GET /api/auth/oidc/start?return=/path` | Off to the identity provider (Authentik…) |
 | `GET /api/auth/oidc/callback` | And back |
 | `POST /api/auth/app/code` | (cookie only) `AppCodeRequest` → `AppCodeResponse`: the web page hands the app a one-time code |
 | `POST /api/auth/app/token` | `AppTokenRequest` → `SignedIn` with the app's token |
 | `POST /api/auth/orchestrator` | `OrchestratorSignIn` `{ticket, deviceName}` → `SignedIn` with the app's token. 404 when no orchestrator is set up; 401 when the ticket or the account isn't accepted |
-| `GET /api/me` | `Me` |
+| `GET /api/me` | `Me`: also `showDisclaimer` (show the first-run notice) and `twoFactorSetupRequired` |
 | `PATCH /api/me` | `{displayName}` → `User` |
 | `POST /api/me/password` | `{current, new}`. A password an admin set (`User.mustChangePassword`) must be changed here first: until then every other route but `/api/auth/…` and `GET /api/me` answers 403 "Choose a new password first" |
 | `GET /api/me/sessions` · `DELETE /api/me/sessions/{id}` | Signed-in browsers, apps, upload keys and connector links |
@@ -51,6 +52,102 @@ or the address the request came to), app, dates, and that it hasn't been used be
 
 Refusals are logged with the reason and count against the address like wrong passwords. The session
 is named after the ticket's device. A password an admin set still has to be changed first.
+
+## Security
+
+Built to HIPAA's Security Rule technical safeguards as good practice. The app isn't covered by
+HIPAA and nothing says it's "HIPAA compliant". Models are in `shared/…/Security.kt`. Every route
+here is the signed-in person's own (a browser or the app): never through a share (`X-SAMH-View`
+answers 403), never a key or a connector link, and admins can't read anyone else's.
+
+**HTTPS only** (`ServerSettings.httpsOnly`, `HttpsOnly`: `OFF`, `WARN`, `ON`; `SAMH_HTTPS_ONLY=off|warn|on`).
+A request counts as HTTPS when it came directly over TLS, through a trusted proxy's
+`X-Forwarded-Proto` (with `SAMH_TRUST_PROXY`), or at the server's `https://` public address.
+Plain HTTP from the network is handled by the mode:
+
+- `WARN` (every server's to start with, new or upgraded): answered as before, so nobody behind a
+  proxy the server wasn't told to trust is locked out. It's noted in `AdminSettings.plainHttp`
+  (`PlainHttpStatus`: `lastAt`, `fromHomeNetwork`, `watchingSince`, and `readyToTurnOn` once a day
+  has passed with none) and in the server's log once a day. Sign-ins made over it are marked
+  `attention` in the person's history ("…, over plain HTTP (not encrypted)").
+- `OFF`: answered and noted in `AdminSettings.plainHttp`, with no log line.
+- `ON`: redirected to the https address (301) for `GET`/`HEAD`, refused (403, `{error}`)
+  otherwise, before any route reads it.
+
+`PUT /api/admin/settings` turning it `ON` answers **409** "This page reached the server over plain
+HTTP, so turning this on would lock you out. Set SAMH_PUBLIC_URL and SAMH_TRUST_PROXY first (see
+README)" unless that request itself counts as HTTPS (`AdminSettings.requestOverHttps`).
+
+In every mode, these are never refused or noted: requests from the machine itself with no proxy
+headers (health checks, SSH tunnels, development), `GET /api/health`, and everything with
+`SAMH_ALLOW_HTTP=true` (development and tests only; logged as a warning at start). With `ON`,
+home-network addresses (private IPv4, 100.64/10, link-local, IPv6 ULA) are also taken over plain
+HTTP when the admin turns on `ServerSettings.plainHttpOnHomeNetwork` (or
+`SAMH_HTTP_ON_HOME_NETWORK=true`), whose risk `AdminSettings.plainHttpRisk` says. Only answers to
+HTTPS requests carry `Strict-Transport-Security: max-age=31536000`, and the session cookie is
+`Secure` whenever the request is HTTPS (always `HttpOnly`, `SameSite=Strict`).
+
+**Two-factor sign-in** (accounts with a password). Single sign-on relies on its provider. A
+SuperAwesomeMagicalOrchestrator ticket is a trusted sign-in like single sign-on: it's taken without
+a code even when the account has two-factor on (and isn't asked to set it up when the admin requires
+it), and the history records it with method `ORCHESTRATOR`. TOTP (RFC 6238: SHA1, 30-second steps, 6 digits, a
+step either side taken, each code once). The secret is sealed in the person's settings and never
+sent back after setup; ten recovery codes, kept only as hashes, are shown once.
+
+1. `POST /api/auth/login` with the password → 401 `SecondStepNeeded`: `secondStep.token` lasts 5
+   minutes. No cookie, no token, no session yet.
+2. `POST /api/auth/login/code` `{token, code}`: six digits, or a recovery code (any case, with or
+   without its hyphen; used up) → `SignedIn`. Browsers get the cookie; with `app: true` at step 1,
+   the token comes in the body, so the Android app needs no browser. Wrong codes are limited per
+   address and per account (5 for one address, 10 for the account, in 15 minutes) and per token (5).
+
+The app's browser sign-in (`/connect-app`, `POST /api/auth/app/token`) goes through both steps in
+the browser before the app is approved.
+
+| | |
+|---|---|
+| `GET /api/security` | `SecurityOverview`: `twoFactor`, `idle`, `disclaimer`, `passwordSetByAdminAt`, `historyKeptDays` |
+| `GET /api/security/two-factor` | `TwoFactorStatus`: `available` (has a password), `enabled`, `enabledAt`, `recoveryCodesLeft`, `required` (the admin asks for it), `clearedByAdminAt` |
+| `POST /api/security/two-factor/setup` | → `TwoFactorSetup`: `secret` (base32), `otpauthUri` (show as a QR code), `issuer`, `accountName`, `algorithm`, `digits`, `periodSeconds`, `expiresAt` (15 minutes). 409 while it's on |
+| `POST /api/security/two-factor/confirm` | `CodeRequest` `{code}` (the first code from the new app) → `RecoveryCodes` `{codes, status}`: on now; the codes are shown this once |
+| `POST /api/security/two-factor/recovery-codes` | `{code}` (a current code) → `RecoveryCodes`: ten new ones, the old ones stop working |
+| `POST /api/security/two-factor/off` | `TwoFactorOff` `{password, code}` → `TwoFactorStatus` |
+| `GET /api/security/history?days=30` | `AccessHistory` `{events, days, keptDays}`: the person's own, newest first, 1–400 days |
+| `GET /api/security/sessions` | `SignInSession[]`: browsers and apps signed in (`id`, `kind`, `device`, `createdAt`, `lastSeenAt`, `expiresAt`, `current`, `signedInFrom`, `method`) |
+| `DELETE /api/security/sessions/{id}` | "Sign out this one" → `SignedOut` `{count}` (the current one clears the cookie) |
+| `POST /api/security/sessions/sign-out-others` | "Sign out everywhere else": every other browser and app (keys and links stay) → `SignedOut` |
+| `GET /api/security/idle` · `PUT /api/security/idle` | `IdleSettings` `{choice, effectiveMinutes, adminMaximum, choices}`; `IdleChange` `{choice}` |
+| `POST /api/security/disclaimer` | The first-run notice's "Got it" → `DisclaimerStatus` |
+
+**When the admin asks everyone with a password to use it** (`ServerSettings.requireTwoFactor`): a
+password sign-in by someone without it answers `SignedIn.twoFactorSetupRequired: true` (and
+`Me.twoFactorSetupRequired`), and until it's set up every other route answers 403 "Set up
+two-factor sign-in first…", except `/api/auth/…`, `GET /api/me`, `GET /api/security`,
+`/api/security/two-factor`, `…/setup`, `…/confirm` and `/api/security/disclaimer`. Sign-ins made
+before it was asked for keep working (the app's background sync). A password an admin set is
+changed first.
+
+**Automatic sign-out** (`IdleSignOut`: `OFF`, `MINUTES_15`, `HOUR_1`, `HOURS_8`, `DAY_1`,
+`WEEK_1`; `WEEK_1` by default). Browsers unused for `effectiveMinutes` (the person's choice, or the
+admin's `maxIdleSignOut` if that's shorter) are signed out by the server; with Off, a browser
+unused for 30 days still is. The Android app's sign-in isn't ended (it syncs in the background):
+the app locks itself after `effectiveMinutes` instead.
+
+**Access history.** `AccessEvent`: `id`, `at`, `kind`, `what` (plain words), `until` and `count`
+(for a day's summary), `method`, `ip` (as the server saw it; never looked up anywhere), `device`
+(rough, from the User-Agent), `sessionId`/`session`, `newDevice`, `attention` (worth a look). Kinds:
+`SIGN_IN` (each method: `PASSWORD`, `TWO_FACTOR`, `RECOVERY_CODE`, `SSO`, `ORCHESTRATOR`,
+`APP_APPROVAL`), `SIGN_IN_FAILED` (wrong passwords or codes, one entry a day for each address,
+counted), `SIGN_OUT` (signing out, automatic sign-out, an admin's), `KEY_MADE` (upload, Home
+Assistant and watch keys, connector links), `TWO_FACTOR_ON`/`OFF`, `RECOVERY_CODES_MADE`,
+`RECOVERY_CODE_USED`, `PASSWORD_CHANGED` (also an admin's reset), `SHARE_VIEWED` (by the viewer's
+name, one a day each, never their address), `CONNECTOR_USED` (one a day for each link),
+`RECORDS_SYNCED`, `EXPORT`, `REPORT`, `DATA_PATH_CHANGED` (pausing or resuming a way out); a kind
+a newer server adds reads as `OTHER`. Sealed per person, kept 400 days.
+
+**The first-run notice.** `Notices.DISCLAIMER` (also in `DisclaimerStatus.text`) with
+`Notices.DISCLAIMER_BUTTON` ("Got it"), shown once per person on whichever app they sign in on
+first, while `Me.showDisclaimer` (or `DisclaimerStatus.show`) is true.
 
 ## Profile and days
 
@@ -1078,6 +1175,14 @@ may read (and, for `MCP_WRITE`, log to). `tools/list` describes each tool.
 
 `keyId` is derived from the server's key and tells nothing about it; `samh-server restore-backup
 <file>` checks it before restoring (README › Backups).
+
+`POST /api/admin/users/{id}/password` takes `{password, clearTwoFactor}` and answers the `User`: the
+password is temporary, everyone's signed out, and with `clearTwoFactor` their two-factor is turned
+off too (logged, in their access history, and `User.twoFactorClearedByAdminAt` tells them). `User.twoFactor`
+says whether it's on; an admin never sees a secret or anyone's history. Security settings in
+`ServerSettings`: `requireTwoFactor` (off by default), `maxIdleSignOut` (null: no limit),
+`httpsOnly` (`WARN` by default; `ON` only from an HTTPS request, else 409), `plainHttpOnHomeNetwork`;
+`AdminSettings` adds `allowHttpForDevelopment`, `requestOverHttps`, `plainHttpRisk` and `plainHttp`. `samh-server reset-admin-password` also turns the break-glass admin's two-factor off.
 
 **Medical records' key** (Admin › Medical records › Epic). `AdminSettings.recordsJwksUrl` is the
 JWK Set URL to register; `recordKeys` lists the published keys as `RecordKeyInfo` (`kid`,

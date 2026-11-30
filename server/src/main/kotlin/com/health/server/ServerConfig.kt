@@ -27,6 +27,11 @@ data class ServerConfig(
     val externalKey: com.health.server.db.ExternalKey? = null,
     /** Whether the database is encrypted on disk (on unless SAMH_ENCRYPT_DATABASE=false; an encrypted one stays encrypted). */
     val encryptDatabase: Boolean = true,
+    /**
+     * Take plain HTTP from anywhere (`SAMH_ALLOW_HTTP`): for development and tests only, with a
+     * warning at start. Otherwise only HTTPS is taken (security/Transport.kt), but from this machine itself.
+     */
+    val allowHttp: Boolean = false,
 ) {
     val databaseFile: File get() = File(dataDir, "samh.db")
     val secretKeyFile: File get() = File(dataDir, "secret.key")
@@ -45,6 +50,7 @@ data class ServerConfig(
             overrides = env.filterKeys { it in OVERRIDES }.filterValues { it.isNotBlank() },
             externalKey = com.health.server.db.ExternalKey.fromEnvironment(env),
             encryptDatabase = env["SAMH_ENCRYPT_DATABASE"]?.trim()?.lowercase() !in setOf("0", "false", "no", "off"),
+            allowHttp = env["SAMH_ALLOW_HTTP"]?.lowercase() in setOf("1", "true", "yes"),
         )
 
         /** Example passwords that must never become the admin's. */
@@ -61,6 +67,9 @@ data class ServerConfig(
             "SAMH_OIDC_ADMIN_GROUP",
             "SAMH_OIDC_SCOPES",
             "SAMH_LOCAL_LOGIN",
+            "SAMH_REQUIRE_TWO_FACTOR",
+            "SAMH_HTTP_ON_HOME_NETWORK",
+            "SAMH_HTTPS_ONLY",
             "SAMH_FOOD_DATABASE",
             "SAMH_USDA_FOODS",
             "SAMH_USDA_API_KEY",

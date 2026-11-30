@@ -3,7 +3,7 @@ package com.health.server
 import com.health.api.ApiJson
 import com.health.api.ErrorBody
 import com.health.server.admin.adminRoutes
-import com.health.server.admin.securityRoutes
+import com.health.server.admin.adminSecurityRoutes
 import com.health.server.auth.authRoutes
 import com.health.server.auth.onHttps
 import com.health.server.food.foodRoutes
@@ -24,6 +24,9 @@ import com.health.server.platform.layoutRoutes
 import com.health.server.platform.feedRoutes
 import com.health.server.records.claimsRoutes
 import com.health.server.records.recordsRoutes
+import com.health.server.security.httpsOnly
+import com.health.server.security.securityRoutes
+import io.ktor.http.isSuccess
 import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -85,6 +88,8 @@ fun Application.module(services: Services) {
         bodyLimit { call -> bodyLimitFor(call.request.path()) }
     }
     if (services.config.trustProxy) install(XForwardedHeaders)
+    // Only HTTPS, before anything else reads the request (security/Transport.kt).
+    httpsOnly(services)
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
         header("Referrer-Policy", "same-origin")
@@ -110,6 +115,15 @@ fun Application.module(services: Services) {
                 if (call.request.path().startsWith("/api/") && call.response.headers[HttpHeaders.CacheControl] == null) {
                     call.response.header(HttpHeaders.CacheControl, "private, no-store")
                 }
+            }
+        },
+    )
+    // The access history's part in what routes did (medical records brought up to date: security/Security.kt).
+    install(
+        io.ktor.server.application.createApplicationPlugin("AccessHistory") {
+            onCallRespond { call, _ ->
+                val status = call.response.status()
+                services.security.afterCall(call, status == null || status.isSuccess())
             }
         },
     )
@@ -139,7 +153,7 @@ fun Application.module(services: Services) {
         get("/api/health") { call.respond(Health(true, Services.version)) }
         authRoutes(services)
         adminRoutes(services)
-        securityRoutes(services)
+        adminSecurityRoutes(services)
         healthRoutes(services)
         deviceRoutes(services)
         foodRoutes(services)
@@ -158,6 +172,7 @@ fun Application.module(services: Services) {
         feedRoutes(services)
         recordsRoutes(services)
         claimsRoutes(services)
+        securityRoutes(services)
         route("/api/{...}") {
             handle { call.respond(HttpStatusCode.NotFound, ErrorBody("No such API")) }
         }

@@ -84,6 +84,14 @@ class Scheduler(private val services: Services) {
         } catch (e: Exception) {
             log.warn("The medical records round didn't start: {}", e.message)
         }
+        // The access history: trimmed to 400 days, and medical records brought up to date in the background noted.
+        try {
+            services.security.tick(now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("The access history round failed: {}", e.message)
+        }
         // Air pressure for everyone with a place, kept once a day (the weather service keeps only a week).
         services.weather.startDailyRound(now) {
             services.users.list().filter { !it.disabled }.mapNotNull { user ->
