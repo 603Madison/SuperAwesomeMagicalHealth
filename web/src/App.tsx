@@ -25,6 +25,9 @@ import { api } from "./lib/api";
 import { Button, Menu, Spinner, Toasts, useLoad } from "./components/ui";
 import { Login } from "./pages/Login";
 import { ChoosePassword } from "./pages/ChoosePassword";
+import { TwoFactorRequired } from "./pages/TwoFactorRequired";
+import { Claim, Claims } from "./pages/Claims";
+import { FirstNotice } from "./components/FirstNotice";
 import { ConnectApp } from "./pages/ConnectApp";
 import { WatchSetup } from "./pages/WatchSetup";
 import { Today } from "./pages/Today";
@@ -66,6 +69,7 @@ export function App() {
 function Root() {
   const loading = useSession((s) => s.loading);
   const user = useSession((s) => s.user);
+  const setupRequired = useSession((s) => s.setupRequired);
   const location = useLocation();
   const here = `${location.pathname}${location.search}`;
 
@@ -74,6 +78,8 @@ function Root() {
   if (!user) return <Navigate to={`/login?return=${encodeURIComponent(here)}`} replace />;
   // An admin set the password: the person chooses their own before anything else opens.
   if (user.mustChangePassword) return <ChoosePassword />;
+  // The admin asks for two-factor sign-in: it's set up before anything else opens.
+  if (setupRequired) return <TwoFactorRequired />;
   if (location.pathname === "/connect-app") return <ConnectApp />;
   if (location.pathname === "/watch-setup") return <WatchSetup />;
   // Calm mode fills the screen, with nothing else around it.
@@ -115,6 +121,8 @@ function Shell() {
       <Sidebar viewSwitcher={<ViewSwitcher />} pronouns={pronouns} />
       <main className="content">
         {viewing && <ViewingBanner />}
+        {/* The first-run notice, once, until "Got it". */}
+        <FirstNotice />
         {/* A new key when whose data shows changes, so every page loads afresh for that person. */}
         <Routes key={viewing?.ownerId ?? "mine"}>
           <Route path="/" element={<Today />} />
@@ -156,6 +164,9 @@ function Shell() {
           {!viewing && <Route path="/digest" element={<DigestPage />} />}
           {!viewing && <Route path="/devices" element={<Devices />} />}
           {!viewing && <Route path="/records" element={<Records />} />}
+          {/* Insurance claims: a card in Care once an insurer is connected; only ever the person's own. */}
+          {!viewing && <Route path="/claims" element={<Claims />} />}
+          {!viewing && <Route path="/claims/:id" element={<Claim />} />}
           {/* Health alerts: only ever the person's own (the server never gives them to a share). */}
           {!viewing && <Route path="/alerts" element={<Alerts />} />}
           {/* Two devices side by side: never someone's share either (the server says no to one). */}

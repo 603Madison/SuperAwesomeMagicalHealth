@@ -83,6 +83,14 @@ test("Compare devices only with two devices that record readings", () => {
 test("Settings' pages: five plain groups and Where your data goes, keeping the ids links use", () => {
   assert.deepEqual(SETTINGS_PAGES.map((p) => [p.id, p.label]), [
     ["features", "What you track"], ["reminders", "Reminders, alerts and sharing"], ["you", "Profile and goals"],
-    ["connections", "Connections"], ["appearance", "Look and account"], ["privacy", "Where your data goes"],
+    ["connections", "Connections"], ["appearance", "Look and account"], ["security", "Security"], ["privacy", "Where your data goes"],
   ]);
+});
+
+test("Claims belong to Care: the list's back arrow goes to Care, a claim's to the list", () => {
+  assert.equal(tabOf("/claims"), "care");
+  assert.equal(tabOf("/claims/c1"), "care");
+  assert.deepEqual(backFor("/claims"), { to: "/care", label: "Care" });
+  assert.deepEqual(backFor("/claims/c1"), { to: "/claims", label: "Claims" });
+  assert.equal(NAMES.claims, "Claims");
 });

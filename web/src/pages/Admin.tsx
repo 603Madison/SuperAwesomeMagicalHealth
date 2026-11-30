@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
+import { plainHttpLine } from "../lib/security";
 import { Copy, KeyRound, LogOut, MoreHorizontal, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX } from "lucide-react";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { when } from "../lib/format";
 import { useSession } from "../lib/session";
-import type { AdminSettings, ServerSettings, SmtpSettings, User } from "../lib/types";
-import { Button, errorToast, Field, Menu, Modal, PageHeader, Spinner, toast, Toggle, useLoad } from "../components/ui";
+import { IDLE_SIGN_OUT_LABELS, type AdminSettings, type HttpsOnly, type IdleSignOut, type ServerSettings, type SmtpSettings, type User } from "../lib/types";
+import { Button, errorToast, Field, Menu, Modal, PageHeader, Segmented, Spinner, toast, Toggle, useLoad } from "../components/ui";
 import { AiAdminCard } from "./Assistant";
 import { RecordsAdmin, type RecordSecrets } from "./AdminRecords";
 import { FoodSearchPanel } from "./AdminFood";
@@ -52,7 +53,10 @@ function Users() {
                   <div className="source-name">{u.displayName}</div>
                   <div className="source-sub">{u.username}{u.breakGlass ? " · break-glass" : ""}{u.disabled ? " · turned off" : ""}</div>
                 </td>
-                <td>{u.oidc ? "Single sign-on" : "Password"}</td>
+                <td>
+                  {u.oidc && !u.hasPassword ? "Single sign-on" : "Password"}
+                  {(!u.oidc || u.hasPassword) && <div className="source-sub">{u.twoFactor ? "Two-factor on" : "Two-factor off"}</div>}
+                </td>
                 <td><span className={`badge ${u.role === "ADMIN" ? "badge-accent" : ""}`}>{u.role === "ADMIN" ? "Admin" : "User"}</span></td>
                 <td className="muted">{u.lastLoginAt ? when(u.lastLoginAt) : "Never"}</td>
                 <td className="cell-actions">
@@ -83,7 +87,7 @@ function Users() {
       <Button onClick={() => setAdding(true)}><Plus size={18} /> Add a person</Button>
       <p className="muted">People who sign in through single sign-on get an account the first time (if that's on below).</p>
       {adding && <AddUser onClose={() => setAdding(false)} onAdded={(u) => { setData([...users, u]); setAdding(false); }} />}
-      {resetting && <ResetPassword user={resetting} onClose={() => setResetting(null)} />}
+      {resetting && <ResetPassword user={resetting} onClose={() => setResetting(null)} onDone={replace} />}
       {deleting && (
         <Modal title={`Delete ${deleting.username}?`} onClose={() => setDeleting(null)} footer={<>
           <Button variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button>
@@ -122,18 +126,33 @@ function AddUser({ onClose, onAdded }: { onClose: () => void; onAdded: (u: User)
   );
 }
 
-function ResetPassword({ user, onClose }: { user: User; onClose: () => void }) {
+function ResetPassword({ user, onClose, onDone }: { user: User; onClose: () => void; onDone: (u: User) => void }) {
   const [password, setPassword] = useState("");
+  const [clearTwoFactor, setClearTwoFactor] = useState(false);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    try { await api.resetPassword(user.id, password); toast(`Temporary password set for ${user.username}: they were signed out, and choose their own when they next sign in`); onClose(); }
+    try {
+      const saved = await api.resetPassword(user.id, password, clearTwoFactor);
+      if (saved && typeof saved === "object" && "id" in saved) onDone(saved);
+      toast(`Temporary password set for ${user.username}${clearTwoFactor ? ", and two-factor turned off" : ""}: they were signed out, and choose their own when they next sign in`);
+      onClose();
+    }
     catch (e) { errorToast(e); setBusy(false); }
   };
   return (
     <Modal title={`New password for ${user.username}`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Set password</Button></>}>
-      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form className="form-stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Password" help="At least 8 characters."><input autoFocus type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} /></Field>
+        {user.twoFactor && (
+          <label className="check-row">
+            <input type="checkbox" checked={clearTwoFactor} onChange={(e) => setClearTwoFactor(e.target.checked)} />
+            <span>
+              <strong>Also turn off two-factor</strong>
+              <span className="field-help">For when they've lost their phone and their recovery codes. They're told it was turned off, and can set it up again.</span>
+            </span>
+          </label>
+        )}
       </form>
     </Modal>
   );
@@ -156,6 +175,8 @@ function ServerForm({ initial, onSaved }: { initial: AdminSettings; onSaved: (s:
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [testingOrchestrator, setTestingOrchestrator] = useState(false);
   const [orchestratorResult, setOrchestratorResult] = useState<{ ok: boolean; message: string } | null>(null);
+  // HTTPS only turned on from a plain HTTP page: the server's 409, said beside the choice.
+  const [httpsRefused, setHttpsRefused] = useState<string | null>(null);
   useEffect(() => setSettings(initial.settings), [initial]);
   const env = new Set(initial.fromEnvironment);
   const oidc = settings.oidc;
@@ -173,8 +194,14 @@ function ServerForm({ initial, onSaved }: { initial: AdminSettings; onSaved: (s:
       onSaved(await api.saveSettings({ ...(smtp ? { ...settings, smtp } : settings), ...foodNow }, { ...(secret ? { oidcClientSecret: secret } : {}), recordSecrets }));
       setSecret("");
       setRecordSecrets({});
+      setHttpsRefused(null);
       toast("Saved");
-    } catch (e) { errorToast(e); }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && settings.httpsOnly === "ON") {
+        setHttpsRefused(e.message);
+        document.getElementById("signing-in")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else errorToast(e);
+    }
     setBusy(false);
   };
 
@@ -206,6 +233,8 @@ function ServerForm({ initial, onSaved }: { initial: AdminSettings; onSaved: (s:
           <Toggle label="People can sign in with a password" help="Off: everyone but the break-glass admin signs in through single sign-on." checked={settings.localLogin} onChange={(localLogin) => setSettings({ ...settings, localLogin })} />
           {settings.weather !== undefined && <Toggle label="Weather for symptom patterns" help="Air pressure from the US National Weather Service (api.weather.gov) for the ZIP code people choose. Only a rough place is sent, nothing about who asked." checked={settings.weather} onChange={(weather) => setSettings({ ...settings, weather })} />}
           {settings.webhooksPrivateNetworks !== undefined && <Toggle label="Webhooks and Mealie may reach home networks" help="Lets people's webhooks and Mealie reach addresses on private networks, where Home Assistant and Mealie usually live. Anyone with an account here could then reach those addresses through the server, so turn it on only if you trust everyone on it. Off: public addresses only." checked={settings.webhooksPrivateNetworks} onChange={(webhooksPrivateNetworks) => setSettings({ ...settings, webhooksPrivateNetworks })} />}
+          <SigningIn initial={initial} settings={settings} onChange={(change) => { setSettings({ ...settings, ...change }); if (change.httpsOnly) setHttpsRefused(null); }}
+            refused={httpsRefused} lockedNote={lockedNote} />
         </div>
       </section>
 
@@ -344,6 +373,71 @@ function MailSettings() {
           <Button type="submit" disabled={!to.trim()}>Send a test</Button>
         </form>
       )}
+    </div>
+  );
+}
+
+const HTTPS_CHOICES: { value: HttpsOnly; label: string }[] = [
+  { value: "OFF", label: "Off" },
+  { value: "WARN", label: "Warn" },
+  { value: "ON", label: "On" },
+];
+
+const HTTPS_HELP: Record<HttpsOnly, string> = {
+  OFF: "Plain HTTP is answered as it comes.",
+  WARN: "Plain HTTP is still answered, and noted here, so you can see whether anything still uses it before turning it on.",
+  ON: "Plain HTTP is sent to the https address, or refused. Nothing travels unencrypted.",
+};
+
+/** The longest automatic sign-out anyone may choose (Off isn't a maximum). */
+const MAX_IDLE: IdleSignOut[] = ["MINUTES_15", "HOUR_1", "HOURS_8", "DAY_1", "WEEK_1"];
+
+/**
+ * Admin › Server, its Signing in part: require two-factor for everyone with a password, the longest
+ * automatic sign-out, and HTTPS only (Off, Warn, On), with how plain HTTP has been lately. Saved
+ * with the rest of the server's settings.
+ */
+function SigningIn({ initial, settings, onChange, refused, lockedNote }: {
+  initial: AdminSettings; settings: ServerSettings; onChange: (change: Partial<ServerSettings>) => void; refused: string | null; lockedNote: (key: string) => string;
+}) {
+  const https = settings.httpsOnly ?? "WARN";
+  const plain = plainHttpLine(initial.plainHttp, Date.now());
+  const saved = initial.settings.httpsOnly ?? "WARN";
+  return (
+    <div className="signing-in" id="signing-in">
+      <h3>Signing in</h3>
+      <div className="form-stack">
+        {settings.requireTwoFactor !== undefined && (
+          <Toggle label="Require two-factor for everyone with a password" checked={!!settings.requireTwoFactor} onChange={(requireTwoFactor) => onChange({ requireTwoFactor })}
+            help="Anyone without it sets it up the next time they sign in, before anything else opens. Single sign-on relies on its own provider. Sign-ins from before keep working." />
+        )}
+        <Field label="Maximum automatic sign-out" help="The longest a browser can sit unused before signing in again. People can choose shorter in Settings › Security.">
+          <select value={settings.maxIdleSignOut ?? ""} onChange={(e) => onChange({ maxIdleSignOut: (e.target.value || null) as IdleSignOut | null })}>
+            <option value="">No limit</option>
+            {MAX_IDLE.map((c) => <option key={c} value={c}>{IDLE_SIGN_OUT_LABELS[c]}</option>)}
+          </select>
+        </Field>
+        <div className="field">
+          <span className="field-label">HTTPS only</span>
+          <Segmented label="HTTPS only" value={https} onChange={(httpsOnly) => onChange({ httpsOnly })} options={HTTPS_CHOICES} />
+          <span className="field-help">{HTTPS_HELP[https]}{lockedNote("SAMH_HTTPS_ONLY")}</span>
+        </div>
+        {refused && <div className="notice notice-error" role="alert">{refused}</div>}
+        {!refused && https === "ON" && saved !== "ON" && initial.requestOverHttps === false && (
+          <div className="notice notice-warn">This page reached the server over plain HTTP, so saving On from here would lock you out. Open Admin over https first.</div>
+        )}
+        {initial.allowHttpForDevelopment && <p className="notice notice-warn">SAMH_ALLOW_HTTP is on: plain HTTP is taken from anywhere. For development and tests only.</p>}
+        {plain && (
+          <div className="https-status">
+            <p className="muted small">{plain.line}</p>
+            {plain.ready && https !== "ON" && <p className="tone-chip tone-good https-ready">Ready to turn on: a day has passed with none</p>}
+          </div>
+        )}
+        {https === "ON" && settings.plainHttpOnHomeNetwork !== undefined && (
+          <Toggle label="Take plain HTTP from home-network addresses" checked={!!settings.plainHttpOnHomeNetwork} onChange={(plainHttpOnHomeNetwork) => onChange({ plainHttpOnHomeNetwork })}
+            help={<>{initial.plainHttpRisk ?? "Anyone on your home network could read what these requests carry."}{lockedNote("SAMH_HTTP_ON_HOME_NETWORK")}</>} />
+        )}
+      </div>
     </div>
   );
 }

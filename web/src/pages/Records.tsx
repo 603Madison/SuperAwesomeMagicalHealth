@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  ArrowDown, ArrowUp, CirclePause, ClipboardList, FlaskConical, HeartPulse, Hospital, Lock, LogIn, Pill, RefreshCw, Search, ShieldAlert,
+  ArrowDown, ArrowUp, ChevronRight, CirclePause, ClipboardList, FlaskConical, HeartPulse, Hospital, Lock, LogIn, Pill, Receipt, RefreshCw, Search, ShieldAlert,
   Stethoscope, Syringe, Trash2, TriangleAlert, Unplug, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { NAMES } from "../lib/nav";
 import {
-  CONNECTIONS_SECTION, KIND_ORDER, KIND_SECTION, countLine, draftMedication, flagWord, groupByKind, isDisconnected, itemLine, keepsText, reconnect,
-  returnFrom, updatedText,
+  CONNECTIONS_SECTION, INSURER_SIGN_IN, KIND_ORDER, KIND_SECTION, canConnect, claimsCount, connectionPaused, countLine, draftMedication, flagWord, groupByKind,
+  isDisconnected, isInsurer, itemLine, keepsText, reconnect, returnFrom, updatedText,
 } from "../lib/records";
 import { useSession } from "../lib/session";
 import { RECORD_KINDS, RECORD_PROVIDERS, layoutKey } from "../lib/types";
-import type { Medication, RecordConnect, RecordConnection, RecordFlag, RecordItem, RecordKind, RecordOrganization } from "../lib/types";
+import type { HealthRecords, Medication, RecordConnect, RecordConnection, RecordFlag, RecordItem, RecordKind, RecordOrganization } from "../lib/types";
 import { useArrange, type Section } from "../components/Arrange";
 import { Button, Card, Empty, ErrorNotice, IconButton, Modal, PageHeader, Spinner, errorToast, toast, useLoad } from "../components/ui";
 import { useModules } from "../App";
@@ -20,7 +20,8 @@ import { MedDialog } from "./Meds";
 
 /*
  * You › Medical records (/api/records): a hospital, clinic or practice's own record of the person,
- * read from its patient portal (Epic's MyChart, athenahealth). Connecting sends the browser to the
+ * read from its patient portal (Epic's MyChart, athenahealth), and the person's health insurer
+ * (Anthem), whose claims show in Care › Claims. Connecting sends the browser to the
  * portal's own sign-in; the portal sends it back here with ?connected= or ?error=. Then each
  * portal is a card (when it was last brought up to date, what it brought), and the record follows a
  * kind at a time. Arranged under web.records. Only ever the person's own: never shared.
@@ -67,7 +68,7 @@ export function Records() {
   const connected = (data?.connections.length ?? 0) > 0;
   const grouped = groupByKind(items.data ?? []);
   const sections: Section[] = [
-    { id: CONNECTIONS_SECTION, label: "Your portals", node: data && <Connections connections={data.connections} paused={data.paused} athena={data.providers.includes("ATHENA")} now={now} onChanged={reload} /> },
+    { id: CONNECTIONS_SECTION, label: "Your portals", node: data && <Connections records={data} now={now} onChanged={reload} /> },
     ...KIND_ORDER.map((kind): Section => ({
       id: KIND_SECTION[kind], label: RECORD_KINDS[kind], when: connected,
       node: (grouped[kind]?.length ?? 0) > 0 && <KindCard kind={kind} items={grouped[kind]!} />,
@@ -78,7 +79,7 @@ export function Records() {
 
   return (
     <div className="page records-page">
-      <PageHeader title={NAMES.records} subtitle="Your hospital or clinic's own record, from its patient portal" actions={ready ? arranged.button : null} />
+      <PageHeader title={NAMES.records} subtitle="From your hospital, practice or insurer, through its own sign-in" actions={ready ? arranged.button : null} />
       {portalError && (
         <div className="notice notice-error notice-row" role="alert">
           <span>{portalError}</span>
@@ -90,10 +91,16 @@ export function Records() {
       {data && data.providers.length === 0 && <NotSetUp admin={user.role === "ADMIN"} />}
       {ready && (
         <>
-          {data.paused && (
+          {data.paused && data.providers.some((p) => !isInsurer(p)) && (
             <p className="paused-note records-paused">
               <CirclePause size={16} aria-hidden="true" />
               <span>Paused in <Link to="/settings#privacy">{NAMES.privacy}</Link>. Nothing is brought in until you turn it back on.</span>
+            </p>
+          )}
+          {data.insurerPaused && data.providers.some(isInsurer) && (
+            <p className="paused-note records-paused">
+              <CirclePause size={16} aria-hidden="true" />
+              <span>Your insurer is paused in <Link to="/settings#privacy">{NAMES.privacy}</Link>. Nothing is brought in from it until you turn it back on.</span>
             </p>
           )}
           {items.error && connected && <ErrorNotice message={items.error} onRetry={items.reload} />}
@@ -110,21 +117,21 @@ function NotSetUp({ admin }: { admin: boolean }) {
     <Card className="records-calm">
       <Empty icon={<Hospital />} title="Not set up on this server yet">
         {admin
-          ? <>Set up medical records in <Link to="/admin#records">Admin</Link> first: the app you register with Epic or athenahealth.</>
+          ? <>Set up medical records in <Link to="/admin#records">Admin</Link> first: the app you register with Epic, athenahealth or Anthem.</>
           : "Your server's admin hasn't set this up yet."}
       </Empty>
     </Card>
   );
 }
 
-/** Searching for a hospital, clinic or practice, and connecting to its portal. */
+/** Searching for a hospital, clinic or practice, or choosing the insurer, and connecting to its sign-in. */
 function ConnectCard({ first, athena }: { first: boolean; athena: boolean }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<RecordOrganization[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [going, setGoing] = useState<string | null>(null);
   useEffect(() => {
-    // Epic's organizations need a word or two; athenahealth's one entry comes without (when it's set up).
+    // Epic's organizations need a word or two; athenahealth's and the insurer's entries come without (when they're set up).
     const q = query.trim().length < 2 ? "" : query.trim();
     if (!q && !athena) { setResults(null); setBusy(false); return; }
     let cancelled = false;
@@ -147,24 +154,24 @@ function ConnectCard({ first, athena }: { first: boolean; athena: boolean }) {
   };
 
   return (
-    <Card title={first ? "Connect your patient portal" : "Connect another"} icon={<Hospital size={18} />} className={`records-connect ${first ? "span-2" : ""}`}>
+    <Card title={first ? "Connect your hospital, practice or insurer" : "Connect another"} icon={<Hospital size={18} />} className={`records-connect ${first ? "span-2" : ""}`}>
       <div className="search-box">
         <Search size={20} aria-hidden="true" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Your hospital or health system" aria-label="Search for your hospital or health system" autoComplete="off" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Your hospital or health system" aria-label="Search for your hospital, health system or insurer" autoComplete="off" />
         {busy && <Spinner size={18} />}
       </div>
       {!searched && <p className="muted small records-hint">Search by its name, like Mass General Brigham.</p>}
-      <p className="records-promise"><Lock size={14} aria-hidden="true" /><span>You'll sign in on your portal's own page. Your record comes straight to this server; nothing else sees it.</span></p>
+      <p className="records-promise"><Lock size={14} aria-hidden="true" /><span>You'll sign in on its own page. What it sends comes straight to this server; nothing else sees it.</span></p>
       {results && (
         results.length === 0 ? (searched && <p className="muted small">Nothing by that name. Try the health system's name, like the one on your bills.</p>) : (
           <ul className="rows records-results">
             {results.map((o) => (
               <li key={`${o.provider}-${o.fhirBaseUrl}`}>
                 <button type="button" className="row" disabled={going != null} onClick={() => void connect(o)}>
-                  <div className="row-icon"><Hospital size={18} /></div>
+                  <div className="row-icon">{isInsurer(o.provider) ? <Receipt size={18} /> : <Hospital size={18} />}</div>
                   <div className="row-main">
                     <div className="row-title">{o.name}</div>
-                    <div className="row-sub">{RECORD_PROVIDERS[o.provider]}</div>
+                    <div className="row-sub">{isInsurer(o.provider) ? "Your insurer · claims and your plan" : RECORD_PROVIDERS[o.provider]}</div>
                   </div>
                   {going === o.fhirBaseUrl ? <Spinner size={18} /> : <span className="records-go">Connect</span>}
                 </button>
@@ -177,25 +184,30 @@ function ConnectCard({ first, athena }: { first: boolean; athena: boolean }) {
   );
 }
 
-/** Each connected portal, as a card, and the way to connect one (another). */
-function Connections({ connections, paused, athena, now, onChanged }: { connections: RecordConnection[]; paused: boolean; athena: boolean; now: number; onChanged: () => void }) {
-  if (connections.length === 0 && paused) return null;
+/** Each connected portal and insurer, as a card, and the way to connect one (another). */
+function Connections({ records, now, onChanged }: { records: HealthRecords; now: number; onChanged: () => void }) {
+  const connections = records.connections;
+  const open = canConnect(records);
+  if (connections.length === 0 && !open) return null;
+  // Entries that come without searching: athenahealth's, and the insurer's (while they aren't paused).
+  const listed = (records.providers.includes("ATHENA") && !records.paused) || (records.providers.some(isInsurer) && !records.insurerPaused);
   return (
     <section className="block span-2 records-connections" aria-label="Your portals">
       <div className="grid grid-2">
-        {connections.map((c) => <ConnectionCard key={c.id} c={c} paused={paused} now={now} onChanged={onChanged} />)}
-        {!paused && <ConnectCard first={connections.length === 0} athena={athena} />}
+        {connections.map((c) => <ConnectionCard key={c.id} c={c} paused={connectionPaused(c, records)} now={now} onChanged={onChanged} />)}
+        {open && <ConnectCard first={connections.length === 0} athena={listed} />}
       </div>
     </section>
   );
 }
 
 function ConnectionCard({ c, paused, now, onChanged }: { c: RecordConnection; paused: boolean; now: number; onChanged: () => void }) {
+  const insurer = isInsurer(c.provider);
   const [syncing, setSyncing] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const counts = countLine(c.counts);
+  const counts = insurer ? claimsCount(c) : countLine(c.counts);
   // Disconnected but kept: it can be connected again (the same one comes back), or removed with all it brought.
   const gone = isDisconnected(c);
   const update = async () => {
@@ -210,19 +222,21 @@ function ConnectionCard({ c, paused, now, onChanged }: { c: RecordConnection; pa
   return (
     <article className="panel-card records-connection">
       <div className="records-connection-head">
-        <div className="row-icon"><Hospital size={18} /></div>
+        <div className="row-icon">{insurer ? <Receipt size={18} /> : <Hospital size={18} />}</div>
         <div className="row-main">
           <h3 className="records-org">{c.organization}</h3>
-          <div className="row-sub">{RECORD_PROVIDERS[c.provider]}</div>
+          <div className="row-sub">{insurer ? "Your insurer" : RECORD_PROVIDERS[c.provider]}</div>
         </div>
       </div>
       <p className="records-when">{gone ? updatedText(c, now) : `${updatedText(c, now)} · ${keepsText(c)}`}</p>
+      {insurer && !gone && <p className="muted small records-renew">{INSURER_SIGN_IN}. When it's time, this card says so.</p>}
       {c.problem && (
         <div className={`notice records-problem ${gone ? "is-gone" : "notice-warn"}`}>
           {gone ? <Unplug size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}<span>{c.problem}</span>
         </div>
       )}
       {counts && <p className="muted small">{counts}</p>}
+      {insurer && <Link to="/claims" className="records-claims-link">See your claims <ChevronRight size={16} aria-hidden="true" /></Link>}
       {gone ? (
         <div className="button-row">
           <Button variant="primary" busy={signingIn} disabled={paused} onClick={() => void signIn(reconnect(c))}><LogIn size={16} /> Connect again</Button>
@@ -263,7 +277,7 @@ function DisconnectDialog({ c, counts, onClose, onDone }: { c: RecordConnection;
       <div className="records-choices" role="radiogroup" aria-label="What it brought in">
         <label className="records-choice">
           <input type="radio" name="keep" checked={!keep} onChange={() => setKeep(false)} />
-          <span><strong>Remove what it brought in</strong><span className="muted small">{counts ? `${counts}, lab results in Medications too` : "Anything it brought in, lab results in Medications too"}</span></span>
+          <span><strong>Remove what it brought in</strong><span className="muted small">{isInsurer(c.provider) ? `${counts ? `${counts} and` : "Its claims and"} your plan's details` : counts ? `${counts}, lab results in Medications too` : "Anything it brought in, lab results in Medications too"}</span></span>
         </label>
         <label className="records-choice">
           <input type="radio" name="keep" checked={keep} onChange={() => setKeep(true)} />
@@ -289,7 +303,7 @@ function RemoveDialog({ c, counts, onClose, onDone }: { c: RecordConnection; cou
   return (
     <Modal title={`Remove ${c.organization}?`} onClose={onClose}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="danger" busy={busy} onClick={() => void go()}>Remove</Button></>}>
-      <p>{counts ? `What it brought in goes too: ${counts}, and its lab results in Medications.` : "What it brought in goes too, lab results in Medications included."}</p>
+      <p>{isInsurer(c.provider) ? `What it brought in goes too: ${counts ?? "its claims"} and your plan's details.` : counts ? `What it brought in goes too: ${counts}, and its lab results in Medications.` : "What it brought in goes too, lab results in Medications included."}</p>
     </Modal>
   );
 }

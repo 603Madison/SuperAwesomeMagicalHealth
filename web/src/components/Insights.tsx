@@ -34,8 +34,7 @@ const PAGES: Record<AppPage, { path: string; name: string }> = {
   DEVICES: { path: "/devices", name: "Devices" },
   ALERTS: { path: "/alerts", name: "Health alerts" },
   MEDITATION: { path: "/meditation", name: "Meditation" },
-  // Placeholder until the Claims page is built.
-  CLAIMS: { path: "/records", name: "Claims" },
+  CLAIMS: { path: "/claims", name: "Claims" },
 };
 
 /** The feature each page needs shared, for someone viewing a share (Summary.kt's AppPage.module). */
@@ -54,12 +53,12 @@ export function pagePath(page: AppPage, date?: string): string {
   return PAGES[page].path;
 }
 
-/** Whether [page] can be opened here: everything is one's own; viewing a share, only what's shared (never Devices or Health alerts). */
+/** Whether [page] can be opened here: everything is one's own; viewing a share, only what's shared (never Devices, Health alerts or Claims). */
 export function usePageOpens(): (page: AppPage) => boolean {
   const share = useViewing((s) => s.share);
   return (page) => {
     if (!share) return true;
-    if (page === "DEVICES" || page === "ALERTS") return false;
+    if (page === "DEVICES" || page === "ALERTS" || page === "CLAIMS") return false;
     const needs = PAGE_MODULES[page];
     return !needs || needs.some((m) => share.modules.includes(m));
   };

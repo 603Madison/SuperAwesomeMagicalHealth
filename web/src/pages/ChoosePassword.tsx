@@ -23,7 +23,9 @@ export function ChoosePassword() {
     try {
       await api.changePassword(current, next);
       session.setUser({ ...user, mustChangePassword: false });
-      void session.loadProfile();
+      // Two-factor the admin asks for comes next, where it's needed (App.tsx); then the profile.
+      if (!useSession.getState().setupRequired) void session.loadProfile();
+      void session.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);

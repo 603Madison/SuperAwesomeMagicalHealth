@@ -25,10 +25,17 @@ test("viewing someone's share, Meditation comes with Mind, as the server shares 
 
 test("the areas' ids are the shared arrangement's (Layouts.NAV): Module names, FOOD for Food", () => {
   assert.deepEqual(ids(CARE_AREAS), [
-    "MEDICATIONS", "CONTINENCE", "APPOINTMENTS", "FOOD", "TRANSITION", "NEURO", "MIND", "MEDITATION", "CYCLE", "VITALS", "SYMPTOMS", "HABITS", "HORMONES", "PHOTOS",
+    "MEDICATIONS", "CONTINENCE", "APPOINTMENTS", "CLAIMS", "FOOD", "TRANSITION", "NEURO", "MIND", "MEDITATION", "CYCLE", "VITALS", "SYMPTOMS", "HABITS", "HORMONES", "PHOTOS",
   ]);
-  // Meditation's is the NavPage's (it has no feature to turn on).
-  for (const a of CARE_AREAS) assert.equal(a.id, a.module === "NUTRITION" ? "FOOD" : a.module ?? "MEDITATION");
+  // Meditation's and Claims' are the NavPage's (they have no feature to turn on).
+  for (const a of CARE_AREAS) assert.equal(a.id, a.module === "NUTRITION" ? "FOOD" : a.module ?? (a.id === "CLAIMS" ? "CLAIMS" : "MEDITATION"));
+});
+
+test("Claims: a card once an insurer is connected, whatever's on, and never in someone's share", () => {
+  assert.deepEqual(ids(careAreas([], false, true)), ["CLAIMS", "MEDITATION"]);
+  assert.deepEqual(ids(careAreas(["APPOINTMENTS"], false, true)), ["APPOINTMENTS", "CLAIMS", "MEDITATION"]);
+  assert.deepEqual(ids(careAreas(["MIND"], true, true)), ["MIND", "MEDITATION"]);
+  assert.equal(careAreas(["MEDICATIONS"]).some((a) => a.id === "CLAIMS"), false);
 });
 
 test("what's due within a few hours comes first, soonest first; then the person's order", () => {

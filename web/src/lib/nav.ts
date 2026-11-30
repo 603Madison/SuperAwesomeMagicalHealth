@@ -36,6 +36,8 @@ export const NAMES = {
   records: "Medical records",
   weight: "Weight",
   meditation: "Meditation",
+  claims: "Claims",
+  security: "Security",
 } as const;
 
 export type Tab = "today" | "body" | "care" | "you";
@@ -99,6 +101,8 @@ const PARENTS: Record<string, { to: string; label: string }> = {
   "/alerts": { to: "/body", label: NAMES.body },
   // Guided meditation: everyone's, a card in Care.
   "/meditation": { to: "/care", label: NAMES.care },
+  // Insurance claims: a card in Care once an insurer is connected (never shared).
+  "/claims": { to: "/care", label: NAMES.care },
 };
 
 /** Pages that belong to Body, past its own. */
@@ -115,7 +119,7 @@ export function tabOf(pathname: string): Tab {
   const path = clean(pathname);
   if (path === "/") return "today";
   if (BODY_PAGES.some((p) => under(path, p))) return "body";
-  if (under(path, "/care") || path === "/supplies" || under(path, "/meditation") || Object.keys(CARE_PATHS).some((p) => under(path, p))) return "care";
+  if (under(path, "/care") || path === "/supplies" || under(path, "/meditation") || under(path, "/claims") || Object.keys(CARE_PATHS).some((p) => under(path, p))) return "care";
   return "you";
 }
 
@@ -129,6 +133,8 @@ export function backFor(pathname: string): { to: string; label: string } | null 
   if (PARENTS[path]) return PARENTS[path];
   // A meditation playing (/meditation/play/wind-down-10).
   if (under(path, "/meditation")) return { to: "/meditation", label: NAMES.meditation };
+  // One claim (/claims/c1).
+  if (under(path, "/claims")) return { to: "/claims", label: NAMES.claims };
   // A card's details (/body/hrv).
   if (under(path, "/body")) return { to: "/body", label: NAMES.body };
   if (CARE_PATHS[path]) return { to: "/care", label: NAMES.care };
@@ -192,6 +198,7 @@ export const SETTINGS_PAGES = [
   { id: "you", label: "Profile and goals", sub: "Height, units, calorie formula, targets" },
   { id: "connections", label: "Connections", sub: "Mealie, the assistant, Home Assistant, the watch" },
   { id: "appearance", label: "Look and account", sub: "Theme, bold text, signing out" },
+  { id: "security", label: NAMES.security, sub: "Two-factor sign-in, where you're signed in, access history" },
   { id: "privacy", label: NAMES.privacy, sub: "Every way something can leave your server" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];

@@ -1,4 +1,4 @@
-import type { HealthRecords, LabResult, MedSchedule, Medication, RecordConnect, RecordConnection, RecordFlag, RecordItem, RecordKind } from "./types";
+import type { HealthRecords, LabResult, MedSchedule, Medication, RecordConnect, RecordConnection, RecordFlag, RecordItem, RecordKind, RecordProvider } from "./types";
 
 /*
  * Medical records (pages/Records.tsx, You › Medical records, /api/records), the parts that don't
@@ -122,16 +122,16 @@ export function reconnect(c: Pick<RecordConnection, "organization" | "fhirBaseUr
  * was last brought up to date ("Mass General Brigham · updated 2 h ago").
  */
 export function youLine(records: HealthRecords | null | undefined, now: number): string {
-  if (!records) return "Your hospital or clinic's record";
+  if (!records) return "Your hospital, practice or insurer";
   const all = records.connections;
-  if (all.length === 0) return records.providers.length === 0 ? "Not set up on this server yet" : "Connect your patient portal";
+  if (all.length === 0) return records.providers.length === 0 ? "Not set up on this server yet" : "Connect your hospital, practice or insurer";
   // Disconnected ones (kept, without access) only count when nothing else is connected.
   const live = all.filter((c) => !isDisconnected(c));
   const list = live.length > 0 ? live : all;
   const first = list[0].organization;
   const who = list.length === 1 ? first : `${first} and ${list.length - 1} more`;
   if (live.length === 0) return `${who} · disconnected`;
-  if (records.paused) return `${who} · paused`;
+  if (live.every((c) => connectionPaused(c, records))) return `${who} · paused`;
   if (list.some((c) => c.problem)) return `${who} · needs you to sign in again`;
   const latest = Math.max(...list.map((c) => c.lastSyncAt ?? 0));
   return latest > 0 ? `${who} · updated ${ago(latest, now)}` : `${who} · not updated yet`;
@@ -189,3 +189,26 @@ export function draftMedication(m: Partial<Medication> & { name: string }): Medi
   const { id: _id, ...rest } = m;
   return { form: "PILL", sites: [], reminders: true, active: true, ...rest, schedule };
 }
+
+/** The insurers (RecordProvider.insurer): they bring claims and coverage, not a record. */
+const INSURERS: RecordProvider[] = ["ANTHEM"];
+export const isInsurer = (provider: RecordProvider) => INSURERS.includes(provider);
+
+/** Whether a connection is paused in Where your data goes: insurers apart from records (HealthRecords.insurerPaused). */
+export function connectionPaused(c: Pick<RecordConnection, "provider">, records: Pick<HealthRecords, "paused" | "insurerPaused">): boolean {
+  return isInsurer(c.provider) ? !!records.insurerPaused : records.paused;
+}
+
+/** Whether anything can be connected now: a system that's set up and isn't paused. */
+export function canConnect(records: Pick<HealthRecords, "providers" | "paused" | "insurerPaused">): boolean {
+  return records.providers.some((p) => (isInsurer(p) ? !records.insurerPaused : !records.paused));
+}
+
+/** An insurer's line under the connection: what it brought ("24 claims"). */
+export function claimsCount(c: Pick<RecordConnection, "claims">): string | null {
+  const n = c.claims ?? 0;
+  return n > 0 ? `${n} ${n === 1 ? "claim" : "claims"}` : null;
+}
+
+/** What an insurer asks, said plainly: its access lasts 90 days. */
+export const INSURER_SIGN_IN = "Anthem asks you to sign in again every 90 days";

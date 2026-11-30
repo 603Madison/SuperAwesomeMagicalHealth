@@ -12,7 +12,7 @@ import type { Module } from "./types";
 /** One of Care's cards. */
 export type CareArea =
   | "MEDICATIONS" | "CONTINENCE" | "APPOINTMENTS" | "FOOD" | "TRANSITION" | "NEURO" | "MIND" | "CYCLE" | "VITALS" | "SYMPTOMS" | "HABITS"
-  | "HORMONES" | "PHOTOS" | "MEDITATION";
+  | "HORMONES" | "PHOTOS" | "MEDITATION" | "CLAIMS";
 
 export interface CareAreaInfo {
   id: CareArea;
@@ -28,6 +28,8 @@ export const CARE_AREAS: CareAreaInfo[] = [
   { id: "MEDICATIONS", name: "Medications", to: "/meds", module: "MEDICATIONS" },
   { id: "CONTINENCE", name: "Bladder & bowel", to: "/bladder", module: "CONTINENCE" },
   { id: "APPOINTMENTS", name: "Appointments", to: "/appointments", module: "APPOINTMENTS" },
+  // Insurance claims: once an insurer is connected, whatever's on (its id is NavPage.CLAIMS). Never shared.
+  { id: "CLAIMS", name: "Claims", to: "/claims" },
   { id: "FOOD", name: "Food", to: "/food", module: "NUTRITION" },
   { id: "TRANSITION", name: "Transition", to: "/transition", module: "TRANSITION" },
   { id: "NEURO", name: "Autism & ADHD", to: "/neuro", module: "NEURO" },
@@ -47,12 +49,14 @@ export const CARE_AREAS: CareAreaInfo[] = [
  * Medications, and progress photos in Transition, while those are on (each has a card of its own
  * otherwise). Supplies, body measurements and voice practice are always inside their areas.
  * Meditation is everyone's; while [viewing] someone's share ([on] is what they shared), it comes
- * with Mind, as the server shares it.
+ * with Mind, as the server shares it. Claims show once an insurer is connected ([claims]), and
+ * never while viewing a share.
  */
-export function careAreas(on: Module[], viewing = false): CareAreaInfo[] {
+export function careAreas(on: Module[], viewing = false, claims = false): CareAreaInfo[] {
   const is = (m: Module) => on.includes(m);
   return CARE_AREAS.filter((a) => {
     if (a.id === "MEDITATION") return !viewing || is("MIND");
+    if (a.id === "CLAIMS") return claims && !viewing;
     if (!a.module || !is(a.module)) return false;
     if (a.id === "HORMONES") return !is("MEDICATIONS");
     if (a.id === "PHOTOS") return !is("TRANSITION");

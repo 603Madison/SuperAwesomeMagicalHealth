@@ -78,7 +78,7 @@ export interface Say {
 
 /** The actions this version knows how to do; a newer server's others show no button. */
 export const NOW_ACTIONS: NowActionKey[] = [
-  "continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open",
+  "continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open", "claim.open",
 ];
 
 /** An item's action, if this version knows it; null otherwise (no button). */
@@ -98,6 +98,8 @@ export interface ActionIds {
   appointmentId?: string;
   alertId?: string;
   meditationId?: string;
+  /** A denied claim, to open (claim.open). */
+  claimId?: string;
 }
 
 const MEAL_IDS: Meal[] = ["BREAKFAST", "LUNCH", "DINNER", "SNACK"];
@@ -115,6 +117,7 @@ export function actionIds(a: Pick<NowAction, "ids">): ActionIds {
     appointmentId: ids.appointmentId || ids.id || undefined,
     alertId: ids.alertId || ids.id || undefined,
     meditationId: ids.meditationId || undefined,
+    claimId: ids.claimId || undefined,
   };
 }
 
@@ -170,7 +173,7 @@ const DOTS: Partial<Record<TimelineKind, DayDot>> = {
   BLOOD_PRESSURE: "body", GLUCOSE: "body", WEIGHT: "body", MEASUREMENT: "body", PHOTO: "body",
   DOSE_TAKEN: "care", DOSE_SKIPPED: "care", DOSE_CHANGE: "care", BATHROOM: "care", LEAK: "care", PRODUCT_CHANGE: "care", PELVIC_FLOOR: "care",
   MOOD: "care", CHECK_IN: "care", CALM: "care", JOURNAL: "care", ENERGY: "care", OVERLOAD: "care", SYMPTOM: "care", APPOINTMENT: "care",
-  TRANSITION_MOMENT: "care", CYCLE_DAY: "care",
+  TRANSITION_MOMENT: "care", CYCLE_DAY: "care", CLAIM: "care",
   HEALTH_ALERT: "alert",
 };
 

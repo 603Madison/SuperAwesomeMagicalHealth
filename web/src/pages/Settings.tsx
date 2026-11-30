@@ -22,6 +22,7 @@ import { AssistantSettingsCard, useAiStatus } from "./Assistant";
 import { FieldsEditor } from "../components/FieldKit";
 import { NutrientTargetsPanel } from "./NutrientTargets";
 import { AlertSettingsForm } from "./Alerts";
+import { SecuritySettings } from "./Security";
 
 /** Features whose fields are chosen right here (bladder and bowel, and cycle, have their own pages). */
 const RECORDED: { module: Module; name: string }[] = [
@@ -32,7 +33,7 @@ const RECORDED: { module: Module; name: string }[] = [
 /**
  * Settings, in a few pages (lib/nav.ts's SETTINGS_PAGES), each opened from You on its own with a
  * back arrow to it: What you track · Reminders, alerts and sharing · Profile and goals · Connections
- * · Look and account, and Where your data goes. /settings#digest lands on the digest's section, and
+ * · Look and account · Security (pages/Security.tsx), and Where your data goes. /settings#digest lands on the digest's section, and
  * /settings#reminders on its page. The ids are kept from before (they're in links and saved).
  */
 const GROUPS = SETTINGS_PAGES;
@@ -165,6 +166,7 @@ export function Settings() {
       <Panel id="signins" title="Signed in on">
         {adminSetText(user, Date.now()) && <p className="notice">{adminSetText(user, Date.now())}</p>}
         <SignIns key={signIns} />
+        <p className="muted small">Two-factor sign-in and your access history are in <Link to="/settings#security">{NAMES.security}</Link>.</p>
       </Panel>
     ) },
   ];
@@ -181,6 +183,8 @@ export function Settings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hash]);
   const page = GROUPS.find((g) => g.id === group)!;
+  // Security is a page of its own, arranged on its own (web.security).
+  if (group === "security") return <SecuritySettings title={page.label} sub={page.sub} />;
 
   return (
     <div className="page settings">

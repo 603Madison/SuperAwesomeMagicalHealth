@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronRight, ClipboardList, Lock, MoonStar } from "lucide-react";
+import { ChevronRight, ClipboardList, Lock, MoonStar, Receipt } from "lucide-react";
 import { useModules } from "../App";
 import { api } from "../lib/api";
 import { careAreas, careOrder, type CareArea, type CareAreaInfo } from "../lib/care";
+import { careCard, claimsShown, denialLine, newDenialsText } from "../lib/claims";
 import { wearState, wornFor, onFor, WORN_KINDS } from "../lib/continence";
 import { F, useFields, useFoodNumbers } from "../lib/fields";
 import { clock, num, useToday } from "../lib/format";
@@ -57,12 +58,14 @@ export function Care() {
   const mealie = useMealie();
   const plan = useLoad(() => (is("NUTRITION") && mealie?.connected && !mealie.paused ? api.mealiePlan(date).catch(() => null) : Promise.resolve(null)), [date, !!mealie?.connected, !!mealie?.paused]);
   const calm = useLoad(() => (!viewing || is("MIND") ? Promise.all([api.meditationSummary(30), loadMeditations().catch(() => [])]).catch(() => null) : Promise.resolve(null)), [!!viewing, is("MIND"), logged]);
+  // Insurance claims: the person's own only, once an insurer is connected.
+  const claims = useLoad(() => (!viewing ? api.claimsSummary().catch(() => null) : Promise.resolve(null)), [!!viewing, logged]);
   const [changing, setChanging] = useState(false);
   const [arranging, setArranging] = useState(false);
   const [busy, setBusy] = useState(false);
   const layout = useScreenLayout(LAYOUT_NAV);
 
-  const areas = careAreas(on, !!viewing);
+  const areas = careAreas(on, !!viewing, claimsShown(claims.data));
   const hidden = new Set(layout?.hidden ?? []);
   const arranged = arrange(areas, (a) => a.id, layout).filter((a) => !hidden.has(a.id));
   const d = day.data;
@@ -205,6 +208,20 @@ export function Care() {
           </AreaCard>
         );
       }
+      case "CLAIMS": {
+        const summary = claims.data;
+        if (!summary) return null;
+        const { line, denials } = careCard(summary);
+        const first = denials[0];
+        return (
+          <AreaCard {...props} sub={line}>
+            {first && (
+              <NowBox title={summary.newDenials.length === 1 ? "A claim was denied" : newDenialsText(summary.newDenials.length)} sub={denialLine(first, new Date().getFullYear())}
+                action={<Button variant="tonal" className="care-btn is-soft" onClick={() => navigate(`/claims/${encodeURIComponent(first.id)}`)} aria-label={`Open the denied claim: ${denialLine(first, new Date().getFullYear())}`}>Open</Button>} />
+            )}
+          </AreaCard>
+        );
+      }
       case "PHOTOS": {
         const pics = photos.data?.length;
         return <AreaCard {...props} sub={pics == null ? undefined : pics === 0 ? "None yet" : `${pics} ${pics === 1 ? "photo" : "photos"}`} />;
@@ -251,7 +268,7 @@ export function Care() {
 /** One area: its header (icon, name, a line) opening its page, then what's going on. */
 function AreaCard({ area, title, sub, children }: { area: CareAreaInfo; title?: string; sub?: string; children?: ReactNode }) {
   const feature = FEATURES.find((f) => f.id === area.module);
-  const Icon = area.id === "MEDITATION" ? MoonStar : feature?.icon ?? ClipboardList;
+  const Icon = area.id === "MEDITATION" ? MoonStar : area.id === "CLAIMS" ? Receipt : feature?.icon ?? ClipboardList;
   const tone = area.id === "FOOD" ? "accent" : "primary";
   return (
     <article className="care-card" aria-label={area.name}>

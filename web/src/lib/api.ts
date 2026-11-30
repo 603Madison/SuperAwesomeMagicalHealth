@@ -15,6 +15,8 @@ import type {
   BodyChange, VoiceSession, HairRemovalSession, GenderMoment, Photo, PhotoAlbum, AiSettings, AiStatus, AiConsent, AiMessage,
   AiChatReply, AiBreakdownReply, AiAuditEntry, LayoutPrefs, ScreenLayout, VoicePlan, VoiceProgram, VoiceProgress, DeviceChoices, FoodPhotoEstimate, PortionEstimate, PortionFood,
   NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback,
+  AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
+  SignInSession, TwoFactorSetup, TwoFactorStatus,
 } from "./types";
 import { viewingOwner } from "./viewing";
 
@@ -25,9 +27,9 @@ export interface SettingsSecrets {
   recordSecrets?: Partial<Record<RecordProvider, string>>;
 }
 
-/** An error from the server, with a message meant for people. */
+/** An error from the server, with a message meant for people, and the rest of what it said ([body]: a second step's token, say). */
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public body?: unknown) {
     super(message);
   }
 }
@@ -101,7 +103,7 @@ async function request<T>(method: string, path: string, body?: unknown, whose: W
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("/api/auth/")) onSignedOut?.();
     const message = (data && typeof data === "object" && "error" in data && typeof data.error === "string") ? data.error : `The server answered ${response.status}`;
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, data);
   }
   return data as T;
 }
@@ -154,11 +156,14 @@ const q = encodeURIComponent;
 
 export const api = {
   authConfig: () => get<AuthConfig>("/api/auth/config"),
-  login: (username: string, password: string) => post<{ user: User }>("/api/auth/login", { username, password }),
+  /** A 401 with a second step (ApiError.body: SecondStepNeeded) asks for a code next: loginCode. */
+  login: (username: string, password: string) => post<SignedIn>("/api/auth/login", { username, password }),
+  /** The second step: six digits from the app, or a recovery code. 400 wrong code, 401 the step ran out, 429 too many. */
+  loginCode: (token: string, code: string) => post<SignedIn>("/api/auth/login/code", { token, code }),
   logout: () => post<unknown>("/api/auth/logout"),
   appCode: (challenge: string) => post<{ code: string }>("/api/auth/app/code", { challenge }),
 
-  me: () => get<{ user: User; session: SessionInfo }>("/api/me"),
+  me: () => get<Me>("/api/me"),
   updateName: (displayName: string) => patch<User>("/api/me", { displayName }),
   changePassword: (current: string, next: string) => post<unknown>("/api/me/password", { current, new: next }),
   sessions: () => get<SessionInfo[]>("/api/me/sessions"),
@@ -543,7 +548,8 @@ export const api = {
     post<User>("/api/admin/users", { username, displayName, password, role }),
   updateUser: (id: string, change: { displayName?: string; role?: string; disabled?: boolean }) => patch<User>(`/api/admin/users/${q(id)}`, change),
   deleteUser: (id: string) => del<unknown>(`/api/admin/users/${q(id)}`),
-  resetPassword: (id: string, password: string) => post<unknown>(`/api/admin/users/${q(id)}/password`, { password }),
+  /** A temporary password; with [clearTwoFactor], their two-factor is turned off too (they're told). */
+  resetPassword: (id: string, password: string, clearTwoFactor = false) => post<User>(`/api/admin/users/${q(id)}/password`, { password, clearTwoFactor }),
   signOutUser: (id: string) => del<unknown>(`/api/admin/users/${q(id)}/sessions`),
   adminSettings: () => get<AdminSettings>("/api/admin/settings"),
   /** Saves the server's settings; each secret given is changed (an empty one removes it), the rest kept. */
@@ -559,6 +565,29 @@ export const api = {
   removeUsdaLocal: () => del<UsdaLocalStatus>("/api/admin/usda-local"),
   // Admin › Security: the database's encryption, and encrypted backups.
   security: () => get<SecurityStatus>("/api/admin/security"),
+
+  /** Settings › Security: always the person's own (never a share's). */
+  mySecurity: () => get<SecurityOverview>("/api/security"),
+  twoFactor: () => get<TwoFactorStatus>("/api/security/two-factor"),
+  setUpTwoFactor: () => post<TwoFactorSetup>("/api/security/two-factor/setup"),
+  confirmTwoFactor: (code: string) => post<RecoveryCodes>("/api/security/two-factor/confirm", { code }),
+  newRecoveryCodes: (code: string) => post<RecoveryCodes>("/api/security/two-factor/recovery-codes", { code }),
+  turnOffTwoFactor: (password: string, code: string) => post<TwoFactorStatus>("/api/security/two-factor/off", { password, code }),
+  accessHistory: (days: number) => get<AccessHistory>(`/api/security/history?days=${days}`),
+  signIns: () => get<SignInSession[]>("/api/security/sessions"),
+  signOutSession: (id: string) => del<SignedOut>(`/api/security/sessions/${q(id)}`),
+  signOutOthers: () => post<SignedOut>("/api/security/sessions/sign-out-others"),
+  idle: () => get<IdleSettings>("/api/security/idle"),
+  saveIdle: (choice: IdleSignOut) => put<IdleSettings>("/api/security/idle", { choice }),
+  /** The first-run notice's "Got it". */
+  gotNotice: () => post<DisclaimerStatus>("/api/security/disclaimer"),
+
+  /** Insurance claims (Care › Claims): always the person's own, never shared. */
+  claims: (days = 730, status?: ClaimStatus) => get<Claim[]>(`/api/claims?days=${days}${status ? `&status=${status}` : ""}`),
+  claimsSummary: () => get<ClaimsSummary>("/api/claims/summary"),
+  /** One claim; opening it marks it seen. */
+  claim: (id: string) => get<Claim>(`/api/claims/${q(id)}`),
+  dismissClaim: (id: string) => post<Claim>(`/api/claims/${q(id)}/dismiss`),
   shredUnencryptedCopy: () => del<SecurityStatus>("/api/admin/security/unencrypted-copy"),
   downloadBackup: () => download("/api/admin/backup", `samh-backup-${new Date().toISOString().slice(0, 10)}.zip`),
 };

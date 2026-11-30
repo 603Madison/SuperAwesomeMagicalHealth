@@ -3,7 +3,7 @@ import { api, ApiError, setSignedOutHandler } from "./api";
 import { forgetConversations } from "./assistant";
 import { claimPush, disablePush } from "./push";
 import { startViewing, useViewing } from "./viewing";
-import type { AuthConfig, Profile, User } from "./types";
+import type { AuthConfig, Me, Profile, SignedIn, User } from "./types";
 
 interface Session {
   config: AuthConfig | null;
@@ -11,15 +11,25 @@ interface Session {
   profile: Profile | null;
   /** Still finding out whether someone is signed in. */
   loading: boolean;
+  /** Show the first-run notice (Me.showDisclaimer) until "Got it". */
+  notice: boolean;
+  /** The admin asks for two-factor and this person hasn't set it up: nothing else opens until they do. */
+  setupRequired: boolean;
 }
 
-export const useSession = create<Session>(() => ({ config: null, user: null, profile: null, loading: true }));
+export const useSession = create<Session>(() => ({ config: null, user: null, profile: null, loading: true, notice: false, setupRequired: false }));
 
 // The server says the sign-in is gone: nobody's data shows, and the sign-in page comes up.
 setSignedOutHandler(() => {
   startViewing(null);
-  useSession.setState({ user: null, profile: null });
+  useSession.setState({ user: null, profile: null, notice: false, setupRequired: false });
 });
+
+/** What GET /api/me says beyond who: the notice to show, and two-factor to set up first. */
+const flags = (me: Pick<Me, "showDisclaimer" | "twoFactorSetupRequired">) => ({ notice: !!me.showDisclaimer, setupRequired: !!me.twoFactorSetupRequired });
+
+/** Whether the profile can load yet: not while a password an admin set, or two-factor the admin asks for, comes first. */
+const ready = (user: User, setupRequired: boolean) => !user.mustChangePassword && !setupRequired;
 
 /**
  * Calls [reset] whenever who's signed in changes (signing out, the sign-in running out, someone
@@ -53,14 +63,37 @@ export const session = {
       api.authConfig().catch(() => null),
       api.me().catch((e) => (e instanceof ApiError && e.status === 401 ? null : Promise.reject(e))).catch(() => null),
     ]);
-    useSession.setState({ config, user: me?.user ?? null, loading: false });
-    if (me && !me.user.mustChangePassword) void session.loadProfile();
+    useSession.setState({ config, user: me?.user ?? null, loading: false, ...(me ? flags(me) : { notice: false, setupRequired: false }) });
+    if (me && ready(me.user, !!me.twoFactorSetupRequired)) void session.loadProfile();
   },
 
-  signedIn(user: User) {
-    useSession.setState({ user });
-    // Nothing else opens until a password an admin set is changed (ChoosePassword loads it after).
-    if (!user.mustChangePassword) void session.loadProfile();
+  /** Signed in (with a password, and a code where two-factor is on): what /api/me says next, then the profile. */
+  signedIn(signed: SignedIn) {
+    const setupRequired = !!signed.twoFactorSetupRequired;
+    useSession.setState({ user: signed.user, setupRequired });
+    // Nothing else opens until a password an admin set is changed (ChoosePassword loads it after), or two-factor is set up.
+    if (ready(signed.user, setupRequired)) void session.loadProfile();
+    void session.refresh();
+  },
+
+  /** Reads /api/me again for the notice and two-factor's state. */
+  async refresh() {
+    const asked = useSession.getState().user?.id;
+    const me = await api.me().catch(() => null);
+    if (me && me.user.id === asked) useSession.setState({ user: me.user, ...flags(me) });
+  },
+
+  /** The first-run notice's "Got it": gone here at once, and the server remembers. */
+  async gotNotice() {
+    useSession.setState({ notice: false });
+    await api.gotNotice().catch(() => undefined);
+  },
+
+  /** Two-factor the admin asked for is set up: everything opens. */
+  setUpDone() {
+    useSession.setState({ setupRequired: false });
+    const user = useSession.getState().user;
+    if (user && !user.mustChangePassword) void session.loadProfile();
   },
 
   setUser(user: User) {
@@ -102,6 +135,6 @@ export const session = {
     }
     forgetConversations();
     await api.logout().catch(() => undefined);
-    useSession.setState({ user: null, profile: null });
+    useSession.setState({ user: null, profile: null, notice: false, setupRequired: false });
   },
 };

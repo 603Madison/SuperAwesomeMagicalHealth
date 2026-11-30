@@ -44,6 +44,7 @@ export function SecurityPanel() {
       </div>
       {data.databaseEncrypted && data.cipher && <p className="muted">The whole database is encrypted on disk with {data.cipher}, and photos are sealed files.</p>}
       {notes.map((note) => <p key={note} className="muted">{note}</p>)}
+      <p className="muted small">Two-factor for everyone, the longest automatic sign-out and HTTPS only are in <a href="#signing-in">Server › Signing in</a>, below.</p>
       {data.unencryptedCopyUntil != null && (
         <div className="form-stack">
           <p className="muted">

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  RECORD_SECTIONS, ago, countLine, dayText, draftMedication, flagWord, fromRecord, groupByKind, isDisconnected, itemLine, keepsText, labSource, reconnect,
+  RECORD_SECTIONS, ago, canConnect, claimsCount, connectionPaused, countLine, dayText, draftMedication, flagWord, fromRecord, groupByKind, isDisconnected, isInsurer, itemLine, keepsText, labSource, reconnect,
   returnFrom, updatedText, youLine,
 } from "../src/lib/records.ts";
 import type { HealthRecords, RecordConnection, RecordItem } from "../src/lib/types.ts";
@@ -79,9 +79,9 @@ test("an item's line: detail, day, and an unusual status", () => {
 
 test("You's line says where it stands now", () => {
   const records = (change: Partial<HealthRecords>): HealthRecords => ({ providers: ["EPIC"], paused: false, connections: [], ...change });
-  assert.equal(youLine(null, now), "Your hospital or clinic's record");
+  assert.equal(youLine(null, now), "Your hospital, practice or insurer");
   assert.equal(youLine(records({ providers: [] }), now), "Not set up on this server yet");
-  assert.equal(youLine(records({}), now), "Connect your patient portal");
+  assert.equal(youLine(records({}), now), "Connect your hospital, practice or insurer");
   assert.equal(youLine(records({ connections: [mgb] }), now), "Mass General Brigham · updated 2 h ago");
   assert.equal(youLine(records({ connections: [{ ...mgb, lastSyncAt: undefined }] }), now), "Mass General Brigham · not updated yet");
   assert.equal(youLine(records({ connections: [mgb, { ...mgb, id: "c2", organization: "Wentworth-Douglass", lastSyncAt: hours(1) }] }), now), "Mass General Brigham and 1 more · updated 1 h ago");
@@ -130,4 +130,25 @@ test("disconnected but kept, as the server says it", () => {
   assert.equal(isDisconnected({ problem: "Disconnected: what it brought in is kept" }), true);
   assert.equal(isDisconnected({ problem: "Sign in again to bring it up to date" }), false);
   assert.equal(isDisconnected({}), false);
+});
+
+test("an insurer sits alongside the portals, paused apart from them", () => {
+  const anthem: RecordConnection = {
+    id: "c9", organization: "Anthem Blue Cross and Blue Shield", fhirBaseUrl: "https://fhir.example.com/anthem",
+    provider: "ANTHEM", connectedAt: hours(48), lastSyncAt: hours(3), keepsUpdating: true, counts: {}, claims: 24,
+  };
+  assert.equal(isInsurer("ANTHEM"), true);
+  assert.equal(isInsurer("EPIC"), false);
+  assert.equal(claimsCount(anthem), "24 claims");
+  assert.equal(claimsCount({ claims: 1 }), "1 claim");
+  assert.equal(claimsCount({}), null);
+  const both: HealthRecords = { providers: ["EPIC", "ANTHEM"], paused: false, insurerPaused: true, connections: [mgb, anthem] };
+  assert.equal(connectionPaused(anthem, both), true);
+  assert.equal(connectionPaused(mgb, both), false);
+  assert.equal(canConnect(both), true);
+  assert.equal(canConnect({ ...both, paused: true }), false);
+  assert.equal(canConnect({ providers: ["ANTHEM"], paused: true, insurerPaused: false }), true);
+  // You's line says paused only when everything connected is.
+  assert.equal(youLine({ ...both, connections: [anthem] }, now), "Anthem Blue Cross and Blue Shield · paused");
+  assert.equal(youLine(both, now), "Mass General Brigham and 1 more · updated 2 h ago");
 });

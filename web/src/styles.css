@@ -2453,3 +2453,144 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
   .med-say { animation: none; }
   .med-circle, .med-progress span { transition: none; }
 }
+
+/* ---------- Security: the sign-in's code step, two-factor, sign-ins, access history ---------- */
+
+/* A code to type: big, spaced, easy to read back. */
+.code-input { font-size: 1.35rem !important; letter-spacing: 0.32em; text-align: center; font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.code-input.is-recovery { font-size: 1.1rem !important; letter-spacing: 0.12em; }
+.code-input::placeholder { letter-spacing: 0.32em; color: var(--faint); opacity: 0.55; }
+.login-card.is-wide { width: min(560px, 100%); }
+.login-card .tf-setup, .login-card .tf-codes { text-align: left; }
+
+.tf-setup, .tf-codes { display: flex; flex-direction: column; gap: 14px; }
+.tf-step { display: flex; align-items: flex-start; gap: 12px; }
+.tf-step-n {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 0.85rem; font-weight: var(--w-bold);
+  background: var(--primary-container); color: var(--on-primary-container);
+}
+.tf-step-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tf-step-title { font-weight: var(--w-semibold); }
+.tf-scan { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding-left: 40px; }
+.qr-code { flex: none; border-radius: 14px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--outline) 60%, transparent); background: #ffffff; max-width: 100%; height: auto; }
+.tf-manual { display: flex; flex-direction: column; gap: 8px; flex: 1 1 220px; min-width: 0; }
+.tf-secret code { font-size: 1rem; letter-spacing: 0.08em; }
+.tf-setup .form-stack { padding-left: 40px; }
+.tf-codes h3 { margin: 0; }
+.tf-codes .notice { margin: 0; }
+.tf-code-list { list-style: none; margin: 0; padding: 14px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.tf-code-list code { font-size: 1rem; letter-spacing: 0.06em; user-select: all; }
+
+.tf-state { display: flex; align-items: center; gap: 12px; }
+.tf-state-icon { flex: none; width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: var(--surface-3); color: var(--muted); }
+.tf-state.is-on .tf-state-icon { background: color-mix(in srgb, var(--c2) 20%, var(--card)); color: color-mix(in srgb, var(--c2) 80%, var(--text)); }
+.tf-state-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tf-state-title { font-weight: var(--w-semibold); font-size: 1.02rem; }
+.security-page .panel .notice { margin: 0; }
+.security-page .panel h2 { scroll-margin-top: 16px; }
+.security-page .panel { scroll-margin-top: 16px; }
+.security-page .tabs { margin-bottom: 0; }
+.security-page .device-row { flex-wrap: wrap; }
+.security-page .device-row .source-text { flex: 1 1 200px; }
+
+.history-look { display: flex; align-items: center; gap: 8px; }
+.history-look svg { flex: none; color: var(--warn); }
+.history-day { display: flex; flex-direction: column; gap: 6px; }
+.history-day-title { margin: 6px 0 0; font-size: 0.85rem; font-weight: var(--w-semibold); color: var(--muted); text-transform: none; }
+.history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.history-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.history-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-3); color: var(--muted); }
+.history-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.history-what { font-weight: var(--w-medium); overflow-wrap: anywhere; }
+.history-sub { color: var(--muted); font-size: 0.82rem; overflow-wrap: anywhere; }
+/* Worth a look: set apart in the warning colour, never by colour alone (its icon and "Was this you?"). */
+.history-row.is-attention { background: color-mix(in srgb, var(--warn) 13%, var(--card)); box-shadow: inset 3px 0 0 var(--warn); }
+.history-row.is-attention .history-icon { background: color-mix(in srgb, var(--warn) 24%, var(--card)); color: var(--warn); }
+.history-ask { margin-top: 4px; font-size: 0.86rem; }
+.history-ask a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.idle-choices { margin-top: 0; }
+
+/* The first-run notice: a calm card at the top, once. */
+.first-notice {
+  display: flex; align-items: flex-start; gap: 14px; margin: 0 auto 18px; max-width: 1180px; padding: 16px 18px; border-radius: 18px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.content > .first-notice { margin: 20px auto 0; width: min(1116px, calc(100% - 64px)); box-sizing: border-box; }
+.first-notice-icon { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--primary-container); color: var(--on-primary-container); }
+.first-notice-text { flex: 1; min-width: 0; }
+.first-notice-title { margin: 0 0 4px; font-size: 1rem; }
+.first-notice-text p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+.first-notice-btn { flex: none; align-self: center; }
+@media (max-width: 760px) {
+  .content > .first-notice { margin: 16px auto 0; width: calc(100% - 36px); flex-wrap: wrap; }
+  .first-notice-btn { width: 100%; }
+  .tf-scan, .tf-setup .form-stack { padding-left: 0; }
+  .tf-scan { justify-content: center; }
+}
+
+/* A checkbox with words beside it (Admin's "Also turn off two-factor"). */
+.check-row { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); cursor: pointer; }
+.check-row input[type="checkbox"] { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 2px 0 0; accent-color: var(--primary); }
+.check-row > span { display: flex; flex-direction: column; gap: 2px; }
+
+/* Admin › Server's signing-in part. */
+.signing-in { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); }
+.signing-in h3 { margin: 0; }
+.signing-in .tabs { margin-bottom: 0; }
+.signing-in .notice { margin: 0; }
+.https-status { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.https-status p { margin: 0; }
+.https-ready { white-space: normal; }
+
+/* ---------- Claims ---------- */
+
+.tone-chip.tone-danger { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.claims-calm .empty a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.claims-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.claims-stats .stat-value { font-size: 1.25rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.claims-stats .stat-value.is-owe { color: var(--primary); }
+.claims-year p { margin: 0; }
+.claims-news { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger) 9%, var(--card)); }
+.claims-news-title { display: flex; align-items: center; gap: 6px; font-weight: var(--w-semibold); color: var(--danger); font-size: 0.9rem; }
+.claims-list .tabs { margin-bottom: 4px; }
+a.claims-row { color: inherit; text-decoration: none; }
+a.claims-row:hover { background: var(--surface-2); }
+.claims-list li + li .row { border-top: 1px solid color-mix(in srgb, var(--outline) 35%, transparent); }
+.claims-row .row-title { display: flex; align-items: center; gap: 6px; }
+.claims-new { flex: none; }
+.claims-end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 46%; }
+.claims-end .claim-chip { white-space: normal; text-align: right; }
+.claims-row .row-title, .claims-row .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.claims-row { align-items: flex-start; }
+.claims-owe { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.claim-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.claim-chip { font-size: 0.8rem; }
+.claim-money { margin: 4px 0 0; display: flex; flex-direction: column; }
+.claim-money > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--outline) 35%, transparent); }
+.claim-money > div:first-child { border-top: 0; }
+.claim-money dt { color: var(--muted); }
+.claim-money dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: var(--w-medium); }
+.claim-money > div.is-main dt { color: var(--text); font-weight: var(--w-semibold); }
+.claim-money > div.is-main dd { font-size: 1.25rem; font-weight: var(--w-bold); color: var(--primary); }
+.claim-bullets, .claim-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.claim-steps li::marker { color: var(--primary); font-weight: var(--w-semibold); }
+.claim-todo p { margin: 0; }
+.claim-facts { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.claim-facts > div { display: flex; flex-direction: column; gap: 2px; }
+.claim-facts dt { color: var(--muted); font-size: 0.82rem; }
+.claim-facts dd { margin: 0; overflow-wrap: anywhere; }
+.claim-number { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.claim-number code { font-size: 0.95rem; user-select: all; }
+.claim-line-reason { display: flex; align-items: flex-start; gap: 4px; color: var(--danger); }
+.claim-line-reason svg { flex: none; margin-top: 3px; }
+.claim-line { align-items: flex-start; }
+.claim-pharmacy p { margin: 0; }
+.records-claims-link { display: inline-flex; align-items: center; gap: 2px; color: var(--primary); font-weight: var(--w-medium); font-size: 0.9rem; align-self: flex-start; }
+.records-renew { margin: 0; }
+.records-address { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .claims-stats { grid-template-columns: 1fr 1fr; }
+  .claims-stats .stat:last-child { grid-column: span 2; }
+  .tf-code-list { grid-template-columns: 1fr 1fr; padding: 12px; gap: 8px 10px; }
+}
+.records-results .row-title, .records-results .row-sub { white-space: normal; overflow-wrap: anywhere; }
