@@ -25,17 +25,25 @@ export const RECORD_SECTIONS: string[] = [CONNECTIONS_SECTION, ...KIND_ORDER.map
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", or "on 4 Nov" (with the year when it isn't this one). */
-export function ago(ms: number, now: number): string {
+/**
+ * "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", or "on 4 Nov" (with the year when
+ * it isn't this one), its day in [zone]: an IANA zone, the person's (the browser's without one).
+ */
+export function ago(ms: number, now: number, zone?: string): string {
   const seconds = Math.max(0, (now - ms) / 1000);
   if (seconds < 60) return "just now";
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
   if (seconds < 2 * 86_400) return "yesterday";
   if (seconds < 7 * 86_400) return `${Math.floor(seconds / 86_400)} days ago`;
-  const d = new Date(ms);
-  const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  return `on ${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? "" : ` ${d.getFullYear()}`}`;
+  const [y, m, d] = ymd(ms, zone);
+  const sameYear = y === ymd(now, zone)[0];
+  return `on ${d} ${MONTHS[m - 1]}${sameYear ? "" : ` ${y}`}`;
+}
+
+/** [ms]'s year, month (1–12) and day in [zone]. */
+function ymd(ms: number, zone?: string): number[] {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms).split("-").map(Number);
 }
 
 /** "4 Nov 2026" from "2026-11-04"; the text as it is when it isn't a date. */
@@ -46,8 +54,8 @@ export function dayText(date: string): string {
 }
 
 /** "Updated 2 h ago", or "Not updated yet". */
-export function updatedText(c: Pick<RecordConnection, "lastSyncAt">, now: number): string {
-  return c.lastSyncAt ? `Updated ${ago(c.lastSyncAt, now)}` : "Not updated yet";
+export function updatedText(c: Pick<RecordConnection, "lastSyncAt">, now: number, zone?: string): string {
+  return c.lastSyncAt ? `Updated ${ago(c.lastSyncAt, now, zone)}` : "Not updated yet";
 }
 
 /** Whether it keeps itself up to date: "Updates itself daily", or "Sign in again to update". */
@@ -121,7 +129,7 @@ export function reconnect(c: Pick<RecordConnection, "organization" | "fhirBaseUr
  * You's line for Medical records, true now: where it stands, or the connected portal and when it
  * was last brought up to date ("Mass General Brigham · updated 2 h ago").
  */
-export function youLine(records: HealthRecords | null | undefined, now: number): string {
+export function youLine(records: HealthRecords | null | undefined, now: number, zone?: string): string {
   if (!records) return "Your hospital, practice or insurer";
   const all = records.connections;
   if (all.length === 0) return records.providers.length === 0 ? "Not set up on this server yet" : "Connect your hospital, practice or insurer";
@@ -134,7 +142,7 @@ export function youLine(records: HealthRecords | null | undefined, now: number):
   if (live.every((c) => connectionPaused(c, records))) return `${who} · paused`;
   if (list.some((c) => c.problem)) return `${who} · needs you to sign in again`;
   const latest = Math.max(...list.map((c) => c.lastSyncAt ?? 0));
-  return latest > 0 ? `${who} · updated ${ago(latest, now)}` : `${who} · not updated yet`;
+  return latest > 0 ? `${who} · updated ${ago(latest, now, zone)}` : `${who} · not updated yet`;
 }
 
 /**

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  SECURITY_NAMES, SECURITY_SECTIONS, attentionCount, clearedByAdminText, codeReady, codeRefusal, eventLine, fewCodesLeft, groupSecret, historyByDay,
+  SECURITY_NAMES, SECURITY_SECTIONS, ago, attentionCount, clearedByAdminText, codeReady, codeRefusal, eventLine, fewCodesLeft, groupSecret, historyByDay,
   historySpans, idleNote, minutesText, plainHttpLine, recoveryCodesFile, secondStepOf, sessionLine, showNotice, sortSessions, tidyCode, twoFactorLine,
 } from "../src/lib/security.ts";
 import { IDLE_SIGN_OUT_LABELS, type AccessEvent, type SignInSession } from "../src/lib/types.ts";
@@ -58,10 +58,10 @@ test("the secret in fours, and the recovery codes as a file", () => {
 });
 
 test("two-factor in a line, and when to suggest new recovery codes", () => {
-  assert.equal(twoFactorLine({ enabled: false, recoveryCodesLeft: 0 }), "Off");
-  assert.equal(twoFactorLine({ enabled: true, enabledAt: at("2026-11-04T12:00:00-05:00"), recoveryCodesLeft: 8 }), "On since 4 November 2026 · 8 recovery codes left");
-  assert.equal(twoFactorLine({ enabled: true, recoveryCodesLeft: 1 }), "On · 1 recovery code left");
-  assert.equal(twoFactorLine({ enabled: true, recoveryCodesLeft: 0 }), "On · no recovery codes left");
+  assert.equal(twoFactorLine({ enabled: false, recoveryCodesLeft: 0 }, ZONE), "Off");
+  assert.equal(twoFactorLine({ enabled: true, enabledAt: at("2026-11-04T12:00:00-05:00"), recoveryCodesLeft: 8 }, ZONE), "On since 4 November 2026 · 8 recovery codes left");
+  assert.equal(twoFactorLine({ enabled: true, recoveryCodesLeft: 1 }, ZONE), "On · 1 recovery code left");
+  assert.equal(twoFactorLine({ enabled: true, recoveryCodesLeft: 0 }, ZONE), "On · no recovery codes left");
   assert.equal(fewCodesLeft({ enabled: true, recoveryCodesLeft: 2 }), true);
   assert.equal(fewCodesLeft({ enabled: true, recoveryCodesLeft: 3 }), false);
   assert.equal(fewCodesLeft({ enabled: false, recoveryCodesLeft: 0 }), false);
@@ -69,9 +69,9 @@ test("two-factor in a line, and when to suggest new recovery codes", () => {
 
 test("an admin turning it off is said until it's on again", () => {
   const cleared = at("2026-11-20T12:00:00-05:00");
-  assert.equal(clearedByAdminText({ enabled: false, clearedByAdminAt: cleared }), "An admin turned your two-factor sign-in off on 20 November 2026, with a new password.");
-  assert.equal(clearedByAdminText({ enabled: true, enabledAt: cleared + 1000, clearedByAdminAt: cleared }), null);
-  assert.equal(clearedByAdminText({ enabled: false }), null);
+  assert.equal(clearedByAdminText({ enabled: false, clearedByAdminAt: cleared }, ZONE), "An admin turned your two-factor sign-in off on 20 November 2026, with a new password.");
+  assert.equal(clearedByAdminText({ enabled: true, enabledAt: cleared + 1000, clearedByAdminAt: cleared }, ZONE), null);
+  assert.equal(clearedByAdminText({ enabled: false }, ZONE), null);
 });
 
 test("each sign-in in a line, this browser first", () => {
@@ -79,8 +79,11 @@ test("each sign-in in a line, this browser first", () => {
     id: "s1", kind: "WEB", device: "Firefox on Windows", createdAt: now - 3 * 86_400_000, lastSeenAt: now - 5 * 60_000, expiresAt: now + 86_400_000,
     current: false, signedInFrom: "192.168.1.20", method: "TWO_FACTOR",
   };
-  assert.equal(sessionLine(s, now), "Signed in 3 days ago with a password and a code · from 192.168.1.20 · used 5 min ago");
-  assert.equal(sessionLine({ ...s, current: true, method: undefined, signedInFrom: undefined }, now), "Signed in 3 days ago");
+  assert.equal(sessionLine(s, now, ZONE), "Signed in 3 days ago with a password and a code · from 192.168.1.20 · used 5 min ago");
+  assert.equal(sessionLine({ ...s, current: true, method: undefined, signedInFrom: undefined }, now, ZONE), "Signed in 3 days ago");
+  // Days are the person's: 11:30 pm in New York on the 18th is already the 19th in UTC, and later in Auckland.
+  assert.equal(ago(at("2026-11-18T23:30:00-05:00"), now, ZONE), "on 18 Nov");
+  assert.equal(ago(at("2025-11-18T12:00:00-05:00"), now, ZONE), "on 18 Nov 2025");
   const list = [{ ...s, id: "a", lastSeenAt: 1 }, { ...s, id: "b", lastSeenAt: 5 }, { ...s, id: "c", current: true, lastSeenAt: 0 }];
   assert.deepEqual(sortSessions(list).map((x) => x.id), ["c", "b", "a"]);
 });
@@ -128,14 +131,14 @@ test("the automatic sign-out, in a sentence, with the admin's limit", () => {
 });
 
 test("plain HTTP, for admins: when it last came, and whether HTTPS only is ready", () => {
-  assert.deepEqual(plainHttpLine({ lastAt: now - 2 * 3_600_000, fromHomeNetwork: true, watchingSince: now - 5 * 86_400_000, readyToTurnOn: false }, now), {
+  assert.deepEqual(plainHttpLine({ lastAt: now - 2 * 3_600_000, fromHomeNetwork: true, watchingSince: now - 5 * 86_400_000, readyToTurnOn: false }, now, ZONE), {
     line: "Some requests reached this server over plain HTTP (last: 2 h ago, from a home-network address).", ready: false,
   });
-  assert.match(plainHttpLine({ lastAt: now - 3_600_000, fromHomeNetwork: false, watchingSince: 0, readyToTurnOn: false }, now)!.line, /from an outside address/);
-  const quiet = plainHttpLine({ fromHomeNetwork: false, watchingSince: at("2026-11-28T12:00:00-05:00"), readyToTurnOn: true }, now)!;
+  assert.match(plainHttpLine({ lastAt: now - 3_600_000, fromHomeNetwork: false, watchingSince: 0, readyToTurnOn: false }, now, ZONE)!.line, /from an outside address/);
+  const quiet = plainHttpLine({ fromHomeNetwork: false, watchingSince: at("2026-11-28T12:00:00-05:00"), readyToTurnOn: true }, now, ZONE)!;
   assert.equal(quiet.line, "No requests have reached this server over plain HTTP since 28 November 2026.");
   assert.equal(quiet.ready, true);
-  assert.equal(plainHttpLine(undefined, now), null);
+  assert.equal(plainHttpLine(undefined, now, ZONE), null);
 });
 
 test("the first-run notice shows while the server says so, once", () => {

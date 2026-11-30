@@ -5,6 +5,7 @@ import {
   Stethoscope, Syringe, Trash2, TriangleAlert, Unplug, X,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { dayZone } from "../lib/format";
 import { NAMES } from "../lib/nav";
 import {
   CONNECTIONS_SECTION, INSURER_SIGN_IN, KIND_ORDER, KIND_SECTION, canConnect, claimsCount, connectionPaused, countLine, draftMedication, flagWord, groupByKind,
@@ -228,7 +229,7 @@ function ConnectionCard({ c, paused, now, onChanged }: { c: RecordConnection; pa
           <div className="row-sub">{insurer ? "Your insurer" : RECORD_PROVIDERS[c.provider]}</div>
         </div>
       </div>
-      <p className="records-when">{gone ? updatedText(c, now) : `${updatedText(c, now)} · ${keepsText(c)}`}</p>
+      <p className="records-when">{gone ? updatedText(c, now, dayZone()) : `${updatedText(c, now, dayZone())} · ${keepsText(c)}`}</p>
       {insurer && !gone && <p className="muted small records-renew">{INSURER_SIGN_IN}. When it's time, this card says so.</p>}
       {c.problem && (
         <div className={`notice records-problem ${gone ? "is-gone" : "notice-warn"}`}>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChevronRight, ClipboardList, Copy, FileText, HelpCircle, Info, Pill, Receipt, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api } from "../lib/api";
+import { dayZone } from "../lib/format";
 import {
   CLAIM_FILTERS, amountRows, claimDay, claimTitle, filterClaims, filterOf, isNewDenial, lineMoney, money, newDenialsText, oweText, pharmacyLine, shortDay, statusChip,
   whatYouCanDo, type ClaimFilter, type ClaimsSection,
@@ -43,7 +44,7 @@ export function Claims() {
   ];
   const arranged = useArrange(layoutKey("claims"), NAMES.claims, sections);
   const insurer = s?.coverage[0]?.insurer ?? claims[0]?.insurer;
-  const sub = s?.lastSyncAt ? `${insurer ? `From ${insurer} · ` : ""}updated ${ago(s.lastSyncAt, Date.now())}` : insurer ? `From ${insurer}` : "From your health insurer";
+  const sub = s?.lastSyncAt ? `${insurer ? `From ${insurer} · ` : ""}updated ${ago(s.lastSyncAt, Date.now(), dayZone())}` : insurer ? `From ${insurer}` : "From your health insurer";
   return (
     <div className="page claims-page">
       <PageHeader title={NAMES.claims} subtitle={sub} actions={nothing ? null : arranged.button} />

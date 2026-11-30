@@ -54,9 +54,9 @@ function TwoFactorPanel({ status, onChanged }: { status: TwoFactorStatus; onChan
   const [settingUp, setSettingUp] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
   const [renewing, setRenewing] = useState(false);
-  const cleared = clearedByAdminText(status);
+  const cleared = clearedByAdminText(status, dayZone());
   // "On since 4 November 2026" over "8 recovery codes left"; "Off".
-  const line = twoFactorLine(status).split(" · ");
+  const line = twoFactorLine(status, dayZone()).split(" · ");
 
   if (!status.available) {
     return (
@@ -208,7 +208,7 @@ function SessionsPanel() {
                 <Icon size={20} aria-hidden="true" />
                 <div className="source-text">
                   <div className="source-name">{s.device}{s.current && <span className="badge">This browser</span>}</div>
-                  <div className="source-sub">{sessionLine(s, now)}</div>
+                  <div className="source-sub">{sessionLine(s, now, dayZone())}</div>
                 </div>
                 {s.current
                   ? <Button variant="ghost" onClick={() => void session.signOut()}><LogOut size={16} /> Sign out here</Button>

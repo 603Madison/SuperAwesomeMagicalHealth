@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { plainHttpLine } from "../lib/security";
 import { Copy, KeyRound, LogOut, MoreHorizontal, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { when } from "../lib/format";
+import { dayZone, when } from "../lib/format";
 import { useSession } from "../lib/session";
 import { IDLE_SIGN_OUT_LABELS, type AdminSettings, type HttpsOnly, type IdleSignOut, type ServerSettings, type SmtpSettings, type User } from "../lib/types";
 import { Button, errorToast, Field, Menu, Modal, PageHeader, Segmented, Spinner, toast, Toggle, useLoad } from "../components/ui";
@@ -401,7 +401,7 @@ function SigningIn({ initial, settings, onChange, refused, lockedNote }: {
   initial: AdminSettings; settings: ServerSettings; onChange: (change: Partial<ServerSettings>) => void; refused: string | null; lockedNote: (key: string) => string;
 }) {
   const https = settings.httpsOnly ?? "WARN";
-  const plain = plainHttpLine(initial.plainHttp, Date.now());
+  const plain = plainHttpLine(initial.plainHttp, Date.now(), dayZone());
   const saved = initial.settings.httpsOnly ?? "WARN";
   return (
     <div className="signing-in" id="signing-in">

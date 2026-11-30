@@ -26,8 +26,11 @@ test("how long ago, in plain words", () => {
   assert.equal(ago(hours(2), now), "2 h ago");
   assert.equal(ago(hours(30), now), "yesterday");
   assert.equal(ago(hours(24 * 3), now), "3 days ago");
-  assert.equal(ago(Date.UTC(2026, 10, 4, 12), now), "on 4 Nov");
-  assert.equal(ago(Date.UTC(2025, 2, 4, 12), now), "on 4 Mar 2025");
+  // The day is the person's, in their zone, whatever the machine's is.
+  assert.equal(ago(Date.UTC(2026, 10, 4, 12), now, "UTC"), "on 4 Nov");
+  assert.equal(ago(Date.UTC(2025, 2, 4, 12), now, "UTC"), "on 4 Mar 2025");
+  assert.equal(ago(Date.UTC(2026, 10, 4, 12), now, "Pacific/Auckland"), "on 5 Nov");
+  assert.equal(ago(Date.UTC(2026, 10, 4, 3), now, "America/New_York"), "on 3 Nov");
   // A clock a little ahead is still "just now".
   assert.equal(ago(now + 5_000, now), "just now");
 });

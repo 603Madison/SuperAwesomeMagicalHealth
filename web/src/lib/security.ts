@@ -78,16 +78,22 @@ export function recoveryCodesFile(codes: string[], server: string, account: stri
 
 const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** "4 November 2026", in the browser's time zone. */
-export const longDay = (ms: number) => {
-  const d = new Date(ms);
-  return `${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
+/** [ms]'s day, month (1–12) and year in [zone] (an IANA zone, the profile's; the browser's without one). */
+function partsIn(ms: number, zone?: string): { d: number; m: number; y: number } {
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms).split("-").map(Number);
+  return { d, m, y };
+}
+
+/** "4 November 2026", in [zone] (the person's time zone). */
+export const longDay = (ms: number, zone?: string) => {
+  const p = partsIn(ms, zone);
+  return `${p.d} ${MONTHS_LONG[p.m - 1]} ${p.y}`;
 };
 
 /** Two-factor in a line: "On since 4 November 2026 · 8 recovery codes left", or "Off". */
-export function twoFactorLine(s: Pick<TwoFactorStatus, "enabled" | "enabledAt" | "recoveryCodesLeft">): string {
+export function twoFactorLine(s: Pick<TwoFactorStatus, "enabled" | "enabledAt" | "recoveryCodesLeft">, zone?: string): string {
   if (!s.enabled) return "Off";
-  const since = s.enabledAt ? `On since ${longDay(s.enabledAt)}` : "On";
+  const since = s.enabledAt ? `On since ${longDay(s.enabledAt, zone)}` : "On";
   const left = s.recoveryCodesLeft === 0 ? "no recovery codes left" : `${s.recoveryCodesLeft} recovery ${s.recoveryCodesLeft === 1 ? "code" : "codes"} left`;
   return `${since} · ${left}`;
 }
@@ -96,11 +102,11 @@ export function twoFactorLine(s: Pick<TwoFactorStatus, "enabled" | "enabledAt" |
 export const fewCodesLeft = (s: Pick<TwoFactorStatus, "enabled" | "recoveryCodesLeft">) => s.enabled && s.recoveryCodesLeft <= 2;
 
 /** An admin turned it off, and it hasn't been turned on since: say so, with the day. */
-export function clearedByAdminText(s: Pick<TwoFactorStatus, "enabled" | "enabledAt" | "clearedByAdminAt">): string | null {
+export function clearedByAdminText(s: Pick<TwoFactorStatus, "enabled" | "enabledAt" | "clearedByAdminAt">, zone?: string): string | null {
   const at = s.clearedByAdminAt;
   if (at == null) return null;
   if (s.enabled && (s.enabledAt ?? 0) > at) return null;
-  return `An admin turned your two-factor sign-in off on ${longDay(at)}, with a new password.`;
+  return `An admin turned your two-factor sign-in off on ${longDay(at, zone)}, with a new password.`;
 }
 
 // ---- Signed in now ----
@@ -113,23 +119,23 @@ const METHOD_WORDS: Record<SignInMethod, string> = {
 /** How someone signed in, in words: "with a password and a code". */
 export const methodWords = (m: SignInMethod | null | undefined) => (m ? METHOD_WORDS[m] ?? null : null);
 
-/** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", or "on 4 Nov". */
-export function ago(ms: number, now: number): string {
+/** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", or "on 4 Nov" (its day in [zone]). */
+export function ago(ms: number, now: number, zone?: string): string {
   const s = Math.max(0, (now - ms) / 1000);
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 2 * 86_400) return "yesterday";
   if (s < 7 * 86_400) return `${Math.floor(s / 86_400)} days ago`;
-  const d = new Date(ms);
+  const d = partsIn(ms, zone);
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `on ${d.getDate()} ${months[d.getMonth()]}${d.getFullYear() === new Date(now).getFullYear() ? "" : ` ${d.getFullYear()}`}`;
+  return `on ${d.d} ${months[d.m - 1]}${d.y === partsIn(now, zone).y ? "" : ` ${d.y}`}`;
 }
 
 /** One sign-in's line: "Signed in 3 days ago with a password and a code · from 192.168.1.20 · used 5 min ago" (this browser's says so beside its name). */
-export function sessionLine(s: Pick<SignInSession, "createdAt" | "lastSeenAt" | "method" | "signedInFrom" | "current">, now: number): string {
-  const signedIn = ["Signed in", ago(s.createdAt, now), methodWords(s.method)].filter(Boolean).join(" ");
-  return [signedIn, s.signedInFrom && `from ${s.signedInFrom}`, !s.current && `used ${ago(s.lastSeenAt, now)}`].filter(Boolean).join(" · ");
+export function sessionLine(s: Pick<SignInSession, "createdAt" | "lastSeenAt" | "method" | "signedInFrom" | "current">, now: number, zone?: string): string {
+  const signedIn = ["Signed in", ago(s.createdAt, now, zone), methodWords(s.method)].filter(Boolean).join(" ");
+  return [signedIn, s.signedInFrom && `from ${s.signedInFrom}`, !s.current && `used ${ago(s.lastSeenAt, now, zone)}`].filter(Boolean).join(" · ");
 }
 
 /** This browser first, then the most recently used. */
@@ -229,14 +235,14 @@ export function idleNote(s: Pick<IdleSettings, "choice" | "effectiveMinutes" | "
 
 // ---- Plain HTTP, for admins ----
 
-/** Admin › Server's line about plain HTTP, and whether to say it's ready to turn on. */
-export function plainHttpLine(p: PlainHttpStatus | null | undefined, now: number): { line: string; ready: boolean } | null {
+/** Admin › Server's line about plain HTTP, and whether to say it's ready to turn on (days in [zone]). */
+export function plainHttpLine(p: PlainHttpStatus | null | undefined, now: number, zone?: string): { line: string; ready: boolean } | null {
   if (!p) return null;
   if (p.lastAt == null) {
-    return { line: `No requests have reached this server over plain HTTP since ${longDay(p.watchingSince)}.`, ready: p.readyToTurnOn };
+    return { line: `No requests have reached this server over plain HTTP since ${longDay(p.watchingSince, zone)}.`, ready: p.readyToTurnOn };
   }
   const from = p.fromHomeNetwork ? "from a home-network address" : "from an outside address";
-  return { line: `Some requests reached this server over plain HTTP (last: ${ago(p.lastAt, now)}, ${from}).`, ready: p.readyToTurnOn };
+  return { line: `Some requests reached this server over plain HTTP (last: ${ago(p.lastAt, now, zone)}, ${from}).`, ready: p.readyToTurnOn };
 }
 
 // ---- The first-run notice ----

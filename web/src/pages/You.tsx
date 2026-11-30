@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ChevronRight, CircleDot, Eye, HeartPulse, Pencil, ShieldCheck, Smartphone, Watch, type LucideIcon } from "lucide-react";
 import { api } from "../lib/api";
-import { when } from "../lib/format";
+import { dayZone, when } from "../lib/format";
 import { NAMES, SETTINGS_PAGES } from "../lib/nav";
 import { privacyLine } from "../lib/privacy";
 import { youLine } from "../lib/records";
@@ -70,7 +70,7 @@ export function You() {
       <MenuGroup>
         <MenuRow to="/digest" title={NAMES.digest} sub={digest.data?.headline ?? "Your week in health, against the week before"} />
         <MenuRow to="/reports" title={NAMES.reports} sub="PDF, CSV or FHIR, for the dates you choose" />
-        <MenuRow to="/records" title={NAMES.records} sub={youLine(records.data, Date.now())} />
+        <MenuRow to="/records" title={NAMES.records} sub={youLine(records.data, Date.now(), dayZone())} />
         {ai?.available && <MenuRow to="/assistant" title="Ask the assistant" sub="Questions about your own data" />}
       </MenuGroup>
 
