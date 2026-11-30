@@ -30,6 +30,17 @@ with Violet, Ocean and Ember, light and dark.
 - **AI connector** (MCP): bring your data to the AI of your choice, to ask about it, spot
   patterns, log meals by chat, and troubleshoot device syncs.
 
+## Before you start: HIPAA, and what you put in
+
+**This app isn't covered by HIPAA and isn't HIPAA compliant.** HIPAA applies to healthcare
+providers, health plans and the companies working for them, not to an app you run for yourself,
+and no software is "HIPAA approved". SuperAwesomeMagicalHealth follows HIPAA's security
+safeguards where it can (private parts encrypted, admins can't read anyone's data, a list of
+everywhere data goes), but it's open-source software you or someone you trust runs, with no
+warranty. **Use your best judgement about what you're comfortable putting in it.** If you run it
+for other people, you're responsible for keeping their data safe. See [TERMS.md](TERMS.md) and
+[PRIVACY.md](PRIVACY.md).
+
 ## What it does
 
 **Scores, the Oura way.** Each is 0–100, made of contributors that each score 0–100 and say what
