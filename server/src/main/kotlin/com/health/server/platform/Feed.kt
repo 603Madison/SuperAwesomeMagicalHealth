@@ -46,9 +46,9 @@ class FeedService(private val services: Services) {
         val now = services.clock()
         val date = days.parse(dateText?.trim()?.ifEmpty { null } ?: "today", now)
         val on = profile.modules
-        // A viewer's feed asks only the shared features (and never the health alerts, which aren't shared).
+        // A viewer's feed asks only the shared features (and never what's the person's own alone: health alerts, claims).
         val hooks = services.hooks.filter { it.module == null || it.module in on }
-            .filter { scope == null || ((it.module == null || it.module in scope.modules) && it !== services.alerts) }
+            .filter { scope == null || ((it.module == null || it.module in scope.modules) && !it.ownOnly) }
         fun mine(module: Module?) = module == null || module in on
         val items = hooks.flatMap { hook -> gather(hook, "timeline") { hook.timeline(userId, profile, date, date) } }
             .filter { mine(it.module) }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Credentials
@@ -47,12 +48,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Medical records from patient portals on Epic and athenahealth (shared Records.kt, /api/records):
- * connecting with SMART on FHIR (R4, a standalone patient launch with PKCE), reading the record,
- * and keeping it up to date. Read-only: nothing is ever written to the portal. Access is sealed
- * and never leaves the server. Every request out asks `privacy.allows(userId, DataPath.HEALTH_RECORDS)`
- * first, and goes only to an organization on Epic's public list or athenahealth's one address (and
- * the sign-in addresses they give), never redirected, never to private addresses.
+ * Medical records from patient portals on Epic and athenahealth (shared Records.kt, /api/records),
+ * and claims from an insurer's patient access API (Anthem's; shared Claims.kt, /api/claims):
+ * connecting with SMART on FHIR (R4, a standalone patient launch with PKCE), reading the record or
+ * the claims, and keeping them up to date. Read-only: nothing is ever written there. Access is
+ * sealed and never leaves the server. Every request out asks `privacy.allows(userId, path)` first
+ * ([DataPath.HEALTH_RECORDS] for portals, [DataPath.INSURER] for insurers), and goes only to an
+ * organization on Epic's public list, athenahealth's one address or the insurer's address the
+ * admin set (and the sign-in addresses they give), never redirected, never to private addresses.
  */
 class RecordsService(private val services: Services, private val urls: Urls = Urls()) {
     /** Where the organizations are; tests point these at a stand-in, over plain http. */
@@ -66,6 +69,9 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
     private val log = LoggerFactory.getLogger("samh.records")
     private val clock = services.clock
     private val store = RecordStore(services.db, services.box, clock)
+
+    /** An insurer's claims, as the apps read them, and their part of Today (records/ClaimsService.kt). */
+    val claims = ClaimsService(services, store)
 
     /** The key this server proves it's the app with, where a system is set to [ClientAuth.KEY]. */
     val keys = RecordKeys(services.db, services.box, clock)
@@ -95,34 +101,39 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
 
     // ---- What's connected
 
-    suspend fun state(userId: String): HealthRecords =
-        HealthRecords(services.settings.get().records.providers, paused = !allowed(userId), connections = connections(userId))
+    suspend fun state(userId: String): HealthRecords = HealthRecords(
+        services.settings.get().records.providers, paused = !allowed(userId), connections = connections(userId),
+        insurerPaused = !services.privacy.allows(userId, DataPath.INSURER),
+    )
 
-    /** The person's connected portals (with one disconnected but kept, too). */
+    /** The person's connected portals and insurers (with one disconnected but kept, too). */
     suspend fun connections(userId: String): List<RecordConnection> {
         val counts = store.counts(userId)
-        return store.connections(userId).map { view(it, counts[it.id].orEmpty()) }
+        val claims = store.claimCounts(userId)
+        return store.connections(userId).map { view(it, counts[it.id].orEmpty(), claims[it.id] ?: 0) }
     }
 
-    /** The connections that can still reach their portal, for Where your data goes. */
-    suspend fun linked(userId: String): List<RecordConnection> =
-        store.connections(userId).filter { it.access.accessToken != null || it.access.refreshToken != null }.map { view(it, emptyMap()) }
+    /** The connections that can still reach their portal (or, with [insurer], their insurer), for Where your data goes. */
+    suspend fun linked(userId: String, insurer: Boolean = false): List<RecordConnection> =
+        store.connections(userId).filter { it.provider.insurer == insurer && (it.access.accessToken != null || it.access.refreshToken != null) }.map { view(it, emptyMap()) }
 
-    /** The hosts their records are read from, for Where your data goes. */
-    suspend fun hosts(userId: String): List<String> = linked(userId).mapNotNull { it.fhirBaseUrl.toHttpUrlOrNull()?.host }.distinct()
+    /** The hosts their records (or, with [insurer], their claims) are read from, for Where your data goes. */
+    suspend fun hosts(userId: String, insurer: Boolean = false): List<String> =
+        linked(userId, insurer).mapNotNull { it.fhirBaseUrl.toHttpUrlOrNull()?.host }.distinct()
 
     suspend fun items(userId: String, kind: RecordKind?, connectionId: String?): List<RecordItem> = store.items(userId, kind, connectionId)
 
-    private fun view(c: RecordStore.Connection, counts: Map<RecordKind, Int>) = RecordConnection(
+    private fun view(c: RecordStore.Connection, counts: Map<RecordKind, Int>, claims: Int = 0) = RecordConnection(
         id = c.id, organization = c.access.organization, fhirBaseUrl = c.access.fhirBaseUrl, provider = c.provider,
         connectedAt = c.createdAt, lastSyncAt = c.lastSyncAt, problem = c.access.problem,
-        keepsUpdating = c.access.refreshToken != null, counts = counts,
+        keepsUpdating = c.access.refreshToken != null, counts = counts, claims = claims,
     )
 
-    private suspend fun allowed(userId: String) = services.privacy.allows(userId, DataPath.HEALTH_RECORDS)
+    /** Whether anything may go to [provider]'s systems for the person: records and insurers are paused apart. */
+    private suspend fun allowed(userId: String, provider: RecordProvider? = null) = services.privacy.allows(userId, pathOf(provider))
 
-    private suspend fun requireAllowed(userId: String) {
-        if (!allowed(userId)) throw ApiError.conflict(PAUSED)
+    private suspend fun requireAllowed(userId: String, provider: RecordProvider? = null) {
+        if (!allowed(userId, provider)) throw ApiError.conflict(pausedText(provider))
     }
 
     private suspend fun setUp(provider: RecordProvider) = provider in services.settings.get().records.providers
@@ -133,17 +144,34 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
 
     // ---- Organizations
 
-    /** Organizations to connect to, matching [query] by words, for the systems set up here. */
+    /**
+     * Organizations to connect to, matching [query] by words, for the systems set up here; then the
+     * insurers set up (each always listed, like athenahealth). Records and insurers are paused apart:
+     * while one is, only the other is offered (409 when nothing is left to offer).
+     */
     suspend fun organizations(userId: String, query: String?): List<RecordOrganization> {
         val providers = services.settings.get().records.providers
         if (providers.isEmpty()) return emptyList()
-        requireAllowed(userId)
-        val epic = if (RecordProvider.EPIC in providers) search(epicDirectory(), query.orEmpty()) else emptyList()
-        val athena = if (RecordProvider.ATHENA in providers) listOf(athena()) else emptyList()
-        return epic + athena
+        val portals = providers.filter { !it.insurer }
+        val insurers = providers.filter { it.insurer }
+        val portalsOk = portals.isNotEmpty() && allowed(userId)
+        val insurersOk = insurers.isNotEmpty() && allowed(userId, insurers.first())
+        if (!portalsOk && !insurersOk) throw ApiError.conflict(if (portals.isNotEmpty()) PAUSED else INSURER_PAUSED)
+        val epic = if (portalsOk && RecordProvider.EPIC in providers) search(epicDirectory(), query.orEmpty()) else emptyList()
+        val athena = if (portalsOk && RecordProvider.ATHENA in providers) listOf(athena()) else emptyList()
+        val insurer = if (insurersOk) insurers.mapNotNull { insurer(it) } else emptyList()
+        return epic + athena + insurer
     }
 
     private fun athena() = RecordOrganization(ATHENA_NAME, normalize(urls.athenaBase), RecordProvider.ATHENA)
+
+    /** An insurer at the one address the admin set for it, named as its preset is (else by its name). */
+    private suspend fun insurer(provider: RecordProvider): RecordOrganization? {
+        val base = normalize(services.settings.get().records.of(provider).fhirBaseUrl).ifEmpty { return null }
+        if (base.toHttpUrlOrNull() == null || (urls.httpsOnly && !base.startsWith("https://"))) return null
+        val name = PRESETS.firstOrNull { it.provider == provider && normalize(it.fhirBaseUrl) == base }?.organization ?: provider.label
+        return RecordOrganization(name, base, provider)
+    }
 
     /** Epic's organizations, from its public list: kept a week (an older copy if it can't be reached). */
     private suspend fun epicDirectory(): List<RecordOrganization> {
@@ -177,6 +205,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         return when (provider) {
             RecordProvider.EPIC -> epicDirectory().firstOrNull { it.fhirBaseUrl == base }
             RecordProvider.ATHENA -> athena().takeIf { it.fhirBaseUrl == base }
+            RecordProvider.ANTHEM -> insurer(provider)?.takeIf { it.fhirBaseUrl == base }
         }
     }
 
@@ -184,7 +213,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
 
     /** The portal's sign-in address for [input], with a sign-in kept ten minutes for its way back. */
     suspend fun connect(userId: String, input: RecordConnect, redirectUri: String): RecordAuthorize {
-        requireAllowed(userId)
+        requireAllowed(userId, input.provider)
         if (!setUp(input.provider)) throw ApiError.badRequest(notSetUp(input.provider))
         val base = normalize(input.fhirBaseUrl)
         val organization = known(input.provider, base) ?: throw ApiError.badRequest("That isn't an organization this server knows. Choose one from the list")
@@ -281,7 +310,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
             ?: throw ApiError.badRequest(EXPIRED)
         val (startedBy, p) = found
         if (startedBy != userId) throw ApiError.forbidden(SOMEONE_ELSE)
-        requireAllowed(userId)
+        requireAllowed(userId, p.provider)
         if (!setUp(p.provider)) throw ApiError.badRequest(notSetUp(p.provider))
         val tokens = try {
             token(p.provider, p.tokenEndpoint, FormBody.Builder().add("grant_type", "authorization_code").add("code", p.code!!).add("redirect_uri", p.redirectUri).add("code_verifier", p.verifier))
@@ -290,7 +319,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         } catch (e: Exception) {
             log.warn("A portal didn't give access for a sign-in: {}", (e as? Refused)?.let { "HTTP ${it.status}${it.error?.let { c -> " $c" }.orEmpty()}" } ?: e.javaClass.simpleName)
             // The portal didn't know this server's app (a hospital not yet given the key, or the secret it was given): say what to do.
-            throw ApiError.badRequest(if ((e as? Refused)?.appRefused == true) APP_REFUSED else EXCHANGE_FAILED)
+            throw ApiError.badRequest(if ((e as? Refused)?.appRefused == true) appRefused(p.provider) else EXCHANGE_FAILED)
         }
         val patient = tokens.patient ?: throw ApiError.badRequest("The portal didn't say whose record it is, so nothing was connected")
         val access = RecordStore.Access(
@@ -387,7 +416,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
     /** Brings connection [id] up to date now, as the person asked. */
     suspend fun sync(userId: String, id: String): RecordConnection {
         val c = store.connection(userId, id) ?: throw ApiError.notFound("No such connection")
-        requireAllowed(userId)
+        requireAllowed(userId, c.provider)
         requireSetUp(c.provider)
         // Asked again and again (or while one's under way): what's there now, so nobody can get this
         // server's app turned away by the portal for asking too often.
@@ -402,7 +431,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
     private suspend fun read(userId: String, id: String) {
         val c = store.connection(userId, id) ?: return
         val now = clock()
-        if (!allowed(userId) || !setUp(c.provider)) return
+        if (!allowed(userId, c.provider) || !setUp(c.provider)) return
         if (c.access.accessToken == null && c.access.refreshToken == null) {
             store.save(c, c.access, attempted = now)
             return
@@ -415,16 +444,16 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
             log.info("Medical records: a connection's access couldn't be renewed ({}: HTTP {})", id, e.status)
             // This server wasn't accepted as the app: the access is kept, for once the admin has put it right.
             if (e.appRefused) {
-                store.save(c, problem(APP_REFUSED), attempted = now)
+                store.save(c, problem(appRefused(c.provider)), attempted = now)
                 return
             }
             // Refused for good (400 invalid_grant, 401): access is gone; anything else may pass.
             val gone = e.status in 400..401
-            store.save(c, problem(if (gone) SIGN_IN_AGAIN else UNREACHABLE, gone), attempted = now)
+            store.save(c, problem(if (gone) SIGN_IN_AGAIN else unreachable(c.provider), gone), attempted = now)
             return
         } catch (e: IOException) {
             log.info("Medical records: a portal didn't answer ({}: {})", id, e.javaClass.simpleName)
-            store.save(c, problem(UNREACHABLE), attempted = now)
+            store.save(c, problem(unreachable(c.provider)), attempted = now)
             return
         }
         val current = c.copy(access = access)
@@ -439,7 +468,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
                     val json = runCatching { ApiJson.parseToJsonElement(patient.body) as? JsonObject }.getOrNull()
                     if (json == null || json.str("resourceType") != "Patient" || json.str("id") != access.patient) {
                         log.warn("Medical records: a portal sent a record that wasn't the person's own ({})", id)
-                        store.save(current, access.copy(problem = NOT_YOURS), attempted = now)
+                        store.save(current, access.copy(problem = if (c.provider.insurer) NOT_YOURS_INSURER else NOT_YOURS), attempted = now)
                         return
                     }
                     // athenahealth's one address serves every practice: the record names hers.
@@ -451,16 +480,20 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
                 400, 403, 404 -> Unit
                 else -> throw IOException("HTTP ${patient.code}")
             }
-            val mapped = mutableListOf<Fhir.Mapped>()
-            val complete = mutableSetOf<RecordKind>()
-            for (search in Fhir.SEARCHES) {
-                val result = searchAll(base, token, search, access.patient) ?: continue
-                result.resources.mapNotNullTo(mapped) { Fhir.map(it, search.kind, access.organization, zone, access.patient, result.included) }
-                if (result.complete) complete += search.kind
+            if (c.provider.insurer) {
+                readClaims(userId, current, access, token, zone, now)
+            } else {
+                val mapped = mutableListOf<Fhir.Mapped>()
+                val complete = mutableSetOf<RecordKind>()
+                for (search in Fhir.SEARCHES) {
+                    val result = searchAll(base, token, search.type, search.params, access.patient) ?: continue
+                    result.resources.mapNotNullTo(mapped) { Fhir.map(it, search.kind, access.organization, zone, access.patient, result.included) }
+                    if (result.complete) complete += search.kind
+                }
+                val all = mapped.distinctBy { it.key + "|" + it.item.kind }
+                store.replace(userId, id, all, complete)
+                keepLabs(userId, id, access.organization, all.filter { it.item.kind == RecordKind.LAB }, RecordKind.LAB in complete)
             }
-            val all = mapped.distinctBy { it.key + "|" + it.item.kind }
-            store.replace(userId, id, all, complete)
-            keepLabs(userId, id, access.organization, all.filter { it.item.kind == RecordKind.LAB }, RecordKind.LAB in complete)
             store.save(current, access.copy(problem = null), synced = now, attempted = now)
             log.info("Medical records: a connection was brought up to date ({})", id)
         } catch (e: Refused) {
@@ -471,20 +504,72 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
             throw e
         } catch (e: Exception) {
             log.info("Medical records: a portal didn't answer ({}: {})", id, e.javaClass.simpleName)
-            store.save(current, access.copy(problem = UNREACHABLE), attempted = now)
+            store.save(current, access.copy(problem = unreachable(c.provider)), attempted = now)
+        }
+    }
+
+    /**
+     * An insurer's part of a sync: the person's plans (`Coverage`) and their claims
+     * (`ExplanationOfBenefit`, every CARIN profile) for the last [LOOKBACK_YEARS] years of care, every
+     * page. Providers and insurers named only by reference are read once each (`Organization`,
+     * `Practitioner`, on the same server), to say who they are.
+     */
+    private suspend fun readClaims(userId: String, c: RecordStore.Connection, access: RecordStore.Access, token: String, zone: com.health.server.util.Days, now: Long) {
+        val base = access.fhirBaseUrl
+        val since = zone.today(now).minusYears(LOOKBACK_YEARS.toLong()).toString()
+        // By the day of care where the insurer can; where it can't, all of them, kept to the same years here.
+        val eobs = searchAll(base, token, "ExplanationOfBenefit", listOf("service-date" to "ge$since"), access.patient)
+            ?: searchAll(base, token, "ExplanationOfBenefit", emptyList(), access.patient)
+        val plans = searchAll(base, token, "Coverage", emptyList(), access.patient)
+        val included = (eobs?.included.orEmpty() + plans?.included.orEmpty()).toMutableMap()
+        resolve(base, token, eobs?.resources.orEmpty() + plans?.resources.orEmpty(), included)
+        val claims = eobs?.resources.orEmpty().mapNotNull { Carin.claim(it, access.organization, zone, access.patient, included) }
+            .filter { (it.claim.serviceDate ?: it.claim.processedOn ?: since) >= since }
+            .distinctBy { it.key }
+        val coverage = plans?.resources.orEmpty().mapNotNull { Carin.coverage(it, access.organization, zone, access.patient, included) }.distinctBy { it.key }
+        val news = store.replaceClaims(
+            userId, c.id, claims, coverage,
+            claimsComplete = eobs?.complete == true, coverageComplete = plans?.complete == true,
+            firstImport = c.lastSyncAt == null, recentSince = zone.today(now).minusDays(NEW_DENIAL_DAYS.toLong()).toString(),
+        )
+        log.info("Claims: a connection brought in {} claims, {} newly denied ({})", claims.size, news, c.id)
+    }
+
+    /** Reads, once each, the providers and insurers [resources] name only by a reference, into [included] (at most [MAX_LOOKUPS]). */
+    private suspend fun resolve(base: String, token: String, resources: List<JsonObject>, included: MutableMap<String, JsonObject>) {
+        val origin = base.toHttpUrl()
+        fun refs(o: JsonObject): List<JsonObject> = listOfNotNull(o.obj("provider"), o.obj("insurer"), o.obj("facility")) +
+            o.arr("careTeam").orEmpty().mapNotNull { (it as? JsonObject)?.obj("provider") } +
+            o.arr("payor").orEmpty().mapNotNull { it as? JsonObject }
+        val wanted = resources.flatMap(::refs).filter { it.str("display").isNullOrBlank() }.mapNotNull { it.str("reference")?.trim() }
+            .filter { !it.startsWith("#") }
+            .mapNotNull { ref -> ref.split('/').takeLast(2).takeIf { it.size == 2 && it[0] in setOf("Organization", "Practitioner") && it[1].isNotBlank() }?.joinToString("/") }
+            .distinct().filter { it !in included }.take(MAX_LOOKUPS)
+        for (key in wanted) {
+            val (type, rid) = key.split('/')
+            val url = origin.newBuilder().addPathSegment(type).addPathSegment(rid).build()
+            val answer = send(fhirGet(url.toString(), token))
+            when (answer.code) {
+                200 -> runCatching { ApiJson.parseToJsonElement(answer.body) as? JsonObject }.getOrNull()
+                    ?.takeIf { it.str("resourceType") == type && it.str("id") == rid }?.let { included[key] = it }
+                401 -> throw Refused(401)
+                else -> Unit
+            }
         }
     }
 
     private class Found(val resources: List<JsonObject>, val included: Map<String, JsonObject>, val complete: Boolean)
 
     /**
-     * Every page of a search for the patient's [search] (following `next` on the same server, up to
-     * [MAX_PAGES]); null when the portal doesn't offer it or allow it. A 401 means access is gone.
+     * Every page of a search for the patient's [type] with [params] (following `next` on the same
+     * server, up to [MAX_PAGES]); null when the portal doesn't offer it or allow it. A 401 means
+     * access is gone. Other resources the bundle brings (included, or a Medication) are kept by
+     * "Type/id" in [Found.included].
      */
-    private suspend fun searchAll(base: String, token: String, search: Fhir.Search, patient: String): Found? {
+    private suspend fun searchAll(base: String, token: String, type: String, params: List<Pair<String, String>>, patient: String): Found? {
         val origin = base.toHttpUrl()
-        var url: HttpUrl? = origin.newBuilder().addPathSegment(search.type).addQueryParameter("patient", patient)
-            .apply { search.params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
+        var url: HttpUrl? = origin.newBuilder().addPathSegment(type).addQueryParameter("patient", patient)
+            .apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
         val resources = mutableListOf<JsonObject>()
         val included = mutableMapOf<String, JsonObject>()
         var pages = 0
@@ -500,11 +585,11 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
                 ?.takeIf { it.str("resourceType") == "Bundle" } ?: throw IOException("Not a bundle")
             for (entry in bundle.arr("entry").orEmpty().mapNotNull { it as? JsonObject }) {
                 val resource = entry.obj("resource") ?: continue
-                val type = resource.str("resourceType")
+                val found = resource.str("resourceType")
                 val mode = entry.obj("search")?.str("mode")
                 when {
-                    type == search.type && mode != "include" && mode != "outcome" -> resources += resource
-                    type == "Medication" -> resource.str("id")?.let { included["Medication/$it"] = resource }
+                    found == type && mode != "include" && mode != "outcome" -> resources += resource
+                    found != null && found != "OperationOutcome" -> resource.str("id")?.let { included["$found/$it"] = resource }
                 }
             }
             pages++
@@ -562,7 +647,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         val c = store.connection(userId, id) ?: throw ApiError.notFound("No such connection")
         locks.computeIfAbsent(id) { Mutex() }.withLock {
             val now = store.connection(userId, id) ?: return
-            if (allowed(userId) && setUp(now.provider)) withTimeoutOrNull(REVOKE_WAIT_MS) { revoke(now) }
+            if (allowed(userId, now.provider) && setUp(now.provider)) withTimeoutOrNull(REVOKE_WAIT_MS) { revoke(now) }
             if (keep) {
                 store.save(now, now.access.copy(accessToken = null, refreshToken = null, expiresAt = null, problem = DISCONNECTED))
             } else {
@@ -604,7 +689,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         try {
             for (c in store.due(now - DAY_MS)) {
                 val user = services.users.byId(c.userId) ?: continue
-                if (user.disabled || !setUp(c.provider) || !allowed(c.userId)) continue
+                if (user.disabled || !setUp(c.provider) || !allowed(c.userId, c.provider)) continue
                 try {
                     syncNow(c.userId, c.id)
                 } catch (e: CancellationException) {
@@ -654,6 +739,27 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
             RecordProvider.EPIC to "launch/patient openid fhirUser offline_access patient/*.read",
             RecordProvider.ATHENA to "launch/patient openid fhirUser offline_access " +
                 (listOf("patient/Patient.r") + Fhir.SEARCHES.map { it.type }.distinct().map { "patient/$it.rs" }).joinToString(" "),
+            // Only what claims need (Anthem lists SMART v1 scopes): no openid or fhirUser, so no identity token.
+            RecordProvider.ANTHEM to "launch/patient offline_access " +
+                listOf("Patient", "Coverage", "ExplanationOfBenefit", "Organization", "Practitioner").joinToString(" ") { "patient/$it.read" },
+        )
+
+        /** Claims are read for this many years of care (Anthem keeps five). */
+        const val LOOKBACK_YEARS = 2
+        /** At the first import, a denial processed this recently is news (Right now, the phone); older ones aren't. */
+        const val NEW_DENIAL_DAYS = 30
+        private const val MAX_LOOKUPS = 60
+
+        /** Where an insurer's API is, for Admin › Medical records' presets (Anthem's developer documentation, anthem.com/developers). */
+        val PRESETS = listOf(
+            RecordPreset(
+                RecordProvider.ANTHEM, "Production", "Anthem Blue Cross and Blue Shield",
+                "https://totalview.healthos.elevancehealth.com/resources/registered/AnthemBlueCrossBlueShield/api/v1/fhir",
+            ),
+            RecordPreset(
+                RecordProvider.ANTHEM, "Sandbox (test members)", "Anthem (sandbox)",
+                "https://sbx.totalview.healthos.elevancehealth.com/resources/registered/AnthemBlueCrossBlueShield/api/v1/fhir",
+            ),
         )
 
         const val PENDING_MS = 10 * 60_000L
@@ -671,10 +777,18 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         private const val MAX_DIRECTORY = 16 * 1024 * 1024
 
         val PAUSED = PrivacyStore.pausedText("Medical records")
+        val INSURER_PAUSED = PrivacyStore.pausedText("Your insurer")
+
+        /** Records and insurers are paused apart. */
+        fun pathOf(provider: RecordProvider?) = if (provider?.insurer == true) DataPath.INSURER else DataPath.HEALTH_RECORDS
+
+        fun pausedText(provider: RecordProvider?) = if (provider?.insurer == true) INSURER_PAUSED else PAUSED
         const val SIGN_IN_AGAIN = "Sign in again to bring it up to date"
         const val UNREACHABLE = "The portal didn't answer. It'll try again later"
         const val DISCONNECTED = "Disconnected: what it brought in is kept here. Connect again to bring it up to date"
         const val NOT_YOURS = "The portal sent a record that isn't yours, so nothing was brought in"
+        const val NOT_YOURS_INSURER = "The insurer sent claims that aren't yours, so nothing was brought in"
+        const val INSURER_UNREACHABLE = "The insurer didn't answer. It'll try again later"
         /** The codes the portal's return can carry, and what the apps say for each (any other code: "failed"). */
         val RETURN_ERRORS: Map<String, String> by lazy {
             mapOf("expired" to EXPIRED, "someone-else" to SOMEONE_ELSE, "denied" to DENIED, "refused" to PORTAL_REFUSED)
@@ -687,7 +801,14 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         const val EXCHANGE_FAILED = "The portal didn't give access, so nothing was connected. Try again in a moment"
         const val APP_REFUSED = "This hospital or practice hasn't accepted this server's app yet. Whoever runs this server can check Admin › Medical records"
 
-        fun notSetUp(provider: RecordProvider) = "Medical records from ${provider.label} aren't set up on this server"
+        fun notSetUp(provider: RecordProvider) =
+            if (provider.insurer) "Claims from ${provider.label} aren't set up on this server" else "Medical records from ${provider.label} aren't set up on this server"
+
+        /** Said when [provider] doesn't accept this server as the app (`invalid_client`). */
+        fun appRefused(provider: RecordProvider) =
+            if (provider.insurer) "${provider.label} hasn't accepted this server's app yet. Whoever runs this server can check Admin › Medical records" else APP_REFUSED
+
+        fun unreachable(provider: RecordProvider) = if (provider.insurer) INSURER_UNREACHABLE else UNREACHABLE
 
         /** An address as compared and kept: no spaces, no slash at the end. */
         fun normalize(url: String) = url.trim().trimEnd('/')
@@ -724,3 +845,14 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         private fun encodePath(text: String) = URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")
     }
 }
+
+/** An insurer's address to choose from on the admin page: sandbox or production. */
+@Serializable
+data class RecordPreset(
+    val provider: RecordProvider,
+    /** "Production", "Sandbox (test members)". */
+    val label: String,
+    /** What it's called where people connect: "Anthem Blue Cross and Blue Shield". */
+    val organization: String,
+    val fhirBaseUrl: String,
+)

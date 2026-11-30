@@ -20,6 +20,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
 data class NewUser(val username: String, val displayName: String = "", val password: String, val role: Role = Role.USER)
@@ -48,6 +49,8 @@ data class AdminSettings(
     val recordsTestJwksUrl: String = "",
     /** The keys published there (never the keys themselves); empty until the first is needed. */
     val recordKeys: List<com.health.server.records.RecordKeyInfo> = emptyList(),
+    /** Where an insurer's API is, to choose from (Anthem's sandbox and production): its `fhirBaseUrl`. */
+    val recordPresets: List<com.health.server.records.RecordPreset> = emptyList(),
     /** Settings fixed by environment variables, which win at every start. */
     val fromEnvironment: List<String>,
     val version: String,
@@ -196,6 +199,7 @@ private suspend fun adminSettings(services: Services, call: io.ktor.server.appli
     recordsJwksUrl = "${com.health.server.auth.publicBase(services, call)}${com.health.server.records.RecordsService.JWKS_PATH}",
     recordsTestJwksUrl = "${com.health.server.auth.publicBase(services, call)}${com.health.server.records.RecordsService.TEST_JWKS_PATH}",
     recordKeys = services.medicalRecords.keys.list(),
+    recordPresets = com.health.server.records.RecordsService.PRESETS,
     fromEnvironment = services.config.overrides.keys.filter { it in ServerConfig.OVERRIDES }.sorted(),
     version = Services.version,
 )
@@ -213,7 +217,14 @@ private fun validated(settings: ServerSettings): ServerSettings {
     if (oidc.issuer.isNotBlank() && !oidc.issuer.trim().startsWith("https://") && !oidc.issuer.trim().startsWith("http://")) {
         throw ApiError.badRequest("The issuer must be a web address")
     }
+    // An insurer's address: https, as it's compared (no slash at the end); needed to turn it on.
+    val anthem = settings.records.anthem.let { it.copy(clientId = it.clientId.trim(), fhirBaseUrl = it.fhirBaseUrl.trim().trimEnd('/')) }
+    if (anthem.fhirBaseUrl.isNotEmpty() && (!anthem.fhirBaseUrl.startsWith("https://") || anthem.fhirBaseUrl.toHttpUrlOrNull() == null)) {
+        throw ApiError.badRequest("Anthem's address must be a web address starting with https://")
+    }
+    if (anthem.enabled && anthem.fhirBaseUrl.isEmpty()) throw ApiError.badRequest("Choose Anthem's address: the sandbox or production")
     return settings.copy(
+        records = settings.records.copy(anthem = anthem),
         crisisResources = settings.crisisResources.map { r ->
             r.copy(name = r.name.trim().take(120), contact = r.contact.trim().take(200), region = r.region?.trim()?.take(120)?.ifBlank { null },
                 url = r.url?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.take(300), note = r.note?.trim()?.take(300)?.ifBlank { null })

@@ -580,7 +580,9 @@ export type AppPage =
   | "TODAY" | "FOOD" | "MEDS" | "MIND" | "CYCLE" | "CONTINENCE" | "SUPPLIES" | "VITALS" | "HABITS" | "SYMPTOMS" | "HORMONES"
   | "APPOINTMENTS" | "NEURO" | "TRANSITION" | "PHOTOS" | "BODY" | "SLEEP" | "ACTIVITY" | "TRENDS" | "DEVICES" | "ALERTS"
   /** Guided meditation: everyone's (a viewer reaches its sessions only with Mind shared). */
-  | "MEDITATION";
+  | "MEDITATION"
+  /** Insurance claims: the person's own, never shared. */
+  | "CLAIMS";
 
 /** A feature's own page (AppPage.of). */
 export const MODULE_PAGE: Record<Module, AppPage> = {
@@ -743,6 +745,18 @@ export interface PortalApp {
   clientId: string;
   /** Left out by servers before the choice: SECRET. */
   auth?: ClientAuth;
+  /** An insurer's one address (Anthem's sandbox or production, from AdminSettings.recordPresets): https, no slash at the end. */
+  fhirBaseUrl?: string;
+}
+
+/** An insurer's address to choose from on the admin page (the server's RecordPreset). */
+export interface RecordPreset {
+  provider: RecordProvider;
+  /** "Production", "Sandbox (test members)". */
+  label: string;
+  /** What it's called where people connect: "Anthem Blue Cross and Blue Shield". */
+  organization: string;
+  fhirBaseUrl: string;
 }
 
 /** One of the server's records keys (never the key itself). */
@@ -758,6 +772,8 @@ export interface RecordKeyInfo {
 export interface RecordsSettings {
   epic: PortalApp;
   athena: PortalApp;
+  /** Anthem's Patient Access API, for claims (left out by servers before it). */
+  anthem?: PortalApp;
 }
 
 /** Mail for weekly digests; the password is set apart, at /api/admin/smtp. */
@@ -813,6 +829,8 @@ export interface AdminSettings {
   recordsJwksUrl?: string;
   /** The JWK Set URL for Epic's non-production (test) systems. */
   recordsTestJwksUrl?: string;
+  /** Where an insurer's API is, to choose from (Anthem's sandbox and production). */
+  recordPresets?: RecordPreset[];
   /** The keys published there; empty until the first is needed. */
   recordKeys?: RecordKeyInfo[];
   fromEnvironment: string[];
@@ -2838,7 +2856,9 @@ export const QUICK_ACTIONS: { id: QuickAction; label: string; module: Module | n
 ];
 /* How many quick actions show in Today's row (QuickAction.SHOWN) is lib/today.ts's QUICK_ROW. */
 
-export type NavPage = "TODAY" | "TRENDS" | "FOOD" | "REPORTS" | "DEVICES" | "CONDITIONS" | "ASSISTANT" | "ALERTS" | "MEDITATION";
+export type NavPage = "TODAY" | "TRENDS" | "FOOD" | "REPORTS" | "DEVICES" | "CONDITIONS" | "ASSISTANT" | "ALERTS" | "MEDITATION"
+  /** Insurance claims: a Care area once an insurer is connected (its id is Care's card id too). Never shared. */
+  | "CLAIMS";
 
 /** Applies a saved layout to a screen's sections (ids in the default order): the person's order, then new ones where they'd be. */
 export function arrange<T>(defaults: T[], id: (t: T) => string, layout?: ScreenLayout): T[] {
@@ -2899,7 +2919,9 @@ export interface MealiePlanEntry {
 /** Every way something about a person can leave the server (GET /api/privacy). */
 export type DataPath =
   | "FOOD_DATABASE" | "WEATHER" | "MEALIE" | "AI_ASSISTANT" | "AI_CONNECTORS" | "WEBHOOKS" | "BROWSER_PUSH" | "EMAIL" | "SHARES"
-  | "HOME_ASSISTANT" | "SIGN_IN" | "USDA_FOODS" | "HEALTH_RECORDS";
+  | "HOME_ASSISTANT" | "SIGN_IN" | "USDA_FOODS" | "HEALTH_RECORDS"
+  /** A connected health insurer (Anthem), for claims and coverage. */
+  | "INSURER";
 
 /** ON: set up and in use. PAUSED: set up, but paused by the person. NOT_SET_UP: nothing goes. OFF_ON_SERVER: the admin turned it off for everyone. */
 export type DataPathState = "ON" | "PAUSED" | "NOT_SET_UP" | "OFF_ON_SERVER";
@@ -3043,7 +3065,9 @@ export type TimelineKind =
   | "SLEEP" | "NAP" | "WORKOUT" | "MEAL" | "DRINK" | "DOSE_TAKEN" | "DOSE_SKIPPED" | "DOSE_CHANGE"
   | "BATHROOM" | "LEAK" | "PRODUCT_CHANGE" | "PELVIC_FLOOR" | "MOOD" | "CHECK_IN" | "CALM" | "JOURNAL"
   | "ENERGY" | "OVERLOAD" | "FOCUS" | "ROUTINE" | "SYMPTOM" | "BLOOD_PRESSURE" | "GLUCOSE" | "WEIGHT" | "MEASUREMENT"
-  | "HABIT" | "APPOINTMENT" | "VOICE_PRACTICE" | "TRANSITION_MOMENT" | "CYCLE_DAY" | "PHOTO" | "HEALTH_ALERT" | "OTHER";
+  | "HABIT" | "APPOINTMENT" | "VOICE_PRACTICE" | "TRANSITION_MOMENT" | "CYCLE_DAY" | "PHOTO" | "HEALTH_ALERT"
+  /** A claim the insurer denied, on the day of the care (never shared). */
+  | "CLAIM" | "OTHER";
 
 /** One thing in the day's timeline ("Your day"). */
 export interface TimelineItem {
@@ -3072,13 +3096,17 @@ export interface TimelineItem {
 export type NowKind =
   | "WEARING" | "DOSE_DUE" | "DOSE_OVERDUE" | "FOOD_TODAY" | "APPOINTMENT_SOON" | "ENERGY_TODAY" | "VOICE_PRACTICE_DUE" | "HEALTH_ALERT"
   /** The evening's wind-down time: a guided meditation to start. */
-  | "WIND_DOWN" | "OTHER";
+  | "WIND_DOWN"
+  /** A claim newly denied, not opened or put away yet (never shared). */
+  | "CLAIM_DENIED" | "OTHER";
 
 /** What a "Right now" item's one action does (NowAction's keys). */
 export type NowActionKey =
   | "continence.change" | "dose.take" | "food.add" | "energy.add" | "voice.start" | "appointment.open" | "alert.open"
   /** Opens a guided meditation, ready to start (ids: meditationId). */
-  | "meditation.open";
+  | "meditation.open"
+  /** Opens a claim (GET /api/claims/{claimId}, which marks it seen) (ids: claimId). */
+  | "claim.open";
 
 /** The one thing a "Right now" item offers. */
 export interface NowAction {
@@ -3086,7 +3114,7 @@ export interface NowAction {
   label: string;
   /** What it does. A newer server may send a key this version doesn't know: leave the button out then. */
   action: NowActionKey;
-  /** What it needs, by name: medicationId, scheduledFor (epoch ms), supplyId, meal, date, lessonId, appointmentId, alertId, meditationId. */
+  /** What it needs, by name: medicationId, scheduledFor (epoch ms), supplyId, meal, date, lessonId, appointmentId, alertId, meditationId, claimId. */
   ids?: Record<string, string>;
 }
 
@@ -3120,9 +3148,11 @@ export interface DayFeed {
 
 // ---------------------------------------------------------------- Medical records (Records.kt)
 
-/** The health record systems this server can read from. */
-export type RecordProvider = "EPIC" | "ATHENA";
-export const RECORD_PROVIDERS: Record<RecordProvider, string> = { EPIC: "Epic", ATHENA: "athenahealth" };
+/** The health record systems this server can read from; ANTHEM is an insurer (claims, not a record). */
+export type RecordProvider = "EPIC" | "ATHENA" | "ANTHEM";
+export const RECORD_PROVIDERS: Record<RecordProvider, string> = { EPIC: "Epic", ATHENA: "athenahealth", ANTHEM: "Anthem" };
+/** The providers that are insurers (RecordProvider.insurer): they bring claims (/api/claims), not a record. */
+export const INSURER_PROVIDERS: ReadonlySet<RecordProvider> = new Set<RecordProvider>(["ANTHEM"]);
 
 /** Somewhere to connect: an organization on Epic, or athenahealth's practices. */
 export interface RecordOrganization {
@@ -3151,6 +3181,8 @@ export interface RecordConnection {
   /** Whether it brings itself up to date once a day; otherwise each sign-in does once. */
   keepsUpdating: boolean;
   counts: Partial<Record<RecordKind, number>>;
+  /** For an insurer: how many claims came from it. */
+  claims?: number;
 }
 
 export interface HealthRecords {
@@ -3158,6 +3190,8 @@ export interface HealthRecords {
   providers: RecordProvider[];
   paused: boolean;
   connections: RecordConnection[];
+  /** Insurers paused in Settings › Where your data goes (DataPath INSURER), apart from records. */
+  insurerPaused?: boolean;
 }
 
 export interface RecordItem {
@@ -3184,4 +3218,95 @@ export interface RecordConnect {
 
 export interface RecordAuthorize {
   url: string;
+}
+
+// ---------------------------------------------------------------- Insurance claims (Claims.kt)
+
+/** What a claim was for. */
+export type ClaimType = "MEDICAL" | "PHARMACY" | "DENTAL" | "VISION" | "HOSPITAL_STAY";
+export const CLAIM_TYPES: Record<ClaimType, string> = {
+  MEDICAL: "Medical", PHARMACY: "Pharmacy", DENTAL: "Dental", VISION: "Vision", HOSPITAL_STAY: "Hospital stay",
+};
+
+/** Where a claim stands. */
+export type ClaimStatus = "PAID" | "PARTLY_PAID" | "DENIED" | "PENDING";
+export const CLAIM_STATUSES: Record<ClaimStatus, string> = { PAID: "Paid", PARTLY_PAID: "Partly paid", DENIED: "Denied", PENDING: "Pending" };
+
+/** One service or item on a claim. Amounts in whole cents (US dollars). */
+export interface ClaimLine {
+  what?: string;
+  date?: string;
+  billedCents?: number;
+  allowedCents?: number;
+  planPaidCents?: number;
+  youOweCents?: number;
+  denialReasons?: string[];
+}
+
+/** One claim (an explanation of benefits), in plain words. Amounts in whole cents, missing where the insurer didn't say. */
+export interface Claim {
+  id: string;
+  connectionId: string;
+  type: ClaimType;
+  status: ClaimStatus;
+  /** "Paid", "Went toward your deductible", "Partly paid", "Denied", "Pending". */
+  statusText: string;
+  /** The day of the care (or the fill), YYYY-MM-DD. */
+  serviceDate?: string;
+  serviceEnd?: string;
+  /** Who gave the care, or the pharmacy. */
+  provider?: string;
+  /** What it was for, in plain words. */
+  what?: string;
+  diagnoses?: string[];
+  billedCents?: number;
+  allowedCents?: number;
+  planPaidCents?: number;
+  youOweCents?: number;
+  /** Why it wasn't paid (or not all of it), in plain words. */
+  denialReasons?: string[];
+  /** The insurer's notes. */
+  notes?: string[];
+  drug?: string;
+  daysSupply?: number;
+  fillDate?: string;
+  insurer: string;
+  /** The insurer's claim number, to quote when calling or appealing. */
+  claimNumber?: string;
+  processedOn?: string;
+  lines?: ClaimLine[];
+  /** For a denial: when this server first saw it denied (news until opened or put away). */
+  deniedSeenAt?: number;
+  seenAt?: number;
+  dismissedAt?: number;
+}
+
+/** One plan the person is covered by. */
+export interface CoverageSummary {
+  id: string;
+  connectionId: string;
+  insurer: string;
+  plan?: string;
+  /** "Medical", "Dental", "Vision", "Pharmacy". */
+  kind?: string;
+  memberSince?: string;
+  until?: string;
+  active: boolean;
+}
+
+/** GET /api/claims/summary: this year at a glance (amounts in whole cents). */
+export interface ClaimsSummary {
+  year: number;
+  claims: number;
+  billedCents: number;
+  planPaidCents: number;
+  youOwedCents: number;
+  denied: number;
+  /** The newest denials (any year), newest first: at most five. */
+  newestDenials: Claim[];
+  /** Denials not opened or put away: what the phone tells after a sync, and Right now shows. */
+  newDenials: Claim[];
+  coverage: CoverageSummary[];
+  connected: boolean;
+  lastSyncAt?: number;
 }

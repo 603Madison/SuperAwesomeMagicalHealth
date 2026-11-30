@@ -109,6 +109,7 @@ a date for a day's entry like the cycle or the check-in; none for a meal, which 
 | `CYCLE_DAY` | The day logged, as its day in the cycle: bleeding, pain and symptoms (`CYCLE`) |
 | `PHOTO` | Photos added, by album and pose (`PHOTOS`) |
 | `HEALTH_ALERT` | Health alerts that began that day (no module, never shared) |
+| `CLAIM` | An insurance claim that was denied, on the day of the care it was for (`allDay`; no module, never shared): "A claim was denied" · provider · what it was for; `page` `CLAIMS`, `ref` the claim's id. Claims that were paid, partly paid or are pending are never on the timeline |
 | `OTHER` | A kind this version doesn't know (a newer server's): show its title and detail |
 
 `now` (`NowItem`) is only for today and only for the person's own account: the few live things,
@@ -125,13 +126,14 @@ means something.
 | `VOICE_PRACTICE_DUE` | With a voice plan, no practice yet today, not a rest day, from its reminder time (40) | Start: `voice.start` (`lessonId`, the next lesson) |
 | `FOOD_TODAY` | Food so far against the day's target (30) | Add: `food.add` (`meal`, the meal it is now, and `date`) |
 | `ENERGY_TODAY` | The energy budget: what's left, or a nudge to set it (65 when running low, else 25 or 20) | Add: `energy.add` (`date`) |
+| `CLAIM_DENIED` | A claim the insurer newly denied (`Claim.deniedSeenAt` in the last 30 days), until it's opened (`GET /api/claims/{id}`), marked seen or put away: "A claim was denied", detail "{provider}, {Nov 3}" (the year added when it isn't this one). `id` `claim:<claimId>`, `page` `CLAIMS`, no module (50) | Open: `claim.open` (`claimId`) |
 | `WIND_DOWN` | "Wind down", from 30 minutes before the person's wind-down time (`MeditationSettings.time`) to 3 hours after, with the reminder on or after meditating in the last week; gone once one's begun tonight. `id` `meditation:wind-down:<evening's date>`, `page` `MEDITATION`, no module (30) | Start: `meditation.open` (`meditationId`: the one used last, else `wind-down-10`) |
 
 Without numbers about food (`FieldLayout.foodNumbers` false: eating disorder recovery), meals have
 no calories and `FOOD_TODAY` says which meals were logged, with no `progress`. With water turned
 off, water isn't listed. Viewing a share (`X-SAMH-View`), `now` is empty and `items` keeps only the
-shared features' items: never health alerts, nothing without a module, and no page the viewer
-can't open; meals lose their calories when the owner's or the viewer's numbers about food are off.
+shared features' items: never health alerts or claims (`FeatureHooks.ownOnly`: they aren't even
+asked), nothing without a module, and no page the viewer can't open; meals lose their calories when the owner's or the viewer's numbers about food are off.
 
 ## Food
 
@@ -624,7 +626,8 @@ what they read, don't offer `log_water`, and refuse `log_drink` with `WATER`.
 Keys (`Layouts` in `shared/…/Layouts.kt`): `today` (`TodaySection` names), `today.quick`
 (`QuickAction` names; hidden ones go under "More"), `nav` (`Module` and `NavPage` names, for the
 web's sidebar and the phone's Health tab), shared by both apps (meditation is `MEDITATE` in
-`today.quick` and `MEDITATION` in `nav`, everyone's whatever's on); and `web.<screen>` or
+`today.quick` and `MEDITATION` in `nav`, everyone's whatever's on; insurance claims are `CLAIMS` in
+`nav`, which is Care's card id too, shown once an insurer is connected); and `web.<screen>` or
 `android.<screen>` for the rest, with ids each app keeps stable. Sections a saved order doesn't
 name go where they'd be by default (`Layouts.arrange`). Always the person's own: refused with
 `X-SAMH-View`. Up to 100 screens, 80 sections each, ids of letters, digits, `.`, `-` and `_`.
@@ -838,23 +841,27 @@ the servings field with it; nothing is logged until the person adds the food.
 
 A hospital, clinic or practice's own record of the person, read from its patient portal through
 the standard patient API (SMART on FHIR, R4) of **Epic** (MyChart) and **athenahealth**
-(athenaPatient). Read-only: nothing is ever written back. The server's admin registers an app with
+(athenaPatient); and a health insurer's claims, from **Anthem**'s Patient Access API (see Claims,
+below), connected the same way (`RecordProvider.ANTHEM`, whose `insurer` is true). Read-only:
+nothing is ever written back. The server's admin registers an app with
 each system once (Admin › Medical records: client ID, how the server proves it's the app, and the
 redirect URI below); people then connect their own portals. Access tokens are sealed on the
 server and never sent to the apps. Never shared (no `X-SAMH-View`), not offered to the assistant or
-connector links, and gated by `DataPath.HEALTH_RECORDS`: while it's paused, `connect`, `sync` and
-`organizations` answer 409 with "Medical records is paused in Settings › Where your data goes", and
-nothing is fetched.
+connector links, and gated by `DataPath.HEALTH_RECORDS` (insurers by `DataPath.INSURER`, paused
+apart): while it's paused, `connect`, `sync` and `organizations` answer 409 with "Medical records is
+paused in Settings › Where your data goes" ("Your insurer is paused in Settings › Where your data
+goes"), and nothing is fetched. `HealthRecords.insurerPaused` says the insurer's pause; while only
+one of the two is paused, `organizations` offers the other's alone.
 
 | | |
 |---|---|
-| `GET /api/records` | `HealthRecords`: the systems set up on this server, whether it's paused, and each `RecordConnection` with counts by `RecordKind` |
-| `GET /api/records/organizations?q=` | `RecordOrganization[]`: up to 25 Epic organizations whose names have every word of `q` (each the start of a word in the name, any case) from Epic's public endpoint list (`https://open.epic.com/Endpoints/R4`, kept a week), then athenahealth's single entry ("A practice on athenahealth", `https://api.platform.athenahealth.com/fhir/r4`), for the systems set up. An empty `q` gives athenahealth's entry alone |
-| `POST /api/records/connect` | `RecordConnect` → `RecordAuthorize`: the portal's sign-in address. `fhirBaseUrl` must be exactly an address on Epic's list (a slash at the end doesn't matter) or athenahealth's, over https, for that `provider`; anything else is 400 and never asked. SMART discovery at `{fhirBaseUrl}/.well-known/smart-configuration` (else the CapabilityStatement's oauth-uris at `{fhirBaseUrl}/metadata`); PKCE S256; `state` (32 random bytes) bound to the person, single use, ten minutes; `aud` = `fhirBaseUrl`. Scopes: Epic `launch/patient openid fhirUser offline_access patient/*.read`; athenahealth `launch/patient openid fhirUser offline_access patient/Patient.r` and `patient/{type}.rs` for each type read |
+| `GET /api/records` | `HealthRecords`: the systems set up on this server, whether it's paused (`paused`, and `insurerPaused`), and each `RecordConnection` with counts by `RecordKind` (an insurer's: `claims`, how many claims) |
+| `GET /api/records/organizations?q=` | `RecordOrganization[]`: up to 25 Epic organizations whose names have every word of `q` (each the start of a word in the name, any case) from Epic's public endpoint list (`https://open.epic.com/Endpoints/R4`, kept a week), then athenahealth's single entry ("A practice on athenahealth", `https://api.platform.athenahealth.com/fhir/r4`), then each insurer set up, at the one address its admin chose (named as its preset is, "Anthem Blue Cross and Blue Shield" or "Anthem (sandbox)", else "Anthem"), for the systems set up. An empty `q` gives athenahealth's and the insurers' entries alone |
+| `POST /api/records/connect` | `RecordConnect` → `RecordAuthorize`: the portal's sign-in address. `fhirBaseUrl` must be exactly an address on Epic's list (a slash at the end doesn't matter) or athenahealth's, over https, for that `provider`; anything else is 400 and never asked. SMART discovery at `{fhirBaseUrl}/.well-known/smart-configuration` (else the CapabilityStatement's oauth-uris at `{fhirBaseUrl}/metadata`); PKCE S256; `state` (32 random bytes) bound to the person, single use, ten minutes; `aud` = `fhirBaseUrl`. Scopes: Epic `launch/patient openid fhirUser offline_access patient/*.read`; athenahealth `launch/patient openid fhirUser offline_access patient/Patient.r` and `patient/{type}.rs` for each type read; Anthem `launch/patient offline_access patient/Patient.read patient/Coverage.read patient/ExplanationOfBenefit.read patient/Organization.read patient/Practitioner.read` (no `openid`: no identity token is asked for) |
 | `GET /api/records/callback?code=&state=` | Where the portal sends the browser back (the redirect URI to register: `{public URL}/api/records/callback`). No session needed: the `state` says whose it is (when a session cookie does come, it must be the same person's). Nothing is connected yet: the portal's code is kept, sealed under a new single-use token, for five minutes, and the browser goes on to `/records?confirm={token}` on the web, or `samhealth://records?confirm={token}` for the phone app. Otherwise `?error=` with a code the apps turn into its sentence (`expired`, `someone-else`, `denied`, `refused`; anything else is said as a plain failure), so a link made up elsewhere can't put words of its own on the page |
 | `POST /api/records/confirm` | `{"token":"…"}` → `RecordConnection`. Only the signed-in person who started the sign-in can confirm it (anyone else: 403, and the token is spent), so nobody else on the server can have someone's record land with them. Exchanges the code (proving it's the app as below), saves the connection (the same portal and patient again reuses its connection) and brings the record in (waiting a few seconds, then carrying on in the background) |
 | `POST /api/records/{id}/sync` | Brings that record up to date now (refreshing access a minute before it runs out, keeping a new refresh token if the portal rotates it) → `RecordConnection`, whose `problem` says what went wrong ("Sign in again to bring it up to date" when the portal no longer accepts its access). 409 when it's paused or the system is no longer set up |
-| `DELETE /api/records/{id}?keep=false` | Disconnects: forgets its access (asking the portal to end it, where it offers revoking), and with `keep=false` (the default) removes the connection and everything it brought in, labs too. `keep=true` keeps what's here: the connection stays listed without access (`problem` says it's disconnected, `keepsUpdating` false) until it's removed or connected again, and its labs stay in Labs with their `source` |
+| `DELETE /api/records/{id}?keep=false` | Disconnects: forgets its access (asking the portal to end it, where it offers revoking; Anthem doesn't), and with `keep=false` (the default) removes the connection and everything it brought in, labs and claims too. `keep=true` keeps what's here: the connection stays listed without access (`problem` says it's disconnected, `keepsUpdating` false) until it's removed or connected again, and its labs stay in Labs with their `source` |
 | `GET /api/records/items?kind=&connection=` | `RecordItem[]`, newest first (400 for an unknown `kind`) |
 | `GET /api/records/jwks.json` | This server's public keys as a JSON Web Key Set (`application/json`, `Cache-Control: public, max-age=300`), the **JWK Set URL** to register with Epic (`{public URL}/api/records/jwks.json`). No sign-in; nothing of anyone's. Public halves only: each key is `kty` `RSA`, `n`, `e`, `use` `sig`, `alg` `RS384` and `kid` (its RFC 7638 thumbprint). The signing key is made the first time it's needed |
 | `GET /api/records/jwks-test.json` | The same, for Epic's **non-production** (test) systems, which Epic wants at a different JWK Set URL: its own key, kept sealed apart (`records.keys.test`) and only published; nothing signs with it. `AdminSettings.recordsTestJwksUrl` is its address |
@@ -873,9 +880,10 @@ on the code exchange, each refresh and revoking:
 
 When the portal answers `invalid_client` (it doesn't accept this server as the app: a hospital not
 yet activated with the key, or a wrong secret), connecting is refused with "This hospital or practice
-hasn't accepted this server's app yet. Whoever runs this server can check Admin › Medical records",
-and a connection that can't renew its access says the same as its `problem`, keeping its access for
-when it's put right.
+hasn't accepted this server's app yet. Whoever runs this server can check Admin › Medical records"
+(an insurer: "Anthem hasn't accepted this server's app yet. Whoever runs this server can check Admin
+› Medical records"), and a connection that can't renew its access says the same as its `problem`,
+keeping its access for when it's put right.
 
 What's read, per connection: `Patient` (only to check it's the person's own; on athenahealth, also
 the practice's name), lab `Observation`s (`category=laboratory`; those with a plain number are also
@@ -888,6 +896,68 @@ about another patient, or entered in error, is left out. A kind the portal doesn
 (400, 403, 404) is skipped quietly; after a kind is read in full, what's no longer in the record is
 removed (its labs too). With lasting access (a refresh token), each connection is brought up to date
 once a day; without, each sign-in brings it up to date once.
+
+## Claims
+
+A health insurer's claims and the person's plan, from its **Patient Access API** (SMART on FHIR R4,
+the CARIN Blue Button profiles): **Anthem** (Elevance Health). Connected in You › Medical records
+like a portal (`provider` `ANTHEM`: the same connect, callback, confirm, sync, disconnect with keep
+or delete, and daily update), at the one address the admin set (`ServerSettings.records.anthem.fhirBaseUrl`).
+Read-only; sealed on the server (`record_claims`: only the day of care, and when a denial was first
+seen, opened or put away, are in the clear); the person's own alone: never shared (`/api/claims` isn't
+in SharedView's list), never offered to the assistant or connector links, never in digests, reports,
+exports or reminders. Reading them sends nothing anywhere. Amounts are whole cents (US dollars),
+missing where the insurer didn't say. No billing code is ever in the words: only a concept's text or
+display, or a plain sentence for the usual denial reason codes.
+
+| | |
+|---|---|
+| `GET /api/claims?days=730&status=` | `Claim[]` for care in the last `days` days (default 730, at most 3660; claims without a day too), newest care first; `status` one of `PAID`, `PARTLY_PAID`, `DENIED`, `PENDING` (any case; 400 otherwise) |
+| `GET /api/claims/summary` | `ClaimsSummary`: this calendar `year`'s (by day of care) `claims`, `billedCents`, `planPaidCents`, `youOwedCents` and `denied`; `newestDenials` (any year, at most five); `newDenials` (not opened or put away); the `coverage` (`CoverageSummary[]`, current first); `connected` and `lastSyncAt` |
+| `GET /api/claims/{id}` | One `Claim` (404 for none of the person's). Opening it marks it seen (`seenAt`), so a new denial's Right now item goes |
+| `POST /api/claims/{id}/seen` · `POST /api/claims/seen` | Marks one, or every claim, seen → `{ok}` |
+| `POST /api/claims/{id}/dismiss` | Puts it away (`dismissedAt`, and seen) → `Claim` |
+
+`Claim`: `id`, `connectionId`, `type` (`ClaimType`: `MEDICAL`, a professional's claim or a
+hospital's outpatient one; `PHARMACY`; `DENTAL`; `VISION`; `HOSPITAL_STAY`, inpatient institutional),
+`status` (`ClaimStatus`) and `statusText` ("Paid", "Went toward your deductible", "Partly paid",
+"Denied", "Pending"), `serviceDate` and `serviceEnd` (`YYYY-MM-DD`), `provider` (the billing
+provider, else who performed it, else the facility; the pharmacy for a prescription; named by the
+reference's display, a contained resource, or the `Organization`/`Practitioner` read once), `what`
+(the services, or the drug), `diagnoses`, `billedCents` (submitted), `allowedCents` (eligible),
+`planPaidCents` (benefit; else paid to provider and to patient; else the payment), `youOweCents`
+(member liability; else deductible, copay, coinsurance and not covered together), `denialReasons`,
+`notes` (the insurer's `processNote`s), `drug`, `daysSupply` and `fillDate` (prescriptions),
+`insurer`, `claimNumber` (the insurer's unique claim id, to quote when appealing), `processedOn`,
+`lines` (`ClaimLine[]`, each with its `what`, `date`, amounts and `denialReasons`, for claims of more
+than one line), `deniedSeenAt` (a denial: when this server first saw it denied), `seenAt`,
+`dismissedAt`. `CoverageSummary`: `id`, `connectionId`, `insurer`, `plan` (the plan's name, else
+the group's, else the type's words), `kind` ("Medical", "Dental", "Vision", "Pharmacy"),
+`memberSince`, `until`, `active`.
+
+What's read, per connection: `Patient` (only to check it's the person's own), `Coverage?patient=`
+and `ExplanationOfBenefit?patient=&service-date=ge{two years ago}` (where the insurer refuses the
+date, all of them, kept to the same two years here), every page on the same server; then each
+provider or insurer named only by a reference (`Organization/{id}`, `Practitioner/{id}`), once, at
+most 60. Cancelled, draft or entered-in-error claims, and anything about another patient, are left
+out. After a full read, what's no longer there goes.
+
+How a claim's status is worked out: `outcome` `queued` (with no stated adjudication) is pending; a
+claim whose every line was denied (a `denialreason` adjudication, or CARIN's `denied`, with nothing
+paid on it), or denied as a whole, with nothing paid, is denied (so is `outcome` `error` with
+nothing paid); one with some lines denied, or `partiallypaid`, or `outcome` `partial`, is partly
+paid; anything else processed is paid. Denial reasons are the reason's words, else a plain sentence
+for the usual X12 claim adjustment reason codes (16, 18, 22, 26, 27, 29, 31, 50, 55, 96, 97, 109,
+119, 167, 197, 198, 204, 242), else "The insurer didn't say why in words. You can call them and ask
+about this claim".
+
+**New denials.** A claim that's denied and wasn't before (or arrives denied) gets `deniedSeenAt` and
+is news: a Right now item (`CLAIM_DENIED`) and, on the phone, a notification of its own, until it's
+opened, marked seen or put away (30 days at most). At a connection's first import, only denials
+processed (or, without that, cared for) in the last 30 days are news, so years of history don't
+arrive at once. There's no push: the phone asks `GET /api/claims/summary` after each sync, as it does
+for health alerts, and tells each of `newDenials` once (keeping which it told), without the provider
+on a locked screen.
 
 ## Sharing
 
@@ -902,7 +972,7 @@ shared features (and to those the owner has on): `/api/day`, `/api/trends` and `
 `/api/profile` gives only units, time zone, goals and the features shared, and each feature's own
 endpoints need it shared (`/api/series` and `/api/measurements` by their `metric`; photos only with
 `PHOTOS`). `/api/fields` gives only the shared features' fields, without the conditions behind them;
-`/api/conditions` is never shared. Meditation sessions and their summary need `MIND` shared
+`/api/conditions` is never shared, nor are `/api/records` and `/api/claims`. Meditation sessions and their summary need `MIND` shared
 (`/api/meditations/settings` never). A day's `combined` keeps only the readings of shared features.
 Anything else with the header (a change, or `/api/me`, devices and their choices, settings, admin,
 reports, exports) is refused with 403. Shares go to existing accounts by username, and only for the features picked.
@@ -921,6 +991,10 @@ it first. `SIGN_IN` can't be paused (`pausable: false`, and a PUT answers 400). 
 `MealieStatus.paused` and `AiStatus.paused` are true (the apps say so where Mealie and the
 assistant show), and asking for something that would go (a Mealie recipe, the assistant, Home
 Assistant's state) answers that it "is paused in Settings › Where your data goes".
+
+`INSURER` ("Your insurer": "Anthem, for your claims") is listed only while an insurer is connected
+(with access): its `hosts` are the insurer's API, and its `setUp` is `records`. Medical records'
+`HEALTH_RECORDS` counts portals alone.
 
 The `note` also says that the guided meditations' voices were recorded once, ahead of time, and
 are played from this server: no voice service is ever contacted (see Meditation).
@@ -998,6 +1072,15 @@ JWK Set URL to register; `recordKeys` lists the published keys as `RecordKeyInfo
 `createdAt`, `current`, and for a replaced key `publishedUntil`), never a key itself.
 `POST /api/admin/records/keys` makes a new key to sign with → `RecordKeyInfo[]`: the one before stops
 signing but stays in the JWK Set for 30 days, so setups under way keep working. Admins only.
+
+**Anthem** (Admin › Medical records › Anthem; `ServerSettings.records.anthem`: `enabled`, `clientId`,
+`auth` (`KEY` or `SECRET`, as above; Anthem takes `client_secret_basic`, `client_secret_post` and
+`private_key_jwt`), and `fhirBaseUrl`). The secret goes in `SettingsChange.recordSecrets.ANTHEM`.
+`AdminSettings.recordPresets` (`RecordPreset`: `provider`, `label`, `organization`, `fhirBaseUrl`)
+offers Anthem's production (Anthem Blue Cross and Blue Shield) and sandbox addresses; the address
+must be `https://` (a slash at the end is dropped), and turning it on needs one (400 otherwise).
+`recordsRedirectUri` is the redirect URI to register; `recordsJwksUrl` the JWK Set URL, with the key.
+From the environment: `SAMH_ANTHEM_CLIENT_ID`, `SAMH_ANTHEM_CLIENT_SECRET`, `SAMH_ANTHEM_FHIR_URL`.
 
 **USDA's food list on this server** (Admin › Food search; `ServerSettings.usdaLocal`: `use`,
 `packaged`, `autoUpdate`). With `use` and a copy here, food searches and barcodes are answered from

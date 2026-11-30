@@ -82,3 +82,34 @@ fun Route.recordsRoutes(services: Services) {
         }
     }
 }
+
+/**
+ * An insurer's claims (docs/API.md, "Claims"): the person's own only. Never shared: /api/claims isn't
+ * in SharedView's list, so a request viewing someone else's data is refused. Reading sends nothing anywhere.
+ */
+fun Route.claimsRoutes(services: Services) {
+    val claims = services.medicalRecords.claims
+    fun ApplicationCall.id() = parameters["id"] ?: throw ApiError.notFound()
+
+    route("/api/claims") {
+        get {
+            val user = call.requireUser(services)
+            val q = call.request.queryParameters
+            val status = q["status"]?.takeIf { it.isNotBlank() }?.let { s ->
+                com.health.api.ClaimStatus.entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: throw ApiError.badRequest("No such status")
+            }
+            call.respond(claims.list(user.id, q["days"]?.toIntOrNull(), status))
+        }
+        get("/summary") { call.respond(claims.summary(call.requireUser(services).id)) }
+        post("/seen") {
+            claims.seen(call.requireUser(services).id, null)
+            call.respond(mapOf("ok" to true))
+        }
+        get("/{id}") { call.respond(claims.open(call.requireUser(services).id, call.id())) }
+        post("/{id}/seen") {
+            claims.seen(call.requireUser(services).id, call.id())
+            call.respond(mapOf("ok" to true))
+        }
+        post("/{id}/dismiss") { call.respond(claims.dismiss(call.requireUser(services).id, call.id())) }
+    }
+}

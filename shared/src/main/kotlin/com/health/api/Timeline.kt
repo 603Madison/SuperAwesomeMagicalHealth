@@ -50,6 +50,8 @@ enum class TimelineKind {
     CYCLE_DAY,
     PHOTO,
     HEALTH_ALERT,
+    /** A claim the insurer denied, on the day of the care it was for (Claims.kt). Never shared. */
+    CLAIM,
     OTHER,
 }
 
@@ -97,6 +99,8 @@ enum class NowKind {
     HEALTH_ALERT,
     /** The evening's wind-down time: a guided meditation to start. */
     WIND_DOWN,
+    /** A claim the insurer newly denied, not opened or put away yet. Never shared. */
+    CLAIM_DENIED,
     OTHER,
 }
 
@@ -107,7 +111,7 @@ data class NowAction(
     val label: String,
     /** What it does: one of the keys below. */
     val action: String,
-    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "alertId", "meditationId". */
+    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "alertId", "meditationId", "claimId". */
     val ids: Map<String, String> = emptyMap(),
 ) {
     companion object {
@@ -127,6 +131,8 @@ data class NowAction(
         const val ALERT_OPEN = "alert.open"
         /** Opens a guided meditation, ready to start ([ids]: meditationId). */
         const val MEDITATION_OPEN = "meditation.open"
+        /** Opens a claim (GET /api/claims/{claimId}, which marks it seen) ([ids]: claimId). */
+        const val CLAIM_OPEN = "claim.open"
     }
 }
 

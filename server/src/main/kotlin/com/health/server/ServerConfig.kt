@@ -59,6 +59,9 @@ data class ServerConfig(
             "SAMH_EPIC_CLIENT_SECRET",
             "SAMH_ATHENA_CLIENT_ID",
             "SAMH_ATHENA_CLIENT_SECRET",
+            "SAMH_ANTHEM_CLIENT_ID",
+            "SAMH_ANTHEM_CLIENT_SECRET",
+            "SAMH_ANTHEM_FHIR_URL",
         )
     }
 }

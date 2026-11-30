@@ -418,6 +418,26 @@ object Schema {
             PRIMARY KEY (place, date)
         );
         """,
+        // Claims and coverage from a connected insurer (records/Claims.kt), sealed like a record's
+        // items. In the clear only what finding them needs: the day of care, and when a denial was
+        // first seen here, opened or put away (for Today's Right now and the phone's notification).
+        """
+        CREATE TABLE record_claims (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            connection_id TEXT NOT NULL REFERENCES record_connections(id) ON DELETE CASCADE,
+            source_key TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            date TEXT,
+            notice_at INTEGER,
+            seen_at INTEGER,
+            dismissed_at INTEGER,
+            data TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            UNIQUE (user_id, connection_id, source_key)
+        );
+        CREATE INDEX record_claims_user ON record_claims(user_id, kind, date);
+        """,
     )
 
     fun migrate(db: Database) = db.blockingTx {

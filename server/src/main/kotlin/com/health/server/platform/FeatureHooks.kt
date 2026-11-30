@@ -23,6 +23,9 @@ import java.time.LocalDate
 interface FeatureHooks {
     val module: Module?
 
+    /** Only ever for the person's own account: never asked for someone viewing a share (health alerts, claims). */
+    val ownOnly: Boolean get() = false
+
     /** Lines for the week [from]..[to] (Monday to Sunday), against the week before. */
     suspend fun digest(userId: String, profile: Profile, from: LocalDate, to: LocalDate): DigestSection? = null
 

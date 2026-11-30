@@ -15,6 +15,8 @@ enum class DataPath {
     USDA_FOODS,
     /** Connected medical records (Epic patient portals). */
     HEALTH_RECORDS,
+    /** A connected health insurer (Anthem), for claims and coverage. */
+    INSURER,
 }
 
 @Serializable

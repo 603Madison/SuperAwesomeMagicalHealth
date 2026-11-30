@@ -19,7 +19,8 @@ export type RecordSecrets = Partial<Record<RecordProvider, string>>;
 
 const NONE: RecordsSettings = { epic: { enabled: false, clientId: "" }, athena: { enabled: false, clientId: "" } };
 
-const SYSTEMS: { id: RecordProvider; key: keyof RecordsSettings; label: string; help: string }[] = [
+// Anthem (RecordsSettings.anthem) is still to come here: a placeholder leaves it out.
+const SYSTEMS: { id: RecordProvider; key: "epic" | "athena"; label: string; help: string }[] = [
   { id: "EPIC", key: "epic", label: "Epic (MyChart)", help: "Hospitals and health systems on Epic, like Mass General Brigham" },
   { id: "ATHENA", key: "athena", label: "athenahealth", help: "Practices on athenahealth, where people choose theirs as they sign in" },
 ];

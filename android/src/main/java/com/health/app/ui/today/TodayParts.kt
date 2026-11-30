@@ -334,6 +334,8 @@ fun nowIcon(kind: NowKind): ImageVector = when (kind) {
     NowKind.VOICE_PRACTICE_DUE -> Icons.Rounded.Mic
     NowKind.HEALTH_ALERT -> Icons.Rounded.MonitorHeart
     NowKind.WIND_DOWN -> Icons.Rounded.Bedtime
+    // Placeholder until the Claims page picks its own.
+    NowKind.CLAIM_DENIED -> Icons.Rounded.Schedule
     NowKind.OTHER -> Icons.Rounded.Schedule
 }
 

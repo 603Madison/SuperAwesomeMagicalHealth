@@ -34,6 +34,8 @@ const PAGES: Record<AppPage, { path: string; name: string }> = {
   DEVICES: { path: "/devices", name: "Devices" },
   ALERTS: { path: "/alerts", name: "Health alerts" },
   MEDITATION: { path: "/meditation", name: "Meditation" },
+  // Placeholder until the Claims page is built.
+  CLAIMS: { path: "/records", name: "Claims" },
 };
 
 /** The feature each page needs shared, for someone viewing a share (Summary.kt's AppPage.module). */
