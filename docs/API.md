@@ -784,9 +784,10 @@ Body measurements are `Metric.WAIST`, `HIPS`, `CHEST`, `BUST`, `UNDERBUST`, `SHO
 | `GET /api/photos/{id}/image` · `GET /api/photos/{id}/thumb` | The picture (`Cache-Control: private, no-store`) |
 | `PUT /api/photos/{id}` · `DELETE /api/photos/{id}` | `Photo` |
 
-Photos are re-encoded on upload (dropping location and camera details), encrypted in the data
-folder, never shown to AI connectors or the assistant, and seen by a share only if it includes
-`PHOTOS`.
+Photos are re-encoded on upload (dropping location and camera details) in memory (never in
+temporary files), sealed into files in the data folder (AES-256-GCM, picture and thumbnail each
+bound to the photo), never shown to AI connectors or the assistant, and seen by a share only if it
+includes `PHOTOS`.
 
 ### Export to other apps
 
@@ -1066,6 +1067,17 @@ may read (and, for `MCP_WRITE`, log to). `tools/list` describes each tool.
 `POST /api/admin/users/{id}/password`, `DELETE /api/admin/users/{id}/sessions`,
 `GET/PUT /api/admin/settings`, `POST /api/admin/oidc/test`, `POST /api/admin/orchestrator/test`
 `{url}` → `{ok, message}` (whether an orchestrator answers there).
+
+**Security and backups** (Admin › Security). Admins only; none of it shows anyone's data.
+
+| | |
+|---|---|
+| `GET /api/admin/security` | `SecurityStatus`: `databaseEncrypted`, `cipher` ("SQLCipher 4 (AES-256, HMAC-SHA512)"), `keySource` (`data-folder`, `key-file` or `environment`), `line` (what Admin shows: "Database encrypted · key from …", or why not), `warnings` (why it isn't encrypted yet, in plain words), `unencryptedCopyUntil` (when the plain copy kept from before encryption is shredded, while it's there), `photosSealed` |
+| `DELETE /api/admin/security/unencrypted-copy` | Shreds that plain copy now → `SecurityStatus`; 404 when there's none |
+| `GET /api/admin/backup` | An encrypted backup: a zip of `backup.json` (`BackupManifest`: `format` "samh-backup", `version`, `server`, `createdAt`, `schema`, `cipher`, `keyId`, `photos`; nothing personal), `samh.db` (a consistent copy of the whole database, `VACUUM INTO` an encrypted file, checked, even if the one in use isn't encrypted yet) and `photos/…` (the sealed photo files as they are). Never the key (`secret.key`) or `usda-foods.db`. 409 if the data folder hasn't room for the copy |
+
+`keyId` is derived from the server's key and tells nothing about it; `samh-server restore-backup
+<file>` checks it before restoring (README › Backups).
 
 **Medical records' key** (Admin › Medical records › Epic). `AdminSettings.recordsJwksUrl` is the
 JWK Set URL to register; `recordKeys` lists the published keys as `RecordKeyInfo` (`kid`,

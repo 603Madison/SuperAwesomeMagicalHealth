@@ -1,7 +1,7 @@
 import type {
   AdminSettings, AuthConfig, CheckIn, DayFeed, DaySummary, Device, Food, FoodDay, FoodEntry, FoodSearch, FoodSuggestions, Meal, Metric, Nutrients,
   OidcSettings, Point, Profile, Sample, ServerSettings, SessionInfo, SleepSummary, Trends, User, WaterEntry, Workout,
-  ContinenceEntry, ContinenceSummary, ContinenceWearing, ContinenceDiary, MealiePlan, MealieRecipes, MealieStatus, ShoppingList, ProductStats, CrisisResource, CycleDay, CycleOverview, DoseLog, JournalEntry, LabResult, Medication, MedsDay, MedsHistory, RecordProvider, UsdaLocalStatus,
+  ContinenceEntry, ContinenceSummary, ContinenceWearing, ContinenceDiary, MealiePlan, MealieRecipes, MealieStatus, ShoppingList, ProductStats, CrisisResource, CycleDay, CycleOverview, DoseLog, JournalEntry, LabResult, Medication, MedsDay, MedsHistory, RecordProvider, SecurityStatus, UsdaLocalStatus,
   HealthRecords, RecordAuthorize, RecordConnect, RecordConnection, RecordItem, RecordKeyInfo, RecordKind, RecordOrganization,
   MindSummary, MindfulnessSession, Meditation, MeditationSession, MeditationSettings, MeditationSummary, Module, MoodEntry, ScreenerDefinition, ScreenerResult,
   Appointment, BloodPressure, Digest, DoseChange, Drink, DrinksDay, DrinksSummary, Contraction, Feed, GlucoseReading, Habit,
@@ -557,4 +557,8 @@ export const api = {
   downloadUsdaLocal: () => post<UsdaLocalStatus>("/api/admin/usda-local/download"),
   checkUsdaLocal: () => post<UsdaLocalStatus>("/api/admin/usda-local/check"),
   removeUsdaLocal: () => del<UsdaLocalStatus>("/api/admin/usda-local"),
+  // Admin › Security: the database's encryption, and encrypted backups.
+  security: () => get<SecurityStatus>("/api/admin/security"),
+  shredUnencryptedCopy: () => del<SecurityStatus>("/api/admin/security/unencrypted-copy"),
+  downloadBackup: () => download("/api/admin/backup", `samh-backup-${new Date().toISOString().slice(0, 10)}.zip`),
 };

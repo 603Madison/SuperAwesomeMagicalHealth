@@ -25,6 +25,12 @@ object Images {
     const val THUMB_SIDE = 400
     private const val MAX_PIXELS = 60_000_000L
 
+    init {
+        // ImageIO would otherwise copy each picture it reads or writes to a temporary file
+        // (java.io.tmpdir), unsealed, while it works: keep that in memory.
+        ImageIO.setUseCache(false)
+    }
+
     class Processed(val jpeg: ByteArray, val thumb: ByteArray, val width: Int, val height: Int)
 
     enum class Format { JPEG, PNG, WEBP }

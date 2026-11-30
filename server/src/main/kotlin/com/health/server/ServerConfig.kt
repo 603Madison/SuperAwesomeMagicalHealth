@@ -20,6 +20,13 @@ data class ServerConfig(
     val overrides: Map<String, String> = emptyMap(),
     /** Lets webhooks, Mealie and push reach the server's own loopback: for tests only (never from the environment). */
     val outboundLoopback: Boolean = false,
+    /**
+     * A secret from outside the data folder (SAMH_KEY_FILE, or SAMH_KEY) that locks this server's
+     * key, so the data folder alone opens nothing; null keeps the key in the data folder.
+     */
+    val externalKey: com.health.server.db.ExternalKey? = null,
+    /** Whether the database is encrypted on disk (on unless SAMH_ENCRYPT_DATABASE=false; an encrypted one stays encrypted). */
+    val encryptDatabase: Boolean = true,
 ) {
     val databaseFile: File get() = File(dataDir, "samh.db")
     val secretKeyFile: File get() = File(dataDir, "secret.key")
@@ -36,6 +43,8 @@ data class ServerConfig(
             // A placeholder copied from an example is known to everyone: a password is made instead.
             adminPassword = env["SAMH_ADMIN_PASSWORD"]?.ifBlank { null }?.takeUnless { it.trim().lowercase() in PLACEHOLDER_PASSWORDS },
             overrides = env.filterKeys { it in OVERRIDES }.filterValues { it.isNotBlank() },
+            externalKey = com.health.server.db.ExternalKey.fromEnvironment(env),
+            encryptDatabase = env["SAMH_ENCRYPT_DATABASE"]?.trim()?.lowercase() !in setOf("0", "false", "no", "off"),
         )
 
         /** Example passwords that must never become the admin's. */

@@ -65,6 +65,8 @@ class Services(
     usdaFreeSpace: (() -> Long)? = null,
     /** How SuperAwesomeMagicalOrchestrator's published keys are fetched (a stand-in in tests); null: with [http]. */
     orchestratorFetch: (suspend (url: String) -> String)? = null,
+    /** How the database is kept on disk (encrypted), from [open]; a test database in memory otherwise. */
+    val atRest: com.health.server.db.AtRest = com.health.server.db.AtRest.memory(),
 ) : AutoCloseable {
     val users = UserStore(db, passwords, clock)
     val sessions = SessionStore(db, clock)
@@ -225,9 +227,13 @@ class Services(
     /** Medical records from patient portals (records/). */
     val medicalRecords: com.health.server.records.RecordsService by lazy { com.health.server.records.RecordsService(this, recordsUrls) }
 
+    /** Admin › Security's encrypted backups. */
+    val backups: com.health.server.db.Backups by lazy { com.health.server.db.Backups(config.dataDir, db, box, clock) }
+
     override fun close() {
         usdaLocal.local.close()
         db.close()
+        atRest.close()
     }
 
     companion object {
@@ -243,15 +249,25 @@ class Services(
             runCatching { java.nio.file.Files.setPosixFilePermissions(path, java.nio.file.attribute.PosixFilePermissions.fromString(permissions)) }
         }
 
-        /** Opens the data folder and database. */
-        fun open(config: ServerConfig): Services {
+        /**
+         * Opens the data folder, its key and the database, encrypted on disk (db/AtRest.kt).
+         * [serving]: the server itself is starting (not a command-line tool), so a database from
+         * before encryption is encrypted now, once a copy is checked.
+         */
+        fun open(config: ServerConfig, serving: Boolean = false, hooks: com.health.server.db.AtRest.Hooks = com.health.server.db.AtRest.Hooks()): Services {
             config.dataDir.mkdirs()
             // Only this server's own user may read the data folder (on systems that have such permissions).
             ownerOnly(config.dataDir.toPath(), "rwx------")
-            val db = Database.file(config.databaseFile.path)
+            val opened = com.health.server.db.AtRest.open(config, encryptExisting = serving, hooks = hooks)
             ownerOnly(config.databaseFile.toPath(), "rw-------")
-            Schema.migrate(db)
-            return Services(config, db, SecretBox.fromFile(config.secretKeyFile))
+            try {
+                Schema.migrate(opened.db)
+            } catch (e: Throwable) {
+                opened.db.close()
+                opened.atRest.close()
+                throw e
+            }
+            return Services(config, opened.db, opened.keys.box, atRest = opened.atRest)
         }
     }
 

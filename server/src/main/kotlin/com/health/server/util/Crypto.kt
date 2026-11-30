@@ -132,6 +132,9 @@ class SecretBox(private val key: ByteArray) {
 
     fun verifySignature(text: String, signature: String): Boolean = secureEquals(sign(text), signature)
 
+    /** A separate 32-byte key for [purpose] (the database's own key), derived from the main one. */
+    fun derive(purpose: String): ByteArray = hmac(key, purpose.toByteArray())
+
     private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
         Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data)
 

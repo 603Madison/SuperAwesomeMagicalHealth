@@ -8,6 +8,7 @@ import { Button, errorToast, Field, Menu, Modal, PageHeader, Spinner, toast, Tog
 import { AiAdminCard } from "./Assistant";
 import { RecordsAdmin, type RecordSecrets } from "./AdminRecords";
 import { FoodSearchPanel } from "./AdminFood";
+import { SecurityPanel } from "./AdminSecurity";
 
 export function Admin() {
   return (
@@ -17,6 +18,7 @@ export function Admin() {
         <h2>People</h2>
         <Users />
       </section>
+      <SecurityPanel />
       <AiAdminCard />
       <FoodSearchPanel />
       <ServerPanels />

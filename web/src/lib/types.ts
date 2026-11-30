@@ -815,6 +815,20 @@ export interface UsdaLocalStatus {
   allDisk: number;
 }
 
+/** GET /api/admin/security: how the data is kept on disk (the server's SecurityStatus). Times in ms. */
+export interface SecurityStatus {
+  databaseEncrypted: boolean;
+  cipher?: string | null;
+  /** "data-folder", "key-file" or "environment"; null for a test server in memory. */
+  keySource?: string | null;
+  /** "Database encrypted · key from …", or what's wrong. */
+  line: string;
+  warnings?: string[];
+  /** The unencrypted copy from before encryption is shredded after this. */
+  unencryptedCopyUntil?: number | null;
+  photosSealed?: boolean;
+}
+
 export interface AdminSettings {
   settings: ServerSettings;
   oidcClientSecretSet: boolean;
