@@ -17,9 +17,11 @@ import type {
   NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback,
   AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
   SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone, OwnKeySetup, OwnKeyStatus,
+  HaConfirm, HaInfo, HaPairRequest, HaPairingCode, HaPause, HaSettingsChange, HaStatus,
 } from "./types";
 import { lockKindOf, lockedText, type LockKind } from "./ownKey";
 import { viewingOwner } from "./viewing";
+import { ROLE_HEADER, TERM_HEADER, hearTerm, standbyOf, termHeaders, type Standby } from "./ha";
 
 /** Secrets for PUT /api/admin/settings (the server's SettingsChange): never sent back, only set. */
 export interface SettingsSecrets {
@@ -44,6 +46,31 @@ export class LockedError extends ApiError {
   constructor(public kind: LockKind, body?: unknown) {
     super(423, lockedText(kind), body);
   }
+}
+
+/**
+ * A change sent to the standby server (409, code "standby"): it's made on the main
+ * ([standby].main, when known), or, while a main hands over, in a moment. errorToast offers the main.
+ */
+export class StandbyError extends ApiError {
+  constructor(public standby: Standby, body?: unknown) {
+    super(409, standby.message, body);
+  }
+}
+
+/**
+ * Told the role each answer says (X-SAMH-Role; null: not paired), and when a change was refused
+ * as on a standby, so the app can ask /api/ha again when it isn't what it knew.
+ */
+let onRole: ((role: string | null, refused: boolean) => void) | null = null;
+export function setRoleHandler(handler: (role: string | null, refused: boolean) => void) {
+  onRole = handler;
+}
+
+/** What every answer says about high availability: the term to send back from now on, and the role. */
+function heard(response: Response) {
+  hearTerm(response.headers.get(TERM_HEADER));
+  onRole?.(response.headers.get(ROLE_HEADER), false);
 }
 
 /** Whether [e] is a sealed area that didn't open, and which kind. */
@@ -93,7 +120,8 @@ export const photoUrl = (id: string, thumb = false) => `/api/photos/${encodeURIC
  */
 export async function sharedPhotoBlobUrl(id: string, thumb: boolean): Promise<string> {
   const owner = viewingOwner();
-  const response = await fetch(photoUrl(id, thumb), { credentials: "same-origin", headers: owner ? { "X-SAMH-View": owner } : {} });
+  const response = await fetch(photoUrl(id, thumb), { credentials: "same-origin", headers: { ...termHeaders(), ...(owner ? { "X-SAMH-View": owner } : {}) } });
+  heard(response);
   if (!response.ok) throw new ApiError(response.status, `The server answered ${response.status}`);
   return URL.createObjectURL(await response.blob());
 }
@@ -105,7 +133,8 @@ export async function sharedPhotoBlobUrl(id: string, thumb: boolean): Promise<st
 type Whose = "auto" | "own" | "shown";
 
 async function request<T>(method: string, path: string, body?: unknown, whose: Whose = "auto"): Promise<T> {
-  const headers: Record<string, string> = {};
+  // The highest term heard from a paired server: an old main that hears of a newer one steps down.
+  const headers: Record<string, string> = termHeaders();
   // Every change carries this header, which other sites' pages can't send.
   if (method !== "GET") headers["X-SAMH"] = "1";
   // Viewing someone's shared data: reads of their data say whose, and nothing of theirs can change.
@@ -128,10 +157,17 @@ async function request<T>(method: string, path: string, body?: unknown, whose: W
   } catch {
     throw new ApiError(0, "Can't reach the server");
   }
+  heard(response);
   const text = await response.text();
   const data = text ? safeJson(text) : null;
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("/api/auth/")) onSignedOut?.();
+    // The standby: changes are made on the main.
+    const standby = standbyOf(response.status, data);
+    if (standby) {
+      onRole?.(response.headers.get(ROLE_HEADER), true);
+      throw new StandbyError(standby, data);
+    }
     const lock = lockKindOf(response.status, data);
     if (lock) {
       if (lock === "locked") onLocked?.();
@@ -155,10 +191,11 @@ function safeJson(text: string): unknown {
 async function download(path: string, name: string): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(path, { credentials: "same-origin" });
+    response = await fetch(path, { credentials: "same-origin", headers: termHeaders() });
   } catch {
     throw new ApiError(0, "Can't reach the server");
   }
+  heard(response);
   if (!response.ok) {
     const data = safeJson(await response.text());
     const lock = lockKindOf(response.status, data);
@@ -644,4 +681,17 @@ export const api = {
   autoBackups: () => get<BackupStatus>("/api/admin/backups"),
   saveAutoBackups: (schedule: BackupSchedule) => put<BackupStatus>("/api/admin/backups", schedule),
   backUpNow: () => post<BackupStatus>("/api/admin/backups/run"),
+  /** High availability: which server this is (no sign-in needed). */
+  ha: () => get<HaInfo>("/api/ha"),
+  /** Admin › Server › High availability. */
+  haStatus: () => get<HaStatus>("/api/admin/ha"),
+  haPairingCode: () => post<HaPairingCode>("/api/admin/ha/pairing-code"),
+  /** Everything on this server is replaced by the main's: [confirm] must be true. */
+  haPair: (request: HaPairRequest) => post<HaStatus>("/api/admin/ha/pair", request),
+  /** On a standby; 409 main_unreachable unless [force]. */
+  haPromote: (body: HaConfirm) => post<HaStatus>("/api/admin/ha/promote", body),
+  haMakeStandby: () => post<HaStatus>("/api/admin/ha/make-standby", { confirm: true } satisfies HaConfirm),
+  haPause: (paused: boolean) => post<HaStatus>("/api/admin/ha/pause", { paused } satisfies HaPause),
+  haUnpair: () => post<HaStatus>("/api/admin/ha/unpair", { confirm: true } satisfies HaConfirm),
+  haSettings: (change: HaSettingsChange) => put<HaStatus>("/api/admin/ha/settings", change),
 };

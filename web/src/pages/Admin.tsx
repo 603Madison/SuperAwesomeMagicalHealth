@@ -11,6 +11,7 @@ import { AiAdminCard } from "./Assistant";
 import { RecordsAdmin, type RecordSecrets } from "./AdminRecords";
 import { FoodSearchPanel } from "./AdminFood";
 import { SecurityPanel } from "./AdminSecurity";
+import { HighAvailabilityPanel } from "./AdminHa";
 
 export function Admin() {
   return (
@@ -303,6 +304,9 @@ function ServerForm({ initial, onSaved }: { initial: AdminSettings; onSaved: (s:
             refused={httpsRefused} lockedNote={lockedNote} />
         </div>
       </section>
+
+      {/* Server › High availability: saved on its own, control by control. */}
+      <HighAvailabilityPanel />
 
       <section className="panel">
         <h2>Mail</h2>

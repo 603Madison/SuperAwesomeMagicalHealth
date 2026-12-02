@@ -1,4 +1,5 @@
 import { DUCK_DB, FADE_IN_S, FADE_OUT_S, LEVEL_DB, dbToGain, staleClips, type Background, type BackgroundLevel, type ClipToLoad } from "./meditation";
+import { TERM_HEADER, hearTerm, termHeaders } from "./ha";
 import { chime } from "./speech";
 import type { Meditation } from "./types";
 
@@ -39,7 +40,8 @@ export async function clipBytes(path: string): Promise<ArrayBuffer> {
   const abort = new AbortController();
   const timer = window.setTimeout(() => abort.abort(), CLIP_TIMEOUT_MS);
   try {
-    const response = await fetch(path, { credentials: "same-origin", signal: abort.signal });
+    const response = await fetch(path, { credentials: "same-origin", signal: abort.signal, headers: termHeaders() });
+    hearTerm(response.headers.get(TERM_HEADER));
     if (!response.ok) throw new Error(`The server answered ${response.status}`);
     if (cache && !navigator.serviceWorker?.controller) await cache.put(path, response.clone()).catch(() => undefined);
     return await response.arrayBuffer();

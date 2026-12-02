@@ -311,7 +311,8 @@ input:not([type="checkbox"]):not([type="range"]):focus, select:focus, textarea:f
 .menu-back { color: var(--primary); font-weight: var(--w-semibold); }
 .menu-more { flex: 0 !important; color: var(--faint); }
 
-.toasts { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+/* As wide as the longest toast (up to the toast's own limit), not half the screen from left: 50%. */
+.toasts { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 70; width: max-content; max-width: min(560px, 92vw); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast { background: var(--text); color: var(--bg); padding: 12px 20px; border-radius: 12px; box-shadow: var(--shadow); font-size: 0.9rem; font-weight: var(--w-medium); animation: rise 0.2s ease-out; max-width: min(560px, 92vw); }
 .toast-error { background: var(--danger-container); color: #ffdad6; }
 @media (prefers-color-scheme: light) { :root:not([data-scheme="dark"]) .toast-error { color: #410002; } }
@@ -558,8 +559,9 @@ button.insight-main:focus-visible { outline: 2px solid var(--primary); outline-o
 .idea-chip-add:disabled { opacity: 0.6; cursor: default; }
 .for-you-more { align-self: flex-start; margin-left: 2px; }
 .toast.has-action { display: flex; align-items: center; gap: 14px; pointer-events: auto; padding-right: 10px; }
-.toast-action { border: 0; background: none; color: var(--primary-container); font: inherit; font-weight: var(--w-semibold); cursor: pointer; padding: 6px 8px; border-radius: 8px; }
-.ideas-card .row-sub { white-space: normal; }
+.toast-action { border: 0; background: none; color: var(--primary-container); font: inherit; font-weight: var(--w-semibold); cursor: pointer; padding: 6px 8px; border-radius: 8px; white-space: nowrap; flex: none; }
+/* On an error's red, the action takes the toast's own colour, underlined (purple on red doesn't read). */
+.toast-error .toast-action { color: inherit; text-decoration: underline; text-underline-offset: 3px; }.ideas-card .row-sub { white-space: normal; }
 .ideas-card .nowrap { white-space: nowrap; }
 @media (max-width: 600px) {
   .idea-chips { padding-left: 6px; }
@@ -2665,3 +2667,63 @@ a.claims-row:hover { background: var(--surface-2); }
 .source-sub.share-key-note { display: block; margin-top: 4px; }
 .share-key-note svg { display: inline; vertical-align: -1px; margin-right: 4px; }
 .day-locked { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; }
+
+/* High availability: the standby banner (every page on the standby server). */
+.standby-banner {
+  display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border-radius: 18px;
+  margin: 20px auto 0; width: min(1116px, calc(100% - 64px)); box-sizing: border-box;
+  background: color-mix(in srgb, var(--c1) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c1) 26%, transparent);
+}
+.standby-banner-icon { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--primary-container); color: var(--on-primary-container); }
+.standby-banner-text { flex: 1; min-width: 0; }
+.standby-banner-title { margin: 0 0 4px; font-size: 1rem; }
+.standby-banner-text p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+.standby-banner-btn { flex: none; align-self: center; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 760px) {
+  .standby-banner { margin: 16px auto 0; width: calc(100% - 36px); flex-wrap: wrap; }
+  .standby-banner-btn { width: 100%; justify-content: center; }
+}
+
+/* Admin › Server › High availability. */
+.ha-panel h3 { margin: 22px 0 8px; font-size: 1rem; }
+.ha-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ha-head h2 { margin: 0; }
+.ha-role { margin: 4px 0 0; }
+.ha-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.ha-bar span { display: block; height: 100%; border-radius: 4px; background: var(--primary); transition: width 0.6s ease; }
+.ha-countdown {
+  margin: 12px 0; padding: 14px 16px; border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 10px;
+  background: color-mix(in srgb, var(--danger) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.ha-countdown-line { display: flex; align-items: center; gap: 8px; color: var(--danger); font-variant-numeric: tabular-nums; }
+.ha-countdown .ha-bar span { background: var(--danger); }
+.ha-countdown p { margin: 0; }
+.ha-copy { margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.ha-copy p { margin: 0; }
+.ha-facts { margin: 14px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+.ha-facts > div { min-width: 0; }
+.ha-facts dt { font-size: 0.78rem; color: var(--faint); font-weight: var(--w-semibold); letter-spacing: 0.02em; }
+.ha-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.ha-facts code { font-size: 0.88rem; }
+.ha-warning { display: flex; align-items: flex-start; gap: 10px; margin: 0; }
+.ha-warning svg { flex: none; margin-top: 2px; }
+.ha-problem { display: flex; flex-direction: column; gap: 6px; }
+.ha-problem p { margin: 0; }
+.ha-problem ol { margin: 4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.ha-code { display: flex; flex-direction: column; gap: 10px; }
+.ha-code p { margin: 0; }
+.ha-code-value { align-self: flex-start; padding: 12px 18px; border-radius: var(--radius-sm); background: var(--card); box-shadow: inset 0 0 0 1px var(--outline); }
+.ha-code-value code { font-size: 1.6rem; letter-spacing: 0.14em; font-family: ui-monospace, "SF Mono", Menlo, monospace; user-select: all; }
+.ha-reports, .ha-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ha-reports li { border-top: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); padding: 10px 0; }
+.ha-reports summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ha-report-when, .ha-event-when { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.ha-report-line { flex-basis: 100%; }
+.ha-conflicts { margin-top: 8px; font-size: 0.88rem; }
+.ha-conflicts td { white-space: nowrap; }
+.ha-events li { display: grid; grid-template-columns: 11.5em minmax(0, 1fr); gap: 4px 14px; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); }
+.ha-event-text { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .ha-facts { grid-template-columns: minmax(0, 1fr); }
+  .ha-events li { grid-template-columns: minmax(0, 1fr); }
+}

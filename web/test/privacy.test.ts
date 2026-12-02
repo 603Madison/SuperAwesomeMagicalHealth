@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ADMIN_SET_SHOWN_MS, NOTHING_LEAVES, adminSetText, countText, pausedToast, privacyLine, setUpPage, setUpSection, stateText, switchable, withPaused } from "../src/lib/privacy.ts";
+import { ADMIN_SET_SHOWN_MS, NOTHING_LEAVES, adminSetText, countText, fixedText, pausedToast, privacyLine, setUpPage, setUpSection, stateText, switchable, withPaused } from "../src/lib/privacy.ts";
 import type { DataDestination, DataMap, DataPath, DataPathState } from "../src/lib/types.ts";
 
 function way(path: DataPath, state: DataPathState, change: Partial<DataDestination> = {}): DataDestination {
@@ -79,6 +79,21 @@ test("You's line: how many ways out are on and paused; signing in isn't counted"
   assert.equal(privacyLine({ destinations: [] }), "Nothing leaves this server right now");
   assert.equal(NOTHING_LEAVES, "Nothing leaves this server right now.");
   assert.equal(privacyLine({ destinations: [way("MEALIE", "ON"), way("WEBHOOKS", "ON")] }), "2 ways out on · everything else stays on your server");
+});
+
+test("your other server (high availability): always on, said why, and where things stay", () => {
+  const other = way("OTHER_SERVER", "ON", { pausable: false, name: "Your other server (standby)" });
+  assert.equal(switchable(other), false);
+  assert.equal(stateText(other), "Always on");
+  assert.equal(fixedText(other), "It's this server's own copy, kept by its admin, so it can't be paused for one person.");
+  assert.equal(fixedText(way("SIGN_IN", "ON", { pausable: false })), "It's how you get in, so it can't be paused.");
+  assert.equal(fixedText(way("MEALIE", "ON")), null);
+  assert.equal(fixedText(way("EMAIL", "ON", { pausable: false })), "This one can't be paused.");
+  assert.equal(privacyLine({ destinations: [other] }), "Nothing leaves your two servers right now");
+  assert.equal(privacyLine({ destinations: [other, way("MEALIE", "ON")] }), "1 way out on · everything else stays on your two servers");
+  // Pausing it is never offered, even if asked.
+  const both: DataMap = { destinations: [other], note: "" };
+  assert.deepEqual(withPaused(both, "OTHER_SERVER", true), both);
 });
 
 test("what the toast says", () => {

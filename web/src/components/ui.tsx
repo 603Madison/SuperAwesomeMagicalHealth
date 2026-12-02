@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, CirclePause, KeyRound, LockKeyhole, X } from "lucide-react";
 import { create } from "zustand";
-import { lockOf } from "../lib/api";
+import { lockOf, StandbyError } from "../lib/api";
+import { mainLink } from "../lib/ha";
 import { localInput } from "../lib/format";
 import { backFor, badgeText } from "../lib/nav";
 import { LOCKED_SAVE_TEXT, lockKindOfMessage, lockedText, type LockKind } from "../lib/ownKey";
@@ -271,6 +272,11 @@ function dismissToast(id: number) {
 export function errorToast(e: unknown) {
   // Saving something locked with the person's own key, from a sign-in that doesn't have it yet: say why, and the way on.
   if (lockOf(e) === "locked") return toast(LOCKED_SAVE_TEXT, "error", { label: "Recovery key", run: () => session.askForKey() });
+  // The standby: the change is made on the main, opened at the same page in a new tab (what was typed stays here to copy).
+  if (e instanceof StandbyError) {
+    const link = mainLink(e.standby.main, window.location);
+    return toast(e.message, "error", link ? { label: "Open the main", run: () => { window.open(link, "_blank", "noopener"); } } : undefined);
+  }
   toast(e instanceof Error ? e.message : String(e), "error");
 }
 

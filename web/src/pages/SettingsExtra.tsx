@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Bell, Clock, Copy, Eye, Home, Lock, LogOut, Mail, Pencil, Plus, Send, ShieldCheck, Trash2, UserPlus, Webhook as WebhookIcon } from "lucide-react";
 import { useModules } from "../App";
 import { api, unlessLocked } from "../lib/api";
-import { NOTHING_LEAVES, countText, pausedToast, setUpPage, setUpSection, stateText, switchable, withPaused } from "../lib/privacy";
+import { NOTHING_LEAVES, countText, fixedText, pausedToast, setUpPage, setUpSection, stateText, switchable, withPaused } from "../lib/privacy";
 import { disablePush, enablePush, pushEnabledHere, pushPermission, pushSupported, thisBrowserPushId } from "../lib/push";
 import { session, useSession } from "../lib/session";
 import { shareKeyNote } from "../lib/ownKey";
@@ -556,6 +556,8 @@ function Destination({ d, saving, where, onToggle }: {
 }) {
   const hosts = d.hosts ?? [];
   const count = countText(d);
+  // Signing in, the server's own other server: why there's no switch.
+  const fixed = fixedText(d);
   const section = setUpSection(d);
   const place = d.state === "NOT_SET_UP" && section ? where(section) : null;
   // A way out with a page of its own (Medical records) links there whenever it can be used.
@@ -584,7 +586,7 @@ function Destination({ d, saving, where, onToggle }: {
       )}
       <p className="privacy-what">{d.what}</p>
       <p className="privacy-when"><Clock size={14} aria-hidden="true" /><span>{d.whenSent}{count ? ` · ${count}` : ""}</span></p>
-      {d.pausable === false && <p className="privacy-when">It's how you get in, so it can't be paused.</p>}
+      {fixed && <p className="privacy-when">{fixed}</p>}
       {place && <p className="privacy-when"><Link className="row-link" to={{ hash: place.id }}>Set up in {place.label}</Link></p>}
       {page && <p className="privacy-when"><Link className="row-link" to={page.to}>{d.state === "NOT_SET_UP" ? `Set up in ${page.label}` : `Open ${page.label}`}</Link></p>}
     </li>

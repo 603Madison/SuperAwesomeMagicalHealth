@@ -19,6 +19,8 @@ import { Today } from "./pages/Today";
 import { LogHost } from "./components/LogHost";
 import { MOVED, NAMES, movedTo } from "./lib/nav";
 import { lockHere } from "./lib/ownKey";
+import { loadHa } from "./lib/haStore";
+import { StandbyBanner } from "./components/Standby";
 
 const Conditions = lazyPage(() => import("./pages/Conditions"), "Conditions");
 const Continence = lazyPage(() => import("./pages/Continence"), "Continence");
@@ -67,7 +69,8 @@ const MeditationPage = lazyPage(() => import("./pages/Meditation"), "MeditationP
 const MeditationPlayer = lazyPage(() => import("./pages/MeditationPlayer"), "MeditationPlayer");
 
 export function App() {
-  useEffect(() => { void session.start(); }, []);
+  // Which server this is (high availability): the standby shows a banner, and changes go to the main.
+  useEffect(() => { void session.start(); void loadHa(); }, []);
   return (
     <BrowserRouter>
       <Root />
@@ -143,6 +146,8 @@ function Shell() {
       <Sidebar viewSwitcher={<ViewSwitcher />} pronouns={pronouns} />
       <main className="content">
         {viewing && <ViewingBanner />}
+        {/* On the standby server: everything to read, changes on the main. */}
+        <StandbyBanner />
         {/* The first-run notice, once, until "Got it". */}
         <FirstNotice />
         {/* Their own key: offered once after the notice; while this sign-in waits for it, a calm banner with the recovery key. */}

@@ -70,6 +70,16 @@ export function countText(d: Pick<DataDestination, "path" | "count">): string | 
   return noun ? `${n} ${n === 1 ? noun[0] : noun[1]}` : String(n);
 }
 
+/** Why a way out has no switch, for one that can't be paused; null for one that can. */
+export function fixedText(d: Pick<DataDestination, "path" | "pausable">): string | null {
+  if (d.pausable !== false) return null;
+  switch (d.path) {
+    case "SIGN_IN": return "It's how you get in, so it can't be paused.";
+    case "OTHER_SERVER": return "It's this server's own copy, kept by its admin, so it can't be paused for one person.";
+    default: return "This one can't be paused.";
+  }
+}
+
 /** The word for where it stands, beside the switch or on its own. */
 export function stateText(d: Pick<DataDestination, "state" | "pausable">): string {
   if (d.pausable === false && d.state === "ON") return "Always on";
@@ -91,15 +101,17 @@ export function withPaused(map: DataMap, path: DataPath, paused: boolean): DataM
 
 /**
  * Where your data goes in one line, for You's row: how many ways out are on and paused, and that
- * everything else stays put. Signing in (which can't be paused) isn't counted.
+ * everything else stays put. Signing in (which can't be paused) isn't counted; the server's own
+ * other server (high availability) is said as where things stay.
  */
 export function privacyLine(map: Pick<DataMap, "destinations">): string {
   const ways = map.destinations.filter((d) => d.pausable !== false);
   const on = ways.filter((d) => d.state === "ON").length;
   const paused = ways.filter((d) => d.state === "PAUSED").length;
-  if (on === 0 && paused === 0) return "Nothing leaves this server right now";
+  const twoServers = map.destinations.some((d) => d.path === "OTHER_SERVER" && d.state === "ON");
+  if (on === 0 && paused === 0) return twoServers ? "Nothing leaves your two servers right now" : "Nothing leaves this server right now";
   const parts = [on > 0 && `${on} ${on === 1 ? "way" : "ways"} out on`, paused > 0 && `${paused} paused`].filter(Boolean);
-  return `${parts.join(", ")} · everything else stays on your server`;
+  return `${parts.join(", ")} · everything else stays on your ${twoServers ? "two servers" : "server"}`;
 }
 
 /** What the toast says once it's saved. */
