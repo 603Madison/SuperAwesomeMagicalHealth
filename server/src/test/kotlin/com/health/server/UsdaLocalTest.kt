@@ -7,8 +7,9 @@ import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -30,6 +31,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -54,6 +56,9 @@ class UsdaLocalTest {
     /** The release USDA's page lists (each kind's newest file), and how its packaged foods' file answers. */
     @Volatile private var release = "2026-10-29"
     @Volatile private var brandedPolicy: (MockResponse) -> MockResponse = { it }
+
+    /** Holds the packaged foods' file back: counts down the first latch once asked, then waits for the second. */
+    @Volatile private var brandedGate: Pair<CountDownLatch, CountDownLatch>? = null
     private val asked = CopyOnWriteArrayList<String>()
 
     private val kinds = mapOf("foundation_food" to "foundation.json", "sr_legacy_food" to "sr_legacy.json", "survey_food" to "survey.json", "branded_food" to "branded.json")
@@ -86,6 +91,12 @@ class UsdaLocalTest {
                         val m = Regex("""FoodData_Central_(\w+?)_json_([\d-]+)\.zip""").find(path) ?: return MockResponse().setResponseCode(404)
                         val bytes = file(m.groupValues[1], m.groupValues[2])
                         if (request.method == "HEAD") return MockResponse().setHeader("Content-Length", bytes.size)
+                        if (m.groupValues[1] == "branded_food") {
+                            brandedGate?.let { (asked, open) ->
+                                asked.countDown()
+                                open.await(30, TimeUnit.SECONDS)
+                            }
+                        }
                         val response = MockResponse().setBody(Buffer().write(bytes))
                         if (m.groupValues[1] == "branded_food") brandedPolicy(response) else response
                     }
@@ -215,19 +226,23 @@ class UsdaLocalTest {
     fun `an update is swapped in whole, and searches keep using the old copy until then`() = serverTest(services()) { s ->
         assertTrue(s.usdaLocal.update(packaged = true))
         release = "2027-04-30"
-        // The packaged foods arrive slowly: meanwhile, searches answer from the copy in use.
-        brandedPolicy = { it.throttleBody(256, 100, TimeUnit.MILLISECONDS) }
-        assertTrue(s.usdaLocal.download(packaged = true))
-        assertFalse(s.usdaLocal.download(packaged = true)) // one at a time
-        var sawWorking = false
-        repeat(40) {
-            if (s.usdaLocal.status().phase == "Downloading packaged foods") {
-                sawWorking = true
-                assertEquals("Granola, Cinnamon, Raisin, Cinnamon, Raisin", s.usdaLocal.search("granola", UsdaKind.PACKAGED, 5).single().name)
-            }
-            delay(25)
+        // The packaged foods are held back at USDA's end: meanwhile, searches answer from the copy in use.
+        val asked = CountDownLatch(1)
+        val open = CountDownLatch(1)
+        brandedGate = asked to open
+        try {
+            assertTrue(s.usdaLocal.download(packaged = true))
+            assertFalse(s.usdaLocal.download(packaged = true)) // one at a time
+            assertTrue(withContext(Dispatchers.IO) { asked.await(30, TimeUnit.SECONDS) })
+            val status = s.usdaLocal.status()
+            assertTrue(status.working)
+            assertEquals("Downloading packaged foods", status.phase)
+            assertEquals("2026-10-29", status.release)
+            assertEquals("Granola, Cinnamon, Raisin, Cinnamon, Raisin", s.usdaLocal.search("granola", UsdaKind.PACKAGED, 5).single().name)
+        } finally {
+            open.countDown()
+            brandedGate = null
         }
-        assertTrue(sawWorking)
         s.usdaLocal.awaitDownload()
         assertEquals("Granola, Honey Almond", s.usdaLocal.search("granola", UsdaKind.PACKAGED, 5).single().name)
         assertEquals("2027-04-30", s.usdaLocal.status().release)
