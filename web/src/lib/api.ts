@@ -16,7 +16,7 @@ import type {
   AiChatReply, AiBreakdownReply, AiAuditEntry, LayoutPrefs, ScreenLayout, VoicePlan, VoiceProgram, VoiceProgress, DeviceChoices, FoodPhotoEstimate, PortionEstimate, PortionFood,
   NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback,
   AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
-  SignInSession, TwoFactorSetup, TwoFactorStatus,
+  SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone,
 } from "./types";
 import { viewingOwner } from "./viewing";
 
@@ -544,12 +544,16 @@ export const api = {
   },
 
   users: () => get<User[]>("/api/admin/users"),
-  createUser: (username: string, displayName: string, password: string, role: string) =>
-    post<User>("/api/admin/users", { username, displayName, password, role }),
+  /** A new account, with no password: its set-up link (shown this once; emailed to [email] too where mail is set up). */
+  createUser: (username: string, displayName: string, role: string, email?: string) =>
+    post<PasswordResetLink>("/api/admin/users", { username, displayName, role, ...(email ? { email } : {}) }),
   updateUser: (id: string, change: { displayName?: string; role?: string; disabled?: boolean }) => patch<User>(`/api/admin/users/${q(id)}`, change),
   deleteUser: (id: string) => del<unknown>(`/api/admin/users/${q(id)}`),
-  /** A temporary password; with [clearTwoFactor], their two-factor is turned off too (they're told). */
-  resetPassword: (id: string, password: string, clearTwoFactor = false) => post<User>(`/api/admin/users/${q(id)}/password`, { password, clearTwoFactor }),
+  /** Starts a password reset the person finishes themselves: the link, shown this once. [lostTwoFactor]: the reset lets them set two-factor up again. */
+  startReset: (id: string, lostTwoFactor = false) => post<PasswordResetLink>(`/api/admin/users/${q(id)}/reset`, { lostTwoFactor }),
+  /** The reset page: whose link it is, and whether a code is needed too (410 when it's run out or been used). */
+  resetCheck: (token: string) => post<ResetCheck>("/api/auth/reset/check", { token }),
+  finishReset: (token: string, password: string, code?: string) => post<ResetDone>("/api/auth/reset", { token, password, ...(code ? { code } : {}) }),
   signOutUser: (id: string) => del<unknown>(`/api/admin/users/${q(id)}/sessions`),
   adminSettings: () => get<AdminSettings>("/api/admin/settings"),
   /** Saves the server's settings; each secret given is changed (an empty one removes it), the rest kept. */

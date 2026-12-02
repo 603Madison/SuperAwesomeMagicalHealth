@@ -177,7 +177,7 @@ class AutoBackupsTest {
         assertNull(download.headers[HttpHeaders.ContentEncoding])
         download.readRawBytes()
 
-        admin.postJson("/api/admin/users", """{"username":"pat","password":"a-long-password-3"}""")
+        services.users.create("pat", password = "a-long-password-3")
         val pat = browser().also { it.postJson("/api/auth/login", """{"username":"pat","password":"a-long-password-3"}""") }
         assertEquals(HttpStatusCode.Forbidden, pat.get("/api/admin/backups").status)
         assertEquals(HttpStatusCode.Forbidden, pat.putJson("/api/admin/backups", """{"every":"DAILY"}""").status)

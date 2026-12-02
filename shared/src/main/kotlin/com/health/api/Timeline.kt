@@ -101,6 +101,8 @@ enum class NowKind {
     WIND_DOWN,
     /** A claim the insurer newly denied, not opened or put away yet. Never shared. */
     CLAIM_DENIED,
+    /** The account itself: a password reset an admin started, or one just done. Never shared. */
+    ACCOUNT,
     OTHER,
 }
 
@@ -133,6 +135,8 @@ data class NowAction(
         const val MEDITATION_OPEN = "meditation.open"
         /** Opens a claim (GET /api/claims/{claimId}, which marks it seen) ([ids]: claimId). */
         const val CLAIM_OPEN = "claim.open"
+        /** Opens the person's Security: two-factor, sign-ins and the access history (no [ids]). */
+        const val SECURITY_OPEN = "security.open"
     }
 }
 

@@ -6,6 +6,7 @@ import {
 import { api } from "../lib/api";
 import { clock, dayZone } from "../lib/format";
 import { adminSetText } from "../lib/privacy";
+import { pendingText, resetText } from "../lib/reset";
 import {
   SECURITY_NAMES, attentionCount, clearedByAdminText, codeReady, eventLine, fewCodesLeft, historyByDay, historySpans, idleNote, sessionLine, sortSessions,
   tidyCode, twoFactorLine, type SecuritySection,
@@ -38,6 +39,7 @@ export function SecuritySettings({ title, sub }: { title: string; sub: string })
     <div className="page settings security-page">
       <PageHeader title={title} subtitle={sub} actions={arranged.button} />
       {overview.error && <ErrorNotice message={overview.error} onRetry={overview.reload} />}
+      {o?.resetPending && <p className="notice notice-warn" role="status">{pendingText(o.resetPending, dayZone())}</p>}
       {!o && overview.loading && <Spinner />}
       {arranged.render("security-sections")}
     </div>
@@ -179,6 +181,7 @@ function SessionsPanel() {
   const list = sortSessions(data ?? []);
   const others = list.filter((s) => !s.current);
   const admin = adminSetText(user, now);
+  const reset = resetText(user, now, dayZone());
   const signOut = async (id: string) => {
     setBusy(id);
     try { await api.signOutSession(id); setData(list.filter((s) => s.id !== id)); toast("Signed out"); } catch (e) { errorToast(e); }
@@ -197,6 +200,7 @@ function SessionsPanel() {
     <Panel id="sessions">
       <p className="muted">Browsers and phones signed in to your account. Sign out anything you don't recognise.</p>
       {admin && <p className="notice">{admin}</p>}
+      {reset && <p className="notice">{reset} It was done with a link an admin started; if that wasn't you, tell them.</p>}
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {loading && !data && <Spinner />}
       {list.length > 0 && (

@@ -290,7 +290,102 @@ data class SecurityOverview(
     val twoFactor: TwoFactorStatus,
     val idle: IdleSettings,
     val disclaimer: DisclaimerStatus,
-    /** When an admin last set the password. */
+    /** When an admin last chose the password (a new account's). */
     val passwordSetByAdminAt: Long? = null,
     val historyKeptDays: Int = 400,
+    /** When the person last reset their password with a link an admin started. */
+    val passwordResetAt: Long? = null,
+    /** A reset an admin started for this person that hasn't been used or run out yet. */
+    val resetPending: PasswordResetPending? = null,
 )
+
+// ---- Password resets ----
+
+/**
+ * An admin never chooses anyone's password. A new local account comes with a set-up link
+ * ([PasswordResetPurpose.SET_UP], [SET_UP_HOURS] hours), and a reset (`POST
+ * /api/admin/users/{id}/reset`) makes a single-use link that lasts [HOURS] hours; either way the
+ * person chooses their own at [PAGE]. A reset still asks for two-factor unless the admin said
+ * they've lost it too.
+ */
+object PasswordResets {
+    const val HOURS = 24
+    const val SET_UP_HOURS = 72
+    /** The page: the token goes after `#`, so it never reaches a server's log or another site. */
+    const val PAGE = "/reset"
+
+    fun hours(purpose: PasswordResetPurpose) = if (purpose == PasswordResetPurpose.SET_UP) SET_UP_HOURS else HOURS
+}
+
+@Serializable
+enum class PasswordResetState { STARTED, COMPLETED, EXPIRED }
+
+/** What a link is for: a new account's first password, or a reset of one it has. */
+@Serializable
+enum class PasswordResetPurpose { RESET, SET_UP }
+
+/** Where the latest reset an admin started stands, as Admin › People shows it: never the link, never a password. */
+@Serializable
+data class PasswordResetStatus(
+    val state: PasswordResetState,
+    val startedAt: Long,
+    val expiresAt: Long,
+    val completedAt: Long? = null,
+    /** The admin said they've lost their two-factor too: the reset lets them set it up again. */
+    val lostTwoFactor: Boolean = false,
+    /** The link was emailed to them too. */
+    val emailed: Boolean = false,
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
+)
+
+/** `POST /api/admin/users/{id}/reset`. */
+@Serializable
+data class PasswordResetStart(val lostTwoFactor: Boolean = false)
+
+/**
+ * The link, shown to the admin this once to pass on in person (and emailed to the person where
+ * that's possible): a reset's, or a new account's set-up link (`POST /api/admin/users` answers one).
+ */
+@Serializable
+data class PasswordResetLink(
+    val url: String,
+    val expiresAt: Long,
+    val emailed: Boolean,
+    val lostTwoFactor: Boolean,
+    val user: User,
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
+)
+
+/** `POST /api/auth/reset/check`: the token from the link. */
+@Serializable
+data class ResetToken(val token: String)
+
+/** What the reset page needs to know before the person types anything. */
+@Serializable
+data class ResetCheck(
+    val username: String,
+    val displayName: String,
+    val expiresAt: Long,
+    /** Two-factor is on and stays on: a current code or a recovery code is needed too. */
+    val needsCode: Boolean,
+    /** Two-factor is turned off with the reset, to be set up again at the next sign-in. */
+    val lostTwoFactor: Boolean,
+    /** [PasswordResetPurpose.SET_UP]: a new account choosing its first password ("Choose your password"). */
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
+)
+
+/** `POST /api/auth/reset`: the new password, and the code where [ResetCheck.needsCode]. */
+@Serializable
+data class ResetRequest(val token: String, val password: String, val code: String? = null)
+
+@Serializable
+data class ResetDone(
+    val username: String,
+    /** They sign in next and set up two-factor before anything else. */
+    val twoFactorSetupNext: Boolean = false,
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
+)
+
+/** For the person: an admin started a reset for them that hasn't been used or run out yet. */
+@Serializable
+data class PasswordResetPending(val startedAt: Long, val expiresAt: Long, val emailed: Boolean = false)

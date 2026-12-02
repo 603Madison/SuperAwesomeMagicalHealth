@@ -3,8 +3,9 @@ import { plainHttpLine } from "../lib/security";
 import { Copy, KeyRound, LogOut, MoreHorizontal, Plus, Shield, ShieldOff, Trash2, UserCheck, UserX } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { dayZone, when } from "../lib/format";
+import { notSetUp, resetStateLine, resettable } from "../lib/reset";
 import { useSession } from "../lib/session";
-import { IDLE_SIGN_OUT_LABELS, type AdminSettings, type HttpsOnly, type IdleSignOut, type ServerSettings, type SmtpSettings, type User } from "../lib/types";
+import { IDLE_SIGN_OUT_LABELS, type AdminSettings, type HttpsOnly, type IdleSignOut, type PasswordResetLink, type ServerSettings, type SmtpSettings, type User } from "../lib/types";
 import { Button, errorToast, Field, Menu, Modal, PageHeader, Segmented, Spinner, toast, Toggle, useLoad } from "../components/ui";
 import { AiAdminCard } from "./Assistant";
 import { RecordsAdmin, type RecordSecrets } from "./AdminRecords";
@@ -54,8 +55,10 @@ function Users() {
                   <div className="source-sub">{u.username}{u.breakGlass ? " · break-glass" : ""}{u.disabled ? " · turned off" : ""}</div>
                 </td>
                 <td>
-                  {u.oidc && !u.hasPassword ? "Single sign-on" : "Password"}
-                  {(!u.oidc || u.hasPassword) && <div className="source-sub">{u.twoFactor ? "Two-factor on" : "Two-factor off"}</div>}
+                  {u.oidc && !u.hasPassword ? "Single sign-on" : notSetUp(u) ? "Password, not chosen yet" : "Password"}
+                  {u.hasPassword && <div className="source-sub">{u.twoFactor ? "Two-factor on" : "Two-factor off"}</div>}
+                  {!resettable(u) && <div className="source-sub">Reset at their sign-in provider</div>}
+                  {resetStateLine(u.reset, Date.now(), dayZone()) && <div className="source-sub">{resetStateLine(u.reset, Date.now(), dayZone())}</div>}
                 </td>
                 <td><span className={`badge ${u.role === "ADMIN" ? "badge-accent" : ""}`}>{u.role === "ADMIN" ? "Admin" : "User"}</span></td>
                 <td className="muted">{u.lastLoginAt ? when(u.lastLoginAt) : "Never"}</td>
@@ -68,14 +71,14 @@ function Users() {
                       u.disabled
                         ? { label: "Turn on", icon: <UserCheck size={18} />, onSelect: () => change(u, { disabled: false }) }
                         : { label: "Turn off (and sign out)", icon: <UserX size={18} />, onSelect: () => change(u, { disabled: true }) },
-                      ...(!u.oidc || u.hasPassword ? [{ label: "Set a password", icon: <KeyRound size={18} />, onSelect: () => setResetting(u) }] : []),
+                      ...(resettable(u) ? [{ label: notSetUp(u) ? "Make a new set-up link" : "Start a password reset", icon: <KeyRound size={18} />, onSelect: () => setResetting(u) }] : []),
                       { label: "Sign out everywhere", icon: <LogOut size={18} />, onSelect: async () => { try { await api.signOutUser(u.id); toast(`Signed ${u.username} out`); } catch (e) { errorToast(e); } } },
                       { label: "Delete", icon: <Trash2 size={18} />, danger: true, onSelect: () => setDeleting(u) },
                     ]} />
                   )}
                   {u.breakGlass && u.id !== me.id && (
                     <Menu label={`More for ${u.username}`} trigger={<MoreHorizontal size={20} />} items={[
-                      { label: "Set a password", icon: <KeyRound size={18} />, onSelect: () => setResetting(u) },
+                      { label: "Start a password reset", icon: <KeyRound size={18} />, onSelect: () => setResetting(u) },
                     ]} />
                   )}
                 </td>
@@ -86,8 +89,8 @@ function Users() {
       </div>
       <Button onClick={() => setAdding(true)}><Plus size={18} /> Add a person</Button>
       <p className="muted">People who sign in through single sign-on get an account the first time (if that's on below).</p>
-      {adding && <AddUser onClose={() => setAdding(false)} onAdded={(u) => { setData([...users, u]); setAdding(false); }} />}
-      {resetting && <ResetPassword user={resetting} onClose={() => setResetting(null)} onDone={replace} />}
+      {adding && <AddUser onClose={() => setAdding(false)} onAdded={(u) => setData([...users, u])} />}
+      {resetting && <StartReset user={resetting} onClose={() => setResetting(null)} onStarted={replace} />}
       {deleting && (
         <Modal title={`Delete ${deleting.username}?`} onClose={() => setDeleting(null)} footer={<>
           <Button variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button>
@@ -102,23 +105,37 @@ function Users() {
   );
 }
 
+/**
+ * "Add a person": an admin never chooses anyone's password. The new account comes with a set-up
+ * link (shown here once to pass on, and emailed to the address given where mail is set up); the
+ * person chooses their own password with it.
+ */
 function AddUser({ onClose, onAdded }: { onClose: () => void; onAdded: (u: User) => void }) {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
   const [admin, setAdmin] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState<PasswordResetLink | null>(null);
   const save = async () => {
     setBusy(true);
-    try { onAdded(await api.createUser(username.trim(), displayName.trim(), password, admin ? "ADMIN" : "USER")); }
-    catch (e) { errorToast(e); setBusy(false); }
+    try {
+      const made = await api.createUser(username.trim(), displayName.trim(), admin ? "ADMIN" : "USER", email.trim() || undefined);
+      setLink(made);
+      onAdded(made.user);
+    } catch (e) { errorToast(e); }
+    setBusy(false);
   };
+  if (link) return <LinkShown link={link} user={link.user} onClose={onClose} />;
   return (
     <Modal title="Add a person" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Add</Button></>}>
       <form className="form-stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Username"><input autoFocus value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" required /></Field>
         <Field label="Name"><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
-        <Field label="Password" help="At least 8 characters. It's temporary: they choose their own when they first sign in."><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required /></Field>
+        <Field label="Email (optional)" help="To email them the link to choose their password. It's used for that once, not kept.">
+          <input type="email" inputMode="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        <p className="muted small">You won't choose a password for them: you'll get a link to pass on, and they choose their own with it.</p>
         <Toggle label="Admin" help="Admins manage people and these settings." checked={admin} onChange={setAdmin} />
         <button type="submit" hidden />
       </form>
@@ -126,34 +143,81 @@ function AddUser({ onClose, onAdded }: { onClose: () => void; onAdded: (u: User)
   );
 }
 
-function ResetPassword({ user, onClose, onDone }: { user: User; onClose: () => void; onDone: (u: User) => void }) {
-  const [password, setPassword] = useState("");
-  const [clearTwoFactor, setClearTwoFactor] = useState(false);
+/** A set-up or reset link, shown this once to pass on, with a copy button. */
+function LinkShown({ link, user, onClose }: { link: PasswordResetLink; user: User; onClose: () => void }) {
+  const name = user.displayName || user.username;
+  const setUp = link.purpose === "SET_UP";
+  const until = new Date(link.expiresAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <Modal title={setUp ? `Set-up link for ${name}` : `Reset link for ${name}`} onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <div className="form-stack">
+        <p>{link.emailed ? `It's been emailed to ${name} too. ` : ""}Pass it on in person, or somewhere only they'll see it. It's shown only this once.</p>
+        <div className="copy-row">
+          <code className="secret">{link.url}</code>
+          <Button variant="ghost" onClick={() => { void navigator.clipboard?.writeText(link.url).then(() => toast("Link copied"), errorToast); }}><Copy size={16} /> Copy</Button>
+        </div>
+        {setUp ? (
+          <p className="muted small">It works once, until {until}. {name} chooses their own password with it, then signs in as {user.username}.</p>
+        ) : (
+          <p className="muted small">
+            It works once, until {until}. {name} chooses their own new password with it
+            {link.lostTwoFactor ? ", and sets up two-factor sign-in again when they next sign in" : user.twoFactor ? ", with a code from their authenticator app or a recovery code" : ""}.
+            Their password stays as it is until then, and they've been told a reset was started.
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Admin › People's "Start a password reset": an admin never chooses anyone's password. The server
+ * makes a single-use link that lasts a day (emailed to them where mail's set up and they've given an
+ * address); it's shown here this once, to pass on in person. Where two-factor is on, the person
+ * needs a code too, unless they've lost it: then the reset lets them set it up again.
+ */
+function StartReset({ user, onClose, onStarted }: { user: User; onClose: () => void; onStarted: (u: User) => void }) {
+  const [lost, setLost] = useState(false);
   const [busy, setBusy] = useState(false);
-  const save = async () => {
+  const [link, setLink] = useState<PasswordResetLink | null>(null);
+  const start = async () => {
     setBusy(true);
     try {
-      const saved = await api.resetPassword(user.id, password, clearTwoFactor);
-      if (saved && typeof saved === "object" && "id" in saved) onDone(saved);
-      toast(`Temporary password set for ${user.username}${clearTwoFactor ? ", and two-factor turned off" : ""}: they were signed out, and choose their own when they next sign in`);
-      onClose();
-    }
-    catch (e) { errorToast(e); setBusy(false); }
+      const made = await api.startReset(user.id, lost);
+      setLink(made);
+      onStarted(made.user);
+    } catch (e) { errorToast(e); }
+    setBusy(false);
   };
+  const name = user.displayName || user.username;
+  if (link) return <LinkShown link={link} user={user} onClose={onClose} />;
+  if (notSetUp(user)) {
+    return (
+      <Modal title={`New set-up link for ${name}`} onClose={onClose}
+        footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={start}><KeyRound size={18} /> Make the link</Button></>}>
+        <p>{name} hasn't chosen a password yet. A new link replaces the last one, and works once, for three days.</p>
+      </Modal>
+    );
+  }
   return (
-    <Modal title={`New password for ${user.username}`} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Set password</Button></>}>
-      <form className="form-stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Field label="Password" help="At least 8 characters."><input autoFocus type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} /></Field>
-        {user.twoFactor && (
-          <label className="check-row">
-            <input type="checkbox" checked={clearTwoFactor} onChange={(e) => setClearTwoFactor(e.target.checked)} />
-            <span>
-              <strong>Also turn off two-factor</strong>
-              <span className="field-help">For when they've lost their phone and their recovery codes. They're told it was turned off, and can set it up again.</span>
-            </span>
-          </label>
-        )}
-      </form>
+    <Modal title={`Start a password reset for ${name}`} onClose={onClose}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={start}><KeyRound size={18} /> Make the link</Button></>}>
+      <div className="form-stack">
+        <p>You'll get a link to give {name}. They choose their own new password with it, so you never know it. It works once, for a day, and starting another reset cancels it.</p>
+        {user.twoFactor ? (
+          <>
+            <p className="muted">Two-factor sign-in is on, so they'll need a code from their authenticator app or a recovery code too.</p>
+            <label className="check-row">
+              <input type="checkbox" checked={lost} onChange={(e) => setLost(e.target.checked)} />
+              <span>
+                <strong>They've also lost their two-factor</strong>
+                <span className="field-help">No code is asked, and they set two-factor up again before anything else. Only choose this if you're sure it's them asking.</span>
+              </span>
+            </label>
+          </>
+        ) : null}
+        <p className="muted small">They're told a reset was started: in their access history, and on Today and their phone if they're signed in. You'll see here whether it's used, never the password.</p>
+      </div>
     </Modal>
   );
 }

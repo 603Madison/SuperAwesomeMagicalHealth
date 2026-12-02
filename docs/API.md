@@ -27,7 +27,9 @@ Errors come back as `{"error": "A message meant for people"}` with a fitting sta
 | `POST /api/auth/orchestrator` | `OrchestratorSignIn` `{ticket, deviceName}` → `SignedIn` with the app's token. 404 when no orchestrator is set up; 401 when the ticket or the account isn't accepted |
 | `GET /api/me` | `Me`: also `showDisclaimer` (show the first-run notice) and `twoFactorSetupRequired` |
 | `PATCH /api/me` | `{displayName}` → `User` |
-| `POST /api/me/password` | `{current, new}`. A password an admin set (`User.mustChangePassword`) must be changed here first: until then every other route but `/api/auth/…` and `GET /api/me` answers 403 "Choose a new password first" |
+| `POST /api/me/password` | `{current, new}`. A password an admin chose (`User.mustChangePassword`: accounts made or reset before set-up and reset links) must be changed here first: until then every other route but `/api/auth/…` and `GET /api/me` answers 403 "Choose a new password first" |
+| `POST /api/auth/reset/check` | `ResetToken` `{token}` (from a set-up or reset link, after `#`) → `ResetCheck` `{username, displayName, expiresAt, needsCode, lostTwoFactor, purpose}` (`SET_UP`: "Choose your password"; `RESET`). 410 when the link has run out, was used, or another reset replaced it |
+| `POST /api/auth/reset` | `ResetRequest` `{token, password, code?}` → `ResetDone` `{username, twoFactorSetupNext, purpose}`. A set-up link only takes the password. For a reset with two-factor on (and not lost), `code` is a current authenticator code or a recovery code: 400 without or wrong, counted like sign-in's codes (429). Used once; signs out every sign-in; in the person's access history; `User.passwordResetAt` then says when. 410 as above |
 | `GET /api/me/sessions` · `DELETE /api/me/sessions/{id}` | Signed-in browsers, apps, upload keys and connector links |
 | `POST /api/me/connectors` | `ConnectorRequest` → `ConnectorLink`: an AI connector (MCP) link, shown once |
 
@@ -51,7 +53,7 @@ or the address the request came to), app, dates, and that it hasn't been used be
 3. Otherwise 401.
 
 Refusals are logged with the reason and count against the address like wrong passwords. The session
-is named after the ticket's device. A password an admin set still has to be changed first.
+is named after the ticket's device. A password an admin chose (an old account still flagged) still has to be changed first.
 
 ## Security
 
@@ -106,7 +108,7 @@ the browser before the app is approved.
 
 | | |
 |---|---|
-| `GET /api/security` | `SecurityOverview`: `twoFactor`, `idle`, `disclaimer`, `passwordSetByAdminAt`, `historyKeptDays` |
+| `GET /api/security` | `SecurityOverview`: `twoFactor`, `idle`, `disclaimer`, `passwordSetByAdminAt`, `historyKeptDays`, `passwordResetAt` (when they last finished a reset), `resetPending` (`{startedAt, expiresAt, emailed}`: a reset an admin started that can still be used) |
 | `GET /api/security/two-factor` | `TwoFactorStatus`: `available` (has a password), `enabled`, `enabledAt`, `recoveryCodesLeft`, `required` (the admin asks for it), `clearedByAdminAt` |
 | `POST /api/security/two-factor/setup` | → `TwoFactorSetup`: `secret` (base32), `otpauthUri` (show as a QR code), `issuer`, `accountName`, `algorithm`, `digits`, `periodSeconds`, `expiresAt` (15 minutes). 409 while it's on |
 | `POST /api/security/two-factor/confirm` | `CodeRequest` `{code}` (the first code from the new app) → `RecoveryCodes` `{codes, status}`: on now; the codes are shown this once |
@@ -124,8 +126,11 @@ password sign-in by someone without it answers `SignedIn.twoFactorSetupRequired:
 `Me.twoFactorSetupRequired`), and until it's set up every other route answers 403 "Set up
 two-factor sign-in first…", except `/api/auth/…`, `GET /api/me`, `GET /api/security`,
 `/api/security/two-factor`, `…/setup`, `…/confirm` and `/api/security/disclaimer`. Sign-ins made
-before it was asked for keep working (the app's background sync). A password an admin set is
-changed first.
+before it was asked for keep working (the app's background sync); it's asked at a new account's first
+sign-in too, after its set-up link. A password an admin chose (an old account still flagged) is
+changed first. The same applies, whatever the server asks, at the first password
+sign-in after a reset that turned a lost two-factor off (`User.twoFactorSetupDue`), with 403 "Set up
+two-factor sign-in again first…".
 
 **Automatic sign-out** (`IdleSignOut`: `OFF`, `MINUTES_15`, `HOUR_1`, `HOURS_8`, `DAY_1`,
 `WEEK_1`; `WEEK_1` by default). Browsers unused for `effectiveMinutes` (the person's choice, or the
@@ -140,7 +145,7 @@ the app locks itself after `effectiveMinutes` instead.
 `APP_APPROVAL`), `SIGN_IN_FAILED` (wrong passwords or codes, one entry a day for each address,
 counted), `SIGN_OUT` (signing out, automatic sign-out, an admin's), `KEY_MADE` (upload, Home
 Assistant and watch keys, connector links), `TWO_FACTOR_ON`/`OFF`, `RECOVERY_CODES_MADE`,
-`RECOVERY_CODE_USED`, `PASSWORD_CHANGED` (also an admin's reset), `SHARE_VIEWED` (by the viewer's
+`RECOVERY_CODE_USED`, `PASSWORD_CHANGED` (also a reset an admin started, and the person finishing it), `SHARE_VIEWED` (by the viewer's
 name, one a day each, never their address), `CONNECTOR_USED` (one a day for each link),
 `RECORDS_SYNCED`, `EXPORT`, `REPORT`, `DATA_PATH_CHANGED` (pausing or resuming a way out); a kind
 a newer server adds reads as `OTHER`. Sealed per person, kept 400 days.
@@ -1163,7 +1168,7 @@ may read (and, for `MCP_WRITE`, log to). `tools/list` describes each tool.
 ## Admin
 
 `GET/POST /api/admin/users`, `PATCH/DELETE /api/admin/users/{id}`,
-`POST /api/admin/users/{id}/password`, `DELETE /api/admin/users/{id}/sessions`,
+`POST /api/admin/users/{id}/reset`, `DELETE /api/admin/users/{id}/sessions`,
 `GET/PUT /api/admin/settings`, `POST /api/admin/oidc/test`, `POST /api/admin/orchestrator/test`
 `{url}` → `{ok, message}` (whether an orchestrator answers there).
 
@@ -1181,13 +1186,36 @@ may read (and, for `MCP_WRITE`, log to). `tools/list` describes each tool.
 `keyId` is derived from the server's key and tells nothing about it; `samh-server restore-backup
 <file>` checks it before restoring (README › Backups).
 
-`POST /api/admin/users/{id}/password` takes `{password, clearTwoFactor}` and answers the `User`: the
-password is temporary, everyone's signed out, and with `clearTwoFactor` their two-factor is turned
-off too (logged, in their access history, and `User.twoFactorClearedByAdminAt` tells them). `User.twoFactor`
+**New accounts.** `POST /api/admin/users` takes `NewUser` `{username, displayName, role, email?}`
+(a `password` is refused with 400: admins never choose one) and answers a `PasswordResetLink` with
+`purpose: SET_UP`: the account has no password until the person opens the link (`/reset#<token>`,
+"Choose your password"), which works once for 72 hours and is emailed to `email` where mail is set
+up (the address is used for that once, not kept; 400 if it doesn't look like one). `User.hasPassword`
+is false until then; `User.reset` says where the link stands, and starting a reset for an account
+that hasn't chosen a password makes a new set-up link. Single sign-on accounts are made by signing in.
+
+**Password resets.** Admins never set a local account's password or turn its two-factor off.
+`POST /api/admin/users/{id}/reset` takes `PasswordResetStart` `{lostTwoFactor}` and answers
+`PasswordResetLink` `{url, expiresAt, emailed, lostTwoFactor, user}`: `url` is
+`{publicUrl}/reset#<token>`, shown to the admin this once to pass on in person. The token is 256
+random bits, kept only as a hash, lasts 24 hours and works once; a new reset replaces the one before.
+It's also emailed to the person when mail is set up, they've given an address (the weekly email's),
+and they haven't paused email (Where your data goes). Nothing changes until the person finishes it at
+`/reset` (`POST /api/auth/reset`, above): with two-factor on they need a code too, unless
+`lostTwoFactor` (only taken when two-factor is on): then it's turned off with the reset and set up
+again before anything else at their next password sign-in (`User.twoFactorSetupDue`; 403 "Set up
+two-factor sign-in again first" meanwhile). Starting one is in the person's access history ("An admin
+started a password reset") and Today's Right now (`NowKind.ACCOUNT`, action `security.open`, until it's
+used or runs out; the phone notifies after a sync from `SecurityOverview.resetPending`); finishing is in
+their history, and Right now says "Your password was reset on …" for a week (`SecurityOverview.passwordResetAt`).
+`GET /api/admin/users` adds `User.reset` (`PasswordResetStatus`: `state` `STARTED`/`COMPLETED`/`EXPIRED`,
+`startedAt`, `expiresAt`, `completedAt`, `lostTwoFactor`, `emailed`, `purpose`), never the link. 400 for an
+account that signs in through single sign-on (its provider resets passwords) or is turned off. The old
+`POST /api/admin/users/{id}/password` answers 410. `User.twoFactor`
 says whether it's on; an admin never sees a secret or anyone's history. Security settings in
 `ServerSettings`: `requireTwoFactor` (off by default), `maxIdleSignOut` (null: no limit),
 `httpsOnly` (`WARN` by default; `ON` only from an HTTPS request, else 409), `plainHttpOnHomeNetwork`;
-`AdminSettings` adds `allowHttpForDevelopment`, `requestOverHttps`, `plainHttpRisk` and `plainHttp`. `samh-server reset-admin-password` also turns the break-glass admin's two-factor off.
+`AdminSettings` adds `allowHttpForDevelopment`, `requestOverHttps`, `plainHttpRisk` and `plainHttp`. `samh-server reset-admin-password` (on the server itself) sets the break-glass admin's password at once and also turns its two-factor off: whoever can run it owns the box, which is the trust boundary.
 
 **Medical records' key** (Admin › Medical records › Epic). `AdminSettings.recordsJwksUrl` is the
 JWK Set URL to register; `recordKeys` lists the published keys as `RecordKeyInfo` (`kid`,

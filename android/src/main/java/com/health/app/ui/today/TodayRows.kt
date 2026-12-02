@@ -91,6 +91,8 @@ object TodayRows {
             NowAction.MEDITATION_OPEN -> id(action, "meditationId", "id")?.let { "meditation?play=$it" } ?: "meditation"
             // A newly denied claim: opening it marks it seen, so the item goes.
             NowAction.CLAIM_OPEN -> id(action, "claimId", "id")?.let(com.health.app.ui.claims.ClaimsText::route) ?: com.health.app.ui.claims.ClaimsText.ROUTE
+            // A password reset an admin started, or one just done: the person's Security.
+            NowAction.SECURITY_OPEN -> com.health.app.ui.security.SecurityText.ROUTE
             else -> item.page?.let { InsightLinks.target(it, modules).route }
         }
     }

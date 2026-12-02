@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MonitorHeart
@@ -336,6 +337,7 @@ fun nowIcon(kind: NowKind): ImageVector = when (kind) {
     NowKind.HEALTH_ALERT -> Icons.Rounded.MonitorHeart
     NowKind.WIND_DOWN -> Icons.Rounded.Bedtime
     NowKind.CLAIM_DENIED -> Icons.AutoMirrored.Rounded.ReceiptLong
+    NowKind.ACCOUNT -> Icons.Rounded.Key
     NowKind.OTHER -> Icons.Rounded.Schedule
 }
 

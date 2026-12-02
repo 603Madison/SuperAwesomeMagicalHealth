@@ -93,9 +93,16 @@ class AuthTest {
     }
 
     @Test
-    fun `a password an admin sets is temporary`() = serverTest { services ->
+    fun `an admin never chooses a password, and accounts flagged before still choose their own`() = serverTest { services ->
         val admin = adminBrowser()
-        val id = admin.postJson("/api/admin/users", """{"username":"maddie","password":"correct horse"}""").obj().str("id")
+        // A new account takes no password from the admin: it comes with a set-up link (PasswordResetTest).
+        val refused = admin.postJson("/api/admin/users", """{"username":"maddie","password":"correct horse"}""")
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertTrue(refused.bodyAsText().contains("Admins don't choose passwords"))
+        assertNull(services.users.byUsername("maddie"))
+
+        // An account an admin gave a temporary password before (still flagged) is asked to choose its own.
+        val id = services.users.create("maddie", password = "correct horse", byAdmin = true).id
         val maddie = browser()
         val signedIn = maddie.post("/api/auth/login") { json("""{"username":"maddie","password":"correct horse"}""") }
         assertEquals(HttpStatusCode.OK, signedIn.status)
@@ -104,9 +111,9 @@ class AuthTest {
         assertTrue(user["passwordSetByAdminAt"]!!.jsonPrimitive.content.toLong() > 0)
 
         // Signed in, but nothing else opens until it's changed.
-        val refused = maddie.get("/api/day/today")
-        assertEquals(HttpStatusCode.Forbidden, refused.status)
-        assertTrue(refused.bodyAsText().contains("Choose a new password first"))
+        val blocked = maddie.get("/api/day/today")
+        assertEquals(HttpStatusCode.Forbidden, blocked.status)
+        assertTrue(blocked.bodyAsText().contains("Choose a new password first"))
         assertEquals(HttpStatusCode.Forbidden, maddie.postJson("/api/me/connectors", "{}").status)
         assertEquals(HttpStatusCode.OK, maddie.get("/api/me").status)
         assertEquals(HttpStatusCode.OK, maddie.get("/api/auth/config").status)
@@ -118,11 +125,14 @@ class AuthTest {
         assertTrue(after["passwordSetByAdminAt"] != null)
         assertEquals(HttpStatusCode.OK, maddie.get("/api/day/today").status)
 
-        // A reset is temporary too; signing out still works meanwhile.
-        assertEquals(HttpStatusCode.OK, admin.postJson("/api/admin/users/$id/password", """{"password":"another-one-2"}""").status)
-        assertTrue(services.users.byId(id)!!.mustChangePassword)
+        // An admin can't set it again (they start a reset the person finishes: PasswordResetTest).
+        assertEquals(HttpStatusCode.Gone, admin.postJson("/api/admin/users/$id/password", """{"password":"another-one-2"}""").status)
+        assertFalse(services.users.byId(id)!!.mustChangePassword)
+
+        // Flagged again (as an old account would be): asked again; signing out works meanwhile.
+        services.db.tx { update("UPDATE users SET must_change_password = 1 WHERE id = ?", id) }
         val again = browser()
-        again.post("/api/auth/login") { json("""{"username":"maddie","password":"another-one-2"}""") }
+        again.post("/api/auth/login") { json("""{"username":"maddie","password":"maddies-own-1"}""") }
         assertEquals(HttpStatusCode.Forbidden, again.get("/api/profile").status)
         assertEquals(HttpStatusCode.OK, again.post("/api/auth/logout") { csrf() }.status)
 
@@ -134,17 +144,18 @@ class AuthTest {
     fun `admins manage accounts and users can't`() = serverTest { services ->
         val admin = browser()
         admin.post("/api/auth/login") { json("""{"username":"admin","password":"break-glass-pw"}""") }
-        val created = admin.post("/api/admin/users") { csrf(); json("""{"username":"maddie","password":"correct horse","role":"USER"}""") }
+        val created = admin.post("/api/admin/users") { csrf(); json("""{"username":"maddie","role":"USER"}""") }
         assertEquals(HttpStatusCode.OK, created.status)
-        assertEquals(HttpStatusCode.Conflict, admin.post("/api/admin/users") { csrf(); json("""{"username":"Maddie","password":"correct horse"}""") }.status)
+        assertEquals(HttpStatusCode.Conflict, admin.post("/api/admin/users") { csrf(); json("""{"username":"Maddie"}""") }.status)
+        val token = created.obj().str("url").substringAfter("#")
+        assertEquals(HttpStatusCode.OK, createClient { }.post("/api/auth/reset") { json("""{"token":"$token","password":"maddies-own-1"}""") }.status)
 
         val user = browser()
-        user.post("/api/auth/login") { json("""{"username":"maddie","password":"correct horse"}""") }
-        user.postJson("/api/me/password", """{"current":"correct horse","new":"maddies-own-1"}""")
+        user.post("/api/auth/login") { json("""{"username":"maddie","password":"maddies-own-1"}""") }
         assertEquals(HttpStatusCode.Forbidden, user.get("/api/admin/users").status)
 
         // Turning an account off signs it out.
-        val id = created.obj().str("id")
+        val id = created.obj()["user"]!!.jsonObject.str("id")
         assertEquals(HttpStatusCode.OK, admin.patchJson("/api/admin/users/$id", """{"disabled":true}""").status)
         assertEquals(HttpStatusCode.Unauthorized, user.get("/api/me").status)
 

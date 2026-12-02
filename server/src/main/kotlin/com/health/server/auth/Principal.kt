@@ -64,12 +64,17 @@ suspend fun ApplicationCall.principal(services: Services, allowUpload: Boolean =
 fun ApplicationCall.resolvedPrincipal(): Principal? = attributes.getOrNull(PrincipalKey)?.principal
 
 /**
- * Whether [principal] must set up two-factor before anything else: they signed in while the server
- * asks everyone with a password to use it, and they haven't yet. Asked at sign-in, never of a
+ * Whether [principal] must set up two-factor before anything else: they signed in with a password
+ * while the server asks everyone with one to use it, or after resetting their password having lost
+ * it ([com.health.api.User.twoFactorSetupDue]), and they haven't yet. Asked at sign-in, never of a
  * sign-in made before (the phone app's background sync keeps working).
  */
 suspend fun twoFactorSetupRequired(services: Services, principal: Principal): Boolean =
-    principal.needsTwoFactor && !principal.user.twoFactor && principal.user.hasPassword && services.settings.get().requireTwoFactor
+    principal.needsTwoFactor && twoFactorDue(services, principal.user)
+
+/** Whether [user] is to set up two-factor at a password sign-in: the server asks everyone, or their reset said they'd lost it. */
+suspend fun twoFactorDue(services: Services, user: User): Boolean =
+    !user.twoFactor && user.hasPassword && (user.twoFactorSetupDue || services.settings.get().requireTwoFactor)
 
 /** Until two-factor is set up, where that's asked: only what setting it up needs (who they are, the setup, the notice, signing out). */
 private suspend fun ApplicationCall.twoFactorChosen(services: Services, principal: Principal): Principal {
@@ -79,16 +84,20 @@ private suspend fun ApplicationCall.twoFactorChosen(services: Services, principa
     val open = path.startsWith("/api/auth/") || (path == "/api/me" && get) || (path == "/api/security" && get) ||
         path == "/api/security/two-factor" || path == "/api/security/two-factor/setup" || path == "/api/security/two-factor/confirm" ||
         path == "/api/security/disclaimer"
-    if (!open) throw ApiError.forbidden(SET_UP_TWO_FACTOR)
+    if (!open) throw ApiError.forbidden(if (principal.user.twoFactorSetupDue) SET_UP_TWO_FACTOR_AGAIN else SET_UP_TWO_FACTOR)
     return principal
 }
 
-/** Said to every other request until two-factor is set up, where the server asks for it. */
+/** Said to every other request until two-factor is set up, where the server asks for it (or a reset after losing it does). */
 const val SET_UP_TWO_FACTOR = "Set up two-factor sign-in first: this server asks everyone with a password to use it"
 
+/** Said instead after a reset that turned a lost two-factor off. */
+const val SET_UP_TWO_FACTOR_AGAIN = "Set up two-factor sign-in again first: your password reset turned it off"
+
 /**
- * An admin set this person's password (a new account, or a reset): until they choose their own,
- * nothing opens but what choosing one needs (who they are, the sign-in setup, signing out).
+ * An admin chose this person's password (a new account's, or a reset from before resets were the
+ * person's own): until they choose their own, nothing opens but what choosing one needs (who they
+ * are, the sign-in setup, signing out).
  */
 private fun ApplicationCall.passwordChosen(principal: Principal): Principal {
     if (!principal.user.mustChangePassword) return principal
@@ -98,7 +107,7 @@ private fun ApplicationCall.passwordChosen(principal: Principal): Principal {
     return principal
 }
 
-/** Said to every other request while an admin-set password hasn't been changed yet. */
+/** Said to every other request while a password an admin chose hasn't been changed yet. */
 const val CHOOSE_PASSWORD = "Choose a new password first"
 
 /** Upload routes take upload keys too; a watch's key only ever opens the watch's own routes. */

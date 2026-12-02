@@ -75,6 +75,7 @@ export function Login() {
               <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </Field>
             <Button variant={config?.oidc ? "tonal" : "primary"} className="wide" busy={busy} type="submit">Sign in</Button>
+            <p className="login-hint">Forgotten your password? Ask your admin to start a reset. You'll choose a new one yourself.</p>
           </form>
         ) : (
           // The break-glass admin can always sign in with a password.

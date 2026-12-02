@@ -104,6 +104,8 @@ class Services(
     val twoFactor = com.health.server.security.TwoFactorService(users, userSettings, clock)
     val access = com.health.server.security.AccessLog(db, box, profiles, clock)
     val security: com.health.server.security.SecurityService by lazy { com.health.server.security.SecurityService(this) }
+    /** Password resets an admin starts and the person finishes (admins never choose anyone's password). */
+    val resets: com.health.server.security.PasswordResetService by lazy { com.health.server.security.PasswordResetService(this) }
     /** When plain HTTP last reached the server, for Admin › Server (security/Transport.kt). */
     val transport = com.health.server.security.PlainHttpLog(db, clock)
     val days = DayService(db, profiles, records, clock)
@@ -221,6 +223,8 @@ class Services(
             alerts,
             // An insurer's claims: only new denials in Right now and on the timeline (never shared).
             medicalRecords.claims,
+            // A password reset an admin started, or one just done: the person's own Right now only.
+            resets,
         )
     }
 
@@ -360,8 +364,10 @@ class Services(
 
     /**
      * Sets a new password for the break-glass admin (from the command line) and returns it. Whoever
-     * can run this on the server can do anything there, so it also turns the admin's two-factor off
-     * (a lost phone mustn't lock the server's way in); that's in their access history.
+     * can run this on the server can do anything there: owning the box is the trust boundary, so
+     * unlike an admin's reset in the app (which the person finishes themselves, PasswordResets.kt),
+     * this sets the password at once and also turns the admin's two-factor off (a lost phone mustn't
+     * lock the server's way in); that's in their access history.
      */
     suspend fun resetBreakGlass(password: String?): Triple<String, String, Boolean> {
         val admin = users.breakGlass() ?: users.create(config.adminUsername, "Administrator", Role.ADMIN, Random.password(), breakGlass = true)

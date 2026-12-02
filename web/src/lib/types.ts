@@ -14,14 +14,75 @@ export interface User {
   hasPassword: boolean;
   createdAt: number;
   lastLoginAt?: number;
-  /** An admin set the password: until the person chooses their own, only that (and signing out) works. */
+  /** An admin chose the password for a new account: until the person chooses their own, only that (and signing out) works. */
   mustChangePassword?: boolean;
-  /** When an admin last set the password (a new account's or a reset), so the person can notice. */
+  /** When an admin last chose the password (a new account's, or an old-style reset), so the person can notice. */
   passwordSetByAdminAt?: number;
   /** Two-factor sign-in is on (the secret is never sent). */
   twoFactor?: boolean;
-  /** When an admin last turned two-factor off (with a password reset), so the person can notice. */
+  /** When an admin last turned two-factor off (with an old-style password reset), so the person can notice. */
   twoFactorClearedByAdminAt?: number;
+  /** When the person last reset their password with a link an admin started. */
+  passwordResetAt?: number;
+  /** Their reset turned a lost two-factor off: their next password sign-in sets it up again first. */
+  twoFactorSetupDue?: boolean;
+  /** Admin › People only: where the latest reset an admin started stands (never the link). */
+  reset?: PasswordResetStatus;
+}
+
+// ---- Password resets (Security.kt): an admin starts one, the person finishes it at /reset ----
+
+export type PasswordResetState = "STARTED" | "COMPLETED" | "EXPIRED";
+
+/** What a link is for: a new account's first password (72 hours), or a reset (24 hours). */
+export type PasswordResetPurpose = "RESET" | "SET_UP";
+
+/** Where the latest reset an admin started stands, as Admin › People shows it. */
+export interface PasswordResetStatus {
+  state: PasswordResetState;
+  startedAt: number;
+  expiresAt: number;
+  completedAt?: number;
+  lostTwoFactor?: boolean;
+  emailed?: boolean;
+  purpose?: PasswordResetPurpose;
+}
+
+/** POST /api/admin/users/{id}/reset, and POST /api/admin/users (a new account's set-up link) → PasswordResetLink: shown to the admin this once. */
+export interface PasswordResetLink {
+  url: string;
+  expiresAt: number;
+  emailed: boolean;
+  lostTwoFactor: boolean;
+  user: User;
+  purpose?: PasswordResetPurpose;
+}
+
+/** POST /api/auth/reset/check {token}. */
+export interface ResetCheck {
+  username: string;
+  displayName: string;
+  expiresAt: number;
+  /** Two-factor stays on: a current code or a recovery code is needed too. */
+  needsCode: boolean;
+  /** Two-factor is turned off with the reset, to be set up again at the next sign-in. */
+  lostTwoFactor: boolean;
+  /** SET_UP: a new account choosing its first password. */
+  purpose?: PasswordResetPurpose;
+}
+
+/** POST /api/auth/reset {token, password, code?}. */
+export interface ResetDone {
+  username: string;
+  twoFactorSetupNext?: boolean;
+  purpose?: PasswordResetPurpose;
+}
+
+/** A reset an admin started for this person, not used or run out yet. */
+export interface PasswordResetPending {
+  startedAt: number;
+  expiresAt: number;
+  emailed?: boolean;
 }
 
 export interface SessionInfo {
@@ -216,6 +277,10 @@ export interface SecurityOverview {
   disclaimer: DisclaimerStatus;
   passwordSetByAdminAt?: number;
   historyKeptDays: number;
+  /** When the person last reset their password with a link an admin started. */
+  passwordResetAt?: number;
+  /** A reset an admin started for them that can still be used. */
+  resetPending?: PasswordResetPending;
 }
 
 export type Metric =
@@ -1080,12 +1145,6 @@ export interface AdminSettings {
   plainHttpRisk?: string;
   /** Plain HTTP that HTTPS only would turn away, lately. */
   plainHttp?: PlainHttpStatus;
-}
-
-/** POST /api/admin/users/{id}/password: a temporary password; clearTwoFactor also turns their two-factor off (they're told). */
-export interface PasswordReset {
-  password: string;
-  clearTwoFactor?: boolean;
 }
 
 // ---- Health modules (shared/src/main/kotlin/com/health/api/Modules.kt) ----
@@ -3329,7 +3388,9 @@ export type NowKind =
   /** The evening's wind-down time: a guided meditation to start. */
   | "WIND_DOWN"
   /** A claim newly denied, not opened or put away yet (never shared). */
-  | "CLAIM_DENIED" | "OTHER";
+  | "CLAIM_DENIED"
+  /** The account itself: a password reset an admin started, or one just done (never shared). */
+  | "ACCOUNT" | "OTHER";
 
 /** What a "Right now" item's one action does (NowAction's keys). */
 export type NowActionKey =
@@ -3337,7 +3398,9 @@ export type NowActionKey =
   /** Opens a guided meditation, ready to start (ids: meditationId). */
   | "meditation.open"
   /** Opens a claim (GET /api/claims/{claimId}, which marks it seen) (ids: claimId). */
-  | "claim.open";
+  | "claim.open"
+  /** Opens Security (two-factor, sign-ins, access history). */
+  | "security.open";
 
 /** The one thing a "Right now" item offers. */
 export interface NowAction {

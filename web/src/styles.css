@@ -377,6 +377,8 @@ input:not([type="checkbox"]):not([type="range"]):focus, select:focus, textarea:f
 .login-sub { color: var(--muted); margin-top: -6px; }
 .login-form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
 .login-version { color: var(--faint); font-size: 0.78rem; }
+.login-hint { color: var(--muted); font-size: 0.85rem; text-align: center; margin: 0; }
+.login-card .notice { text-align: left; }
 .divider { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 0.85rem; }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--outline); }
 .connect-icon { align-self: center; width: 72px; height: 72px; border-radius: 22px; display: grid; place-items: center; background: var(--primary-container); color: var(--on-primary-container); }

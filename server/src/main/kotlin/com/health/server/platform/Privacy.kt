@@ -158,7 +158,7 @@ class PrivacyService(private val services: Services) {
             DataDestination(
                 DataPath.EMAIL, "Weekly email", "This server's mail provider, then your inbox's",
                 hosts = listOfNotNull(mail.host.takeIf { it.isNotBlank() }),
-                what = "Your weekly digest, leaving out private features you didn't list for email. Email isn't sealed: mail providers along the way can read it.",
+                what = "Your weekly digest, leaving out private features you didn't list for email, and a password reset link if an admin starts one for you. Email isn't sealed: mail providers along the way can read it.",
                 whenSent = "Once a week, if you asked for it by email",
                 state = state(DataPath.EMAIL, emails, mail.enabled && mail.host.isNotBlank()), setUp = "settings.digest",
             ),

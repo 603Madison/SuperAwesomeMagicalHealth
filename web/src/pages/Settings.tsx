@@ -14,6 +14,7 @@ import { Button, Field, IconButton, NumberInput, PageHeader, Spinner, Toggle, er
 import { NAMES, SETTINGS_PAGES, type SettingsPage } from "../lib/nav";
 import { FEATURES } from "../components/features";
 import { adminSetText } from "../lib/privacy";
+import { resetText } from "../lib/reset";
 import { PlacePicker } from "../components/PlacePicker";
 import { useArrange, type Section } from "../components/Arrange";
 import { MealieSettings } from "./Mealie";
@@ -165,6 +166,7 @@ export function Settings() {
     { id: "signins", group: "appearance", label: "Signed in on", node: (
       <Panel id="signins" title="Signed in on">
         {adminSetText(user, Date.now()) && <p className="notice">{adminSetText(user, Date.now())}</p>}
+        {resetText(user, Date.now()) && <p className="notice">{resetText(user, Date.now())}</p>}
         <SignIns key={signIns} />
         <p className="muted small">Two-factor sign-in and your access history are in <Link to="/settings#security">{NAMES.security}</Link>.</p>
       </Panel>

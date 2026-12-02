@@ -263,42 +263,6 @@ class SignInSecurityTest {
     }
 
     @Test
-    fun `an admin's password reset can turn two-factor off, and the person is told`() {
-        val clock = AtomicLong(start)
-        serverTest(testServices(clock = clock::get)) { services ->
-            val id = services.users.create("maddie", password = "correct horse").id
-            enable(signedIn(), clock.get())
-            val admin = adminBrowser()
-            // Without asking, a reset leaves it on.
-            assertEquals(HttpStatusCode.OK, admin.postJson("/api/admin/users/$id/password", """{"password":"temporary-1"}""").status)
-            assertTrue(services.users.byId(id)!!.twoFactor)
-            val reset = admin.postJson("/api/admin/users/$id/password", """{"password":"temporary-2","clearTwoFactor":true}""")
-            assertEquals(HttpStatusCode.OK, reset.status)
-            val user = services.users.byId(id)!!
-            assertFalse(user.twoFactor)
-            assertNotNull(user.twoFactorClearedByAdminAt)
-            assertTrue(user.mustChangePassword)
-
-            // Straight in with the temporary password (no code), told on /api/me, and in their history.
-            val maddie = browser()
-            val signedIn = maddie.post("/api/auth/login") { json(login(password = "temporary-2")) }
-            assertEquals(HttpStatusCode.OK, signedIn.status)
-            assertNotNull(maddie.get("/api/me").obj()["user"]!!.jsonObject["twoFactorClearedByAdminAt"])
-            assertEquals(HttpStatusCode.OK, maddie.postJson("/api/me/password", """{"current":"temporary-2","new":"maddies-own-2"}""").status)
-            val history = maddie.history()
-            val told = history.first { it.str("what").contains("turned your two-factor sign-in off") }
-            assertEquals("PASSWORD_CHANGED", told.str("kind"))
-            assertEquals("true", told.str("attention"))
-            assertTrue(history.any { it.str("what").startsWith("You changed your password") })
-
-            // An admin reads only their own history: nothing of hers, and no way to ask for it.
-            assertTrue(admin.history().none { it.str("what").contains("two-factor") || it.str("kind") == "TWO_FACTOR_ON" })
-            assertEquals(HttpStatusCode.NotFound, admin.get("/api/admin/users/$id/history").status)
-            assertEquals(HttpStatusCode.Forbidden, admin.get("/api/security/history") { header("X-SAMH-View", id) }.status)
-        }
-    }
-
-    @Test
     fun `when the server asks for two-factor, a new sign-in sets it up before anything else`() {
         val clock = AtomicLong(start)
         serverTest(testServices(clock = clock::get)) { services ->

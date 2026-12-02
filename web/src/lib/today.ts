@@ -79,6 +79,7 @@ export interface Say {
 /** The actions this version knows how to do; a newer server's others show no button. */
 export const NOW_ACTIONS: NowActionKey[] = [
   "continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open", "claim.open",
+  "security.open",
 ];
 
 /** An item's action, if this version knows it; null otherwise (no button). */

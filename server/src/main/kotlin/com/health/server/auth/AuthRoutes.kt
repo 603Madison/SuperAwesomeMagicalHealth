@@ -40,6 +40,7 @@ import com.health.api.SecondStepNeeded
 import com.health.api.SecondStepRequest
 import com.health.api.SignInMethod
 import com.health.server.security.WRONG_CODE
+import com.health.server.security.passwordResetRoutes
 import com.health.server.security.where
 import com.health.server.security.wrongCode
 import com.health.server.security.wrongPassword
@@ -57,6 +58,9 @@ private val log = LoggerFactory.getLogger("samh.auth")
 private const val OIDC_STATE_COOKIE = "samh_oidc"
 
 fun Route.authRoutes(services: Services) {
+    // Password resets: an admin starts one, the person finishes it (security/PasswordResets.kt).
+    passwordResetRoutes(services)
+
     route("/api/auth") {
         get("/config") {
             val settings = services.settings.get()

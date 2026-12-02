@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  Bell, CalendarClock, ChevronDown, ChevronRight, CircleDot, HeartPulse, Layers, Mic, MoonStar, Phone, Pill, Receipt, RefreshCw, Salad, Sparkles, Thermometer, Timer, Watch, Wind,
+  Bell, CalendarClock, ChevronDown, ChevronRight, CircleDot, HeartPulse, KeyRound, Layers, Mic, MoonStar, Phone, Pill, Receipt, RefreshCw, Salad, Sparkles, Thermometer, Timer, Watch, Wind,
   type LucideIcon,
 } from "lucide-react";
 import { FirstRunPrompt } from "./Conditions";
@@ -59,7 +59,7 @@ const SECTIONS: { id: TodaySection; label: string }[] = [
 
 const NOW_ICONS: Record<string, LucideIcon> = {
   WEARING: Layers, DOSE_DUE: Pill, DOSE_OVERDUE: Pill, FOOD_TODAY: Salad, APPOINTMENT_SOON: CalendarClock, ENERGY_TODAY: Sparkles,
-  VOICE_PRACTICE_DUE: Mic, HEALTH_ALERT: HeartPulse, WIND_DOWN: MoonStar, CLAIM_DENIED: Receipt,
+  VOICE_PRACTICE_DUE: Mic, HEALTH_ALERT: HeartPulse, WIND_DOWN: MoonStar, CLAIM_DENIED: Receipt, ACCOUNT: KeyRound,
 };
 
 export function Today() {
@@ -132,6 +132,8 @@ export function Today() {
       case "meditation.open": navigate(ids.meditationId ? playPath(ids.meditationId) : "/meditation"); return;
       // A denied claim: its page (opening it marks it seen, so the item goes).
       case "claim.open": navigate(ids.claimId ? `/claims/${encodeURIComponent(ids.claimId)}` : "/claims"); return;
+      // A password reset an admin started, or one just done: the person's Security.
+      case "security.open": navigate("/settings#security"); return;
       case "dose.take": {
         if (!ids.medicationId) return;
         const due = data?.modules.meds?.due.find((d) => d.medicationId === ids.medicationId && d.scheduledFor === ids.scheduledFor);
