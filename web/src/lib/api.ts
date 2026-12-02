@@ -1,7 +1,7 @@
 import type {
   AdminSettings, AuthConfig, CheckIn, DayFeed, DaySummary, Device, Food, FoodDay, FoodEntry, FoodSearch, FoodSuggestions, Meal, Metric, Nutrients,
   OidcSettings, Point, Profile, Sample, ServerSettings, SessionInfo, SleepSummary, Trends, User, WaterEntry, Workout,
-  ContinenceEntry, ContinenceSummary, ContinenceWearing, ContinenceDiary, MealiePlan, MealieRecipes, MealieStatus, ShoppingList, ProductStats, CrisisResource, CycleDay, CycleOverview, DoseLog, JournalEntry, LabResult, Medication, MedsDay, MedsHistory, RecordProvider, SecurityStatus, UsdaLocalStatus,
+  ContinenceEntry, ContinenceSummary, ContinenceWearing, ContinenceDiary, MealiePlan, MealieRecipes, MealieStatus, ShoppingList, ProductStats, CrisisResource, CycleDay, CycleOverview, DoseLog, JournalEntry, LabResult, Medication, MedsDay, MedsHistory, RecordProvider, SecurityStatus, UsdaLocalStatus, BackupSchedule, BackupStatus,
   HealthRecords, RecordAuthorize, RecordConnect, RecordConnection, RecordItem, RecordKeyInfo, RecordKind, RecordOrganization,
   MindSummary, MindfulnessSession, Meditation, MeditationSession, MeditationSettings, MeditationSummary, Module, MoodEntry, ScreenerDefinition, ScreenerResult,
   Appointment, BloodPressure, Digest, DoseChange, Drink, DrinksDay, DrinksSummary, Contraction, Feed, GlucoseReading, Habit,
@@ -590,4 +590,8 @@ export const api = {
   dismissClaim: (id: string) => post<Claim>(`/api/claims/${q(id)}/dismiss`),
   shredUnencryptedCopy: () => del<SecurityStatus>("/api/admin/security/unencrypted-copy"),
   downloadBackup: () => download("/api/admin/backup", `samh-backup-${new Date().toISOString().slice(0, 10)}.zip`),
+  /** Admin › Security › Back up automatically. */
+  autoBackups: () => get<BackupStatus>("/api/admin/backups"),
+  saveAutoBackups: (schedule: BackupSchedule) => put<BackupStatus>("/api/admin/backups", schedule),
+  backUpNow: () => post<BackupStatus>("/api/admin/backups/run"),
 };

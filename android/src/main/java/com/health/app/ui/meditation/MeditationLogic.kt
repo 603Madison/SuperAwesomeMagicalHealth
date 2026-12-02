@@ -337,9 +337,6 @@ object MeditationWords {
 
 /** Which meditations the page offers first, and at what length. */
 object MeditationChoice {
-    /** The lengths offered. */
-    val LENGTHS = listOf(5, 10, 15)
-
     /** The kinds, as the server orders them, with the one used last first. */
     fun kinds(meditations: List<Meditation>, lastId: String?): List<MeditationKind> {
         val kinds = meditations.map { it.kind }.distinct()

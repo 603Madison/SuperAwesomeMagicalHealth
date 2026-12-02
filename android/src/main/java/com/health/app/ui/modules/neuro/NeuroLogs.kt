@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -156,7 +157,7 @@ fun OverloadForm(
 fun EnergyEditor(initial: EnergyDay, social: Boolean, now: Long, onBack: () -> Unit, onSave: (EnergyDay) -> Unit) {
     var day by remember(initial) { mutableStateOf(initial) }
     var what by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf(1) }
+    var amount by remember { mutableIntStateOf(1) }
     val date = LocalDate.parse(initial.date)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         BackBar(onBack, "Energy budget") {

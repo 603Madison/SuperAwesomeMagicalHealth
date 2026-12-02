@@ -3,15 +3,19 @@ package com.health.server.admin
 import com.health.server.ApiError
 import com.health.server.Services
 import com.health.server.auth.requireAdmin
+import com.health.server.db.BackupSchedule
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.server.request.receive
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondOutputStream
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,6 +40,25 @@ fun Route.adminSecurityRoutes(services: Services) {
             if (services.atRest.unencryptedCopyUntil() == null) throw ApiError.notFound("There's no unencrypted copy to shred")
             withContext(Dispatchers.IO) { services.atRest.shredUnencryptedCopy(now = true) }
             call.respond(services.atRest.status())
+        }
+    }
+    // Back up automatically (off until turned on): the schedule, the folder, and how the last one went.
+    route("/api/admin/backups") {
+        get {
+            call.requireAdmin(services)
+            call.respond(services.autoBackups.status())
+        }
+        put {
+            val admin = call.requireAdmin(services)
+            val status = services.autoBackups.setSchedule(call.receive<BackupSchedule>())
+            log.info("{} set automatic backups to {}", admin.username, status.schedule.every.name.lowercase())
+            call.respond(status)
+        }
+        // One now, into the same folder, in the background.
+        post("/run") {
+            call.requireAdmin(services)
+            if (!services.autoBackups.start()) throw ApiError.conflict("A backup is being made already")
+            call.respond(services.autoBackups.status())
         }
     }
     // The whole server, encrypted: a consistent copy of the database and the sealed photos.

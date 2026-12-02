@@ -80,22 +80,6 @@ fun Ring(
     }
 }
 
-/** A score ring with its number inside and its name and verdict under it. */
-@Composable
-fun ScoreRing(label: String, score: Int?, verdict: String?, modifier: Modifier = Modifier, size: Dp = 92.dp) {
-    Column(
-        modifier.semantics { contentDescription = "$label ${score ?: "not measured"}${verdict?.let { ", $it" } ?: ""}" },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Ring(score?.let { it / 100f }, size = size, stroke = 9.dp) {
-            Text(score?.toString() ?: "—", style = MaterialTheme.typography.headlineMedium)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.titleSmall)
-        Text(verdict ?: "No data", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** A horizontal bar filled to [fraction] (0–1, capped), in [color]. */
 @Composable
 fun ProgressBar(fraction: Float, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary, height: Dp = 8.dp) {
@@ -343,17 +327,6 @@ fun StackedBar(parts: List<Pair<Color, Double>>, modifier: Modifier = Modifier, 
             val w = (value / total).toFloat() * size.width - if (i < visible.lastIndex) gap else 0f
             drawRoundRect(color, topLeft = Offset(x, 0f), size = Size(w.coerceAtLeast(1f), size.height), cornerRadius = r)
             x += w + gap
-        }
-    }
-}
-
-/** Steps hour by hour: 24 small bars. */
-@Composable
-fun HourlyBars(values: List<Int>, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
-    Column(modifier) {
-        BarChart(values.map { it.toDouble() }, color = color, height = 52.dp)
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("12a", "6a", "12p", "6p", "").forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

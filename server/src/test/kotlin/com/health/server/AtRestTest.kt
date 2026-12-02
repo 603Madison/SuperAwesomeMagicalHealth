@@ -492,4 +492,11 @@ class AtRestTest {
         Images.sniff(ByteArray(0))
         assertFalse(ImageIO.getUseCache())
     }
+
+    @Test
+    fun `a data folder that can't be made says what to check`() {
+        val file = File(dir(), "not-a-folder").apply { writeText("x") }
+        val error = assertThrows(StartupError::class.java) { Services.open(config(File(file, "data")), serving = true) }
+        assertTrue(error.message!!, error.message!!.contains("check SAMH_DATA_DIR"))
+    }
 }

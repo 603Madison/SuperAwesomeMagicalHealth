@@ -17,7 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Checkbox
@@ -349,7 +349,7 @@ private fun Product(food: Food, numbers: Boolean, actions: ShoppingActions) {
 private fun CompareCard(pair: List<Food?>, actions: ShoppingActions, numbers: Boolean) {
     val a = pair.getOrNull(0)
     val b = pair.getOrNull(1)
-    InfoCard("Compare two", icon = Icons.Rounded.CompareArrows) {
+    InfoCard("Compare two", icon = Icons.AutoMirrored.Rounded.CompareArrows) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (a == null && b == null) {
                 Hint("Look up a product and choose Compare, then another.")

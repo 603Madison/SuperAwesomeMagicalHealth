@@ -529,7 +529,7 @@ class DeviceVoice private constructor(private val tts: TextToSpeech) : Speaker {
             var engine: TextToSpeech? = null
             val ready = suspendCancellableCoroutine { cont ->
                 engine = TextToSpeech(context.applicationContext) { status -> if (cont.isActive) cont.resume(status == TextToSpeech.SUCCESS) }
-                cont.invokeOnCancellation { attempt { engine?.shutdown() } }
+                cont.invokeOnCancellation { attempt { engine.shutdown() } }
             }
             val tts = engine ?: return null
             if (!ready) {

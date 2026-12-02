@@ -46,8 +46,6 @@ object Format {
 
     fun distanceUnit(units: Units) = if (units == Units.IMPERIAL) "mi" else "km"
 
-    fun distanceValue(metres: Double, units: Units): Double = if (units == Units.IMPERIAL) metres / M_PER_MILE else metres / 1000
-
     fun distanceToMetres(value: Double, units: Units): Double = if (units == Units.IMPERIAL) value * M_PER_MILE else value * 1000
 
     // ---- Height ----

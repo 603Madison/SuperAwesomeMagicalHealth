@@ -117,13 +117,15 @@ fun Application.module(services: Services) {
         deflate { minimumSize(1024) }
         // Recordings are compressed already, and are served in byte ranges.
         excludeContentType(ContentType.Audio.Any)
+        // Zips (backups, exports) are packed already, and a backup is encrypted: gzip would only cost time.
+        excludeContentType(ContentType.Application.Zip)
     }
     // How much any request may send: a little for most, more for photos, device data and FIT files.
     install(io.ktor.server.plugins.bodylimit.RequestBodyLimit) {
         bodyLimit { call -> bodyLimitFor(call.request.path()) }
     }
     if (services.config.trustProxy) install(XForwardedHeaders)
-    // Only HTTPS, before anything else reads the request (security/Transport.kt).
+    // HTTPS only (noted, or sent to HTTPS and refused once it's on), before anything else reads the request (security/Transport.kt).
     httpsOnly(services)
     install(DefaultHeaders) {
         SECURITY_HEADERS.forEach { (name, value) -> header(name, value) }

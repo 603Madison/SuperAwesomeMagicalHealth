@@ -12,6 +12,8 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.File
 
+private val PrettyJson = Json { prettyPrint = true }
+
 /**
  * Writes the meditation scripts as JSON for `tools/meditation-audio/render.py`, which records them
  * (`./gradlew :server:meditationScripts`). The Kotlin scripts stay the one source of truth: this
@@ -71,6 +73,6 @@ fun main(args: Array<String>) {
         }
     }
     out.parentFile?.mkdirs()
-    out.writeText(Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), json) + "\n")
+    out.writeText(PrettyJson.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), json) + "\n")
     println("Wrote ${out.absolutePath}")
 }

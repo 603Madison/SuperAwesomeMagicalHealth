@@ -2,7 +2,6 @@ package com.health.server.insights
 
 import com.health.api.EnergyProfile
 import com.health.api.ExtraNutrient
-import com.health.api.MicroAim
 import com.health.api.MicroTarget
 import com.health.api.Micronutrient
 import com.health.api.NutrientTargetSetting
@@ -174,9 +173,6 @@ object ReferenceIntakes {
     /** Whether a nutrient's [key] names one ([ExtraNutrient] or [Micronutrient]), and its unit. */
     fun unitOf(key: String): String? =
         ExtraNutrient.entries.firstOrNull { it.name == key }?.unit ?: Micronutrient.entries.firstOrNull { it.name == key }?.unit
-
-    fun aimOf(key: String): MicroAim? =
-        ExtraNutrient.entries.firstOrNull { it.name == key }?.aim ?: Micronutrient.entries.firstOrNull { it.name == key }?.aim
 
     private fun round1(v: Double) = (v * 10).roundToInt() / 10.0
     private fun round2(v: Double) = (v * 100).roundToInt() / 100.0

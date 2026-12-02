@@ -99,14 +99,6 @@ fun stressColor(state: StressState): Color = when (state) {
     StressState.RESTORED -> AppTheme.status.good
 }
 
-@Composable
-fun resilienceColor(level: ResilienceLevel): Color = when (level) {
-    ResilienceLevel.LIMITED -> AppTheme.status.warn
-    ResilienceLevel.ADEQUATE -> MaterialTheme.colorScheme.secondary
-    ResilienceLevel.SOLID -> MaterialTheme.colorScheme.primary
-    ResilienceLevel.STRONG, ResilienceLevel.EXCEPTIONAL -> AppTheme.status.good
-}
-
 fun drinkIcon(kind: DrinkKind): ImageVector = when (kind) {
     DrinkKind.WATER -> Icons.Rounded.WaterDrop
     DrinkKind.COFFEE, DrinkKind.ESPRESSO, DrinkKind.DECAF, DrinkKind.TEA, DrinkKind.GREEN_TEA -> Icons.Rounded.LocalCafe
@@ -217,29 +209,6 @@ fun BandChart(series: List<ChartSeries>, modifier: Modifier = Modifier, band: Cl
             }
             drawPath(path, s.color, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             s.values.forEachIndexed { i, v -> if (v != null) drawCircle(s.color, 3.dp.toPx(), Offset(x(i), y(v))) }
-        }
-    }
-}
-
-/** The waking day as a strip of colour: each span in its state's colour, gaps left empty. */
-@Composable
-fun StressStrip(spans: List<StressSpan>, modifier: Modifier = Modifier, height: Dp = 16.dp) {
-    val colors = StressState.entries.associateWith { stressColor(it) }
-    val empty = MaterialTheme.colorScheme.surfaceContainerHighest
-    val summary = StressState.entries.joinToString(", ") { s ->
-        "${spans.filter { it.state == s }.sumOf { (it.end - it.start) / 60_000 }} minutes ${s.label.lowercase()}"
-    }
-    Row(modifier.fillMaxWidth()) {
-        Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = summary }) {
-            val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
-            drawRoundRect(empty, cornerRadius = radius)
-            if (spans.isEmpty()) return@Canvas
-            val start = spans.minOf { it.start }
-            val end = spans.maxOf { it.end }.coerceAtLeast(start + 1)
-            fun x(t: Long) = ((t - start).toFloat() / (end - start)) * size.width
-            spans.forEach { s ->
-                drawRect(colors.getValue(s.state), Offset(x(s.start), 0f), Size((x(s.end) - x(s.start)).coerceAtLeast(1f), size.height))
-            }
         }
     }
 }

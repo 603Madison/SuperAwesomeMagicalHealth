@@ -46,7 +46,9 @@
   (`services.access`; record anything new that reads or widens where data goes), sessions, automatic
   sign-out (the phone mirrors it with an app lock), and HTTPS only (`httpsOnly` WARN by default; ON
   only from an HTTPS request). The whole database is encrypted at rest (`db/AtRest.kt`, SQLCipher 4,
-  key from `secret.key` or `SAMH_KEY_FILE`): never weaken the safe-migration steps. The app isn't
+  key from `secret.key` or `SAMH_KEY_FILE`): never weaken the safe-migration steps. Backups are one
+  encrypted zip (`db/Backups.kt`), downloaded or made by `db/AutoBackups.kt` from the scheduler
+  (off by default; checks free space, writes atomically, prunes only `samh-backup-*.zip`). The app isn't
   HIPAA compliant and copy must never claim it is (README, the first-run notice, TERMS.md, PRIVACY.md).
 - Admins manage accounts and never read anyone's data: no cross-account reads anywhere (no
   every-account connector link, no "view as"). A password an admin sets is temporary

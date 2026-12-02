@@ -84,7 +84,7 @@ object MicroText {
         else -> t.micros.firstOrNull { it.micro == info.micro }?.amount
     }
 
-    private fun upper(t: NutritionTarget?, info: NutrientInfo): Double? = t?.micros?.firstOrNull { it.micro == info.micro && info.micro != null }?.upper
+    private fun upper(t: NutritionTarget?, info: NutrientInfo): Double? = t?.micros?.firstOrNull { it.micro == info.micro }?.upper
 
     /** "4.2", "135", "0.63", "1,200": enough figures to mean something, few enough to read. */
     fun amountText(v: Double): String = NumberFormat.getNumberInstance().apply {

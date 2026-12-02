@@ -20,7 +20,5 @@ suspend fun ServerApi.claimsSummary(): ClaimsSummary = get("${base()}/api/claims
 /** One claim; opening it marks it seen, so a new denial's Right now item goes. */
 suspend fun ServerApi.claim(id: String): Claim = get("${base()}/api/claims/${enc(id)}", Claim.serializer())
 
-suspend fun ServerApi.markClaimsSeen() = send("POST", "${base()}/api/claims/seen", "{}", kotlinx.serialization.json.JsonObject.serializer())
-
 /** Puts a claim away (and marks it seen). */
 suspend fun ServerApi.dismissClaim(id: String): Claim = send("POST", "${base()}/api/claims/${enc(id)}/dismiss", "{}", Claim.serializer())

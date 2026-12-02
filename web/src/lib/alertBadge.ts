@@ -30,12 +30,6 @@ async function ask(userId: string) {
   }
 }
 
-/** Asks again now (after the person put one away, say). */
-export function refreshAlertBadge() {
-  const user = useSession.getState().user;
-  if (user && !useViewing.getState().share) void ask(user.id);
-}
-
 /** Every alert is seen now (Health alerts has marked them). */
 export function clearAlertBadge() {
   asking++;

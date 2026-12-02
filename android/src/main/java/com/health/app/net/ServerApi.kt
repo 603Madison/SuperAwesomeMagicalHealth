@@ -192,14 +192,10 @@ class ServerApi(
     suspend fun addWorkout(workout: Workout): Workout =
         send("POST", "${base()}/api/workouts", ApiJson.encodeToString(Workout.serializer(), workout), Workout.serializer())
 
-    suspend fun deleteWorkout(id: String) = send("DELETE", "${base()}/api/workouts/${enc(id)}", null, Unit.serializer())
-
     suspend fun sleep(days: Int): List<SleepSummary> = get("${base()}/api/sleep?days=$days", ListSerializer(SleepSummary.serializer()))
 
     suspend fun addSleep(session: SleepSession): SleepSession =
         send("POST", "${base()}/api/sleep", ApiJson.encodeToString(SleepSession.serializer(), session), SleepSession.serializer())
-
-    suspend fun deleteSleep(id: String) = send("DELETE", "${base()}/api/sleep/${enc(id)}", null, Unit.serializer())
 
     suspend fun checkIn(date: String): CheckIn = get("${base()}/api/checkins/${enc(date)}", CheckIn.serializer())
 
@@ -244,8 +240,6 @@ class ServerApi(
         get("${base()}/api/mind/screeners/results?days=$days", ListSerializer(ScreenerResult.serializer()))
 
     suspend fun submitScreener(result: ScreenerResult): ScreenerResult = post("/api/mind/screeners/results", result, ScreenerResult.serializer())
-
-    suspend fun deleteScreener(id: String) = delete("/api/mind/screeners/results/${enc(id)}")
 
     suspend fun mindSessions(days: Int): List<MindfulnessSession> =
         get("${base()}/api/mind/sessions?days=$days", ListSerializer(MindfulnessSession.serializer()))
@@ -349,8 +343,8 @@ class ServerApi(
             throw ServerException(0, "Can't reach the server (${e.message ?: e.javaClass.simpleName})")
         }
         response.use {
-            if (!it.isSuccessful) throw failure(it.code, it.body?.string().orEmpty(), auth = true)
-            it.body?.bytes() ?: ByteArray(0)
+            if (!it.isSuccessful) throw failure(it.code, it.body.string(), auth = true)
+            it.body.bytes()
         }
     }
 
@@ -387,7 +381,7 @@ class ServerApi(
     }
 
     private fun <T> parse(response: okhttp3.Response, serializer: KSerializer<T>, auth: Boolean): T {
-        val text = response.body?.string().orEmpty()
+        val text = response.body.string()
         if (!response.isSuccessful) throw failure(response.code, text, auth)
         @Suppress("UNCHECKED_CAST")
         if (serializer == Unit.serializer()) return Unit as T

@@ -28,11 +28,6 @@ suspend fun ServerApi.alertsSeen() {
     send("POST", "${base()}/api/alerts/seen", null, Unit.serializer())
 }
 
-/** Marks one alert seen. */
-suspend fun ServerApi.alertSeen(id: String) {
-    send("POST", "${base()}/api/alerts/${enc(id)}/seen", null, Unit.serializer())
-}
-
 /** Puts an alert away, with what the person said about it (or nothing); answers with it as it now is. */
 suspend fun ServerApi.dismissAlert(id: String, feedback: AlertFeedback?): HealthAlert = send(
     "POST", "${base()}/api/alerts/${enc(id)}/dismiss", ApiJson.encodeToString(AlertDismiss.serializer(), AlertDismiss(feedback)), HealthAlert.serializer(),

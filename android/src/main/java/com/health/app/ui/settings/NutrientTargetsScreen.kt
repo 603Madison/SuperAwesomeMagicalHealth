@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +46,7 @@ fun NutrientTargetsRoute(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var targets by remember { mutableStateOf<NutrientTargets?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var tries by remember { mutableStateOf(0) }
+    var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(tries) {
         attempt { c.api.nutrientTargets() }.onSuccess { targets = it; error = null }.onFailure { error = it.message ?: "Couldn't load your targets" }
     }

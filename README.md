@@ -289,6 +289,7 @@ The image is `ghcr.io/603madison/superawesomemagicalhealth`. Everything it keeps
 | `samh.db` (and `samh.db-wal`, `samh.db-shm` while it runs) | The database: everyone's accounts and health data, **encrypted whole** (see [Encryption at rest](#encryption-at-rest)) |
 | `secret.key` | The server's key, made at the first start. Without it nothing can be read: **keep a copy somewhere safe, apart from your backups** (or `secret.key.sealed`, see below) |
 | `photos/` | Progress photos, each sealed (encrypted) with that key |
+| `backups/` | Automatic encrypted backups, if they're on and no other folder is set ([Backups](#backups)) |
 | `usda-foods.db` | USDA's public food list, if it's kept on the server (below) |
 | `samh.lock` | Empty: stops two servers using the folder at once |
 | `samh.db.unencrypted` | For a week after a server with an unencrypted database (from before encryption) is updated (below), then shredded |
@@ -403,6 +404,18 @@ of the database (encrypted), the photos (sealed) and a small `backup.json`. It's
 server runs. Only this server's key opens it, and the key isn't in it, so keep `secret.key` (or
 `secret.key.sealed` and your `SAMH_KEY_FILE`) safe separately. `usda-foods.db` is left out.
 
+**Back up automatically** (Admin › Security, off until you turn it on) makes the same file
+**daily** or **weekly**, at about 3 in the morning (the server's time), and keeps the last 7 (or
+however many you choose) in `/data/backups`, or in a folder you set: another disk or a mounted
+volume is safer, since a backup on the same disk goes if the disk does. Give the container that
+folder (for example `-v /mnt/backup/health:/backups:Z` and the folder `/backups`; the server's user
+must be able to write there: `podman unshare chown 1000:1000 /mnt/backup/health`, or
+`sudo chown 1000:1000` with Docker). Before each
+one it checks there's room for it, and makes nothing if there isn't; it writes to a temporary file
+and renames it once it's whole, and it only ever removes its own files (`samh-backup-*.zip`).
+Admin › Security shows when the last one was made, and in plain words why one wasn't. **Back up
+now** makes one straight away. A night the server is off is made up the next night.
+
 Copying the data folder while the server is stopped is a backup too (with the key in it, so keep
 that copy as safe as the server).
 
@@ -508,6 +521,9 @@ around the proxy and claim any address in its headers.
 | `SAMH_USDA_API_KEY` | USDA FoodData Central's key (free, from api.data.gov/signup): food search and barcodes |
 | `SAMH_USDA_FOODS` | `false`: don't ask USDA FoodData Central |
 | `SAMH_FOOD_DATABASE` | `true`: also ask Open Food Facts when USDA doesn't know a food (off for new servers) |
+| `SAMH_EPIC_CLIENT_ID`, `SAMH_EPIC_CLIENT_SECRET` | Medical records from Epic portals (a client ID turns it on; the secret is optional) |
+| `SAMH_ATHENA_CLIENT_ID`, `SAMH_ATHENA_CLIENT_SECRET` | The same, for athenahealth |
+| `SAMH_ANTHEM_CLIENT_ID`, `SAMH_ANTHEM_CLIENT_SECRET`, `SAMH_ANTHEM_FHIR_URL` | Anthem claims: its app, and the address of its Patient Access API (the sandbox's or production's, `https://`) |
 
 Settings given here win at every start; the rest are on the Admin page.
 
@@ -535,6 +551,13 @@ Settings given here win at every start; the rest are on the Admin page.
   watch's `GARMIN/Activity` folder or exported from Garmin Connect).
 - **Anything else**: make an **upload key** on the Devices page and `POST /api/ingest` (see
   [docs/API.md](docs/API.md)). A key can only send data in.
+- **Medical records** (You › Medical records): each person can connect their own patient portals
+  on **Epic** (MyChart) and **athenahealth**, and their **Anthem** insurance claims, read-only.
+  Labs land in Labs; claims in Care › Claims, where a new denial is a Right now item. They're
+  sealed on the server, never shared and never offered to AI. The admin registers an app with each
+  system once (Admin › Medical records shows the redirect URI and JWK Set URL to give them, or use
+  the `SAMH_EPIC_…`, `SAMH_ATHENA_…` and `SAMH_ANTHEM_…` settings below); [docs/API.md](docs/API.md)
+  › Medical records has the details.
 
 ## The AI assistant (optional, off unless turned on)
 

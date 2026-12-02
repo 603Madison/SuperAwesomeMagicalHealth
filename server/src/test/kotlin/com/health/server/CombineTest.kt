@@ -195,7 +195,7 @@ class CombineTest {
         assertEquals(50.0 * (1 + (0.02 * 1.0 - 0.5 * watchWeight) / (1.0 + watchWeight)), w.value, 1e-9)
         val watchSource = w.combined!!.sources.first { it.deviceId == "watch" }
         assertEquals("far from its usual", watchSource.note)
-        assertTrue(w.combined!!.how.endsWith("the watch was far from its usual, so counted for less"))
+        assertTrue(w.combined.how.endsWith("the watch was far from its usual, so counted for less"))
         // Blood oxygen, as read (no scale to set): the same.
         val spo2 = Combine.weighted(
             Metric.SPO2, listOf(reading(ring, Metric.SPO2, 96.0), reading(watch, Metric.SPO2, 88.0)),
@@ -241,8 +241,8 @@ class CombineTest {
         assertEquals(clock(-1, 23, 10), night.session.stages.first().start)
         // The ring: 450 minutes asleep; the watch: 490 in bed, counting half as it has no stages.
         assertEquals(((450 * 1.0 + 490 * 0.45) / 1.45).roundToInt(), night.asleepMinutes)
-        assertEquals("Bedtime and waking averaged; stages from the ring; time asleep from both, weighted to the ring", night.combined!!.how)
-        assertEquals(listOf(450, 490), night.combined!!.sources.sortedBy { it.deviceId }.map { it.asleepMinutes })
+        assertEquals("Bedtime and waking averaged; stages from the ring; time asleep from both, weighted to the ring", night.combined.how)
+        assertEquals(listOf(450, 490), night.combined.sources.sortedBy { it.deviceId }.map { it.asleepMinutes })
 
         // More than 45 minutes apart: the staged device's bedtime, though the watch's night is longer.
         val early = SleepSession(clock(-1, 21, 30), clock(0, 7), id = "w2", deviceId = "watch", source = "Pebble Time 2")

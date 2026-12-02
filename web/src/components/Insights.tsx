@@ -8,7 +8,7 @@ import { today } from "../lib/format";
 import { useViewing } from "../lib/viewing";
 import { entryInput, insightPage, type AppPage, type FoodEntry, type FoodSuggestion, type Insight, type Meal, type Module } from "../lib/types";
 import { INSIGHT_ICONS } from "./LogDialogs";
-import { Card, errorToast, toast } from "./ui";
+import { errorToast, toast } from "./ui";
 
 /** Where each page is, and its name for "Open …". */
 const PAGES: Record<AppPage, { path: string; name: string }> = {
@@ -171,23 +171,5 @@ export function InsightRow({ insight, date = today(), readOnly = false, onChange
         </ul>
       )}
     </li>
-  );
-}
-
-/** Today's insights as one card of [InsightRow]s: the first three, and "Show N more" for the rest. */
-export function ForYouCard({ children, count }: { children: ReactNode[]; count?: number }) {
-  const [all, setAll] = useState(false);
-  const rows = children.filter(Boolean);
-  if (rows.length === 0) return null;
-  const limit = count ?? 3;
-  return (
-    <Card title="For you" icon={<Sparkles size={18} />} className="span-2 for-you" heading="h2">
-      <ul className="insight-rows">{all ? rows : rows.slice(0, limit)}</ul>
-      {rows.length > limit && (
-        <button type="button" className="link-btn for-you-more" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show ${rows.length - limit} more`}
-        </button>
-      )}
-    </Card>
   );
 }

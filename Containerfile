@@ -35,7 +35,7 @@ ENV SAMH_DATA_DIR=/data \
 USER samh
 VOLUME /data
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s CMD wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1
 LABEL org.opencontainers.image.title="SuperAwesomeMagicalHealth" \
       org.opencontainers.image.description="Your own health server: wearables, food, sleep and Oura-style scores, with single sign-on" \
       org.opencontainers.image.licenses="GPL-3.0-only"

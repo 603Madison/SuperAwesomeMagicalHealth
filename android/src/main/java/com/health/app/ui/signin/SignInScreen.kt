@@ -25,7 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -313,7 +313,7 @@ fun SignInScreen(
                                 if (ServerAddress.unencrypted(server)) UnencryptedNotice()
                                 auth.oidc?.let { oidc ->
                                     Button(onClick = { pairing = server to actions.browserSignIn(server) }, modifier = Modifier.fillMaxWidth()) {
-                                        Icon(Icons.Rounded.Login, null, Modifier.size(18.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.Login, null, Modifier.size(18.dp))
                                         Text(oidc.label, modifier = Modifier.padding(start = 8.dp))
                                     }
                                 }

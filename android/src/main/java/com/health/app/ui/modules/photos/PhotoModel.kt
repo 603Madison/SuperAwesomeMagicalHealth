@@ -88,12 +88,6 @@ object PhotoPicks {
     fun ghost(photos: List<Photo>, album: String, pose: Pose): Photo? =
         photos.filter { it.album.equals(album, ignoreCase = true) && it.pose == pose }.maxByOrNull { it.at }
 
-    /** The first and latest of an album (and pose, if given), to compare by default. */
-    fun defaultPair(photos: List<Photo>, pose: Pose? = null): Pair<Photo, Photo>? {
-        val list = photos.filter { pose == null || it.pose == pose }.sortedBy { it.at }
-        return if (list.size >= 2) list.first() to list.last() else null
-    }
-
     /** "2 kg less" and "4 months apart", between two photos. */
     fun between(before: Photo, after: Photo, weight: (Double) -> String): List<String> = listOfNotNull(
         before.weightKg?.let { b -> after.weightKg?.let { a -> (a - b).takeIf { kotlin.math.abs(it) >= 0.1 }?.let { d -> "${weight(kotlin.math.abs(d))} ${if (d < 0) "less" else "more"}" } } },

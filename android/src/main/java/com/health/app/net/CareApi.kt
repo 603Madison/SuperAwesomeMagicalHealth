@@ -53,23 +53,15 @@ suspend fun ServerApi.saveKicks(session: KickSession): KickSession = session.id?
     send("PUT", "${base()}/api/cycle/kicks/${enc(id)}", ApiJson.encodeToString(KickSession.serializer(), session), KickSession.serializer())
 } ?: post("/api/cycle/kicks", session, KickSession.serializer())
 
-suspend fun ServerApi.deleteKicks(id: String) = delete("/api/cycle/kicks/${enc(id)}")
-
 suspend fun ServerApi.saveContraction(contraction: Contraction): Contraction = contraction.id?.let { id ->
     send("PUT", "${base()}/api/cycle/contractions/${enc(id)}", ApiJson.encodeToString(Contraction.serializer(), contraction), Contraction.serializer())
 } ?: post("/api/cycle/contractions", contraction, Contraction.serializer())
-
-suspend fun ServerApi.deleteContraction(id: String) = delete("/api/cycle/contractions/${enc(id)}")
 
 suspend fun ServerApi.saveFeed(feed: Feed): Feed = feed.id?.let { id ->
     send("PUT", "${base()}/api/cycle/feeds/${enc(id)}", ApiJson.encodeToString(Feed.serializer(), feed), Feed.serializer())
 } ?: post("/api/cycle/feeds", feed, Feed.serializer())
 
-suspend fun ServerApi.deleteFeed(id: String) = delete("/api/cycle/feeds/${enc(id)}")
-
 suspend fun ServerApi.addHotFlash(flash: HotFlash): HotFlash = post("/api/cycle/hot-flashes", flash, HotFlash.serializer())
-
-suspend fun ServerApi.deleteHotFlash(id: String) = delete("/api/cycle/hot-flashes/${enc(id)}")
 
 // ---- Appointments ----
 
