@@ -839,7 +839,8 @@ class RecordsTest {
 
         // The key is kept sealed: nothing of it in the clear, and the same key after a restart.
         val stored = s.db.tx { one("SELECT value FROM settings WHERE key = 'records.keys'") { it.string("value") } }!!
-        assertFalse(stored.contains(kid) || stored.contains("RSA") || stored.contains(keys.keys.single().toRSAKey().modulus.toString()))
+        // The key's JSON (`"kty"`, quotes and all) can't appear in sealed base64 by chance, unlike "RSA".
+        assertFalse(stored.contains(kid) || stored.contains("\"kty\"") || stored.contains(keys.keys.single().toRSAKey().modulus.toString()))
         val again = com.health.server.records.RecordKeys(s.db, s.box, { now })
         assertEquals(kid, JWKSet.parse(again.jwks()).keys.single().keyID)
         // Nothing of the assertion or the key in the log.

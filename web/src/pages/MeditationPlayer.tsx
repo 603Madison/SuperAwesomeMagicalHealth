@@ -15,7 +15,7 @@ import {
 } from "../lib/speech";
 import type { Meditation, MeditationSession } from "../lib/types";
 import { useReadOnly } from "../lib/viewing";
-import { loggedSomething } from "../components/LogSheet";
+import { loggedSomething } from "../components/logStore";
 import { Spinner, errorToast, useLoad } from "../components/ui";
 import { loadMeditations } from "./Meditation";
 

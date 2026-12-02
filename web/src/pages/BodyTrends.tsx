@@ -11,7 +11,7 @@ import { useModules } from "../App";
 import { Button, Card, CardAction, ErrorNotice, Menu, Spinner, errorToast, useLoad } from "../components/ui";
 import { useArrange, useHashScroll, type Section } from "../components/Arrange";
 import { SleepDialog, WorkoutDialog } from "../components/LogDialogs";
-import { useLogged } from "../components/LogSheet";
+import { useLogged } from "../components/logStore";
 import { ACTIVITY_METRICS, NIGHT_METRICS, SourcesLink, combinedFor } from "../components/Sources";
 import { layoutKey } from "../lib/types";
 import { BodyFrame } from "./Body";

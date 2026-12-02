@@ -12,20 +12,34 @@ import java.time.ZoneId
 
 /** Each person's profile and goals. */
 class ProfileStore(private val db: Database, private val clock: () -> Long = System::currentTimeMillis) {
-    suspend fun get(userId: String): Profile = db.tx {
-        one("SELECT data FROM profiles WHERE user_id = ?", userId) { it.string("data") }
-    }?.let { runCatching { ApiJson.decodeFromString(Profile.serializer(), it) }.getOrNull() } ?: Profile()
+    /**
+     * Each profile as last read or saved: a single request asks for it a dozen times or more (every
+     * feature wants the time zone). Only [put] writes profiles, and both fill this inside their
+     * transaction, which run one at a time, so it never holds an older one than the database.
+     */
+    private val kept = java.util.concurrent.ConcurrentHashMap<String, Profile>()
+
+    suspend fun get(userId: String): Profile = kept[userId] ?: db.tx {
+        decode(one("SELECT data FROM profiles WHERE user_id = ?", userId) { it.string("data") }).also { kept[userId] = it }
+    }
 
     suspend fun put(userId: String, profile: Profile): Profile {
         val clean = validated(profile)
-        db.tx {
-            update(
-                "INSERT OR REPLACE INTO profiles (user_id, data, updated_at) VALUES (?, ?, ?)",
-                userId, ApiJson.encodeToString(Profile.serializer(), clean), clock(),
-            )
+        val data = ApiJson.encodeToString(Profile.serializer(), clean)
+        try {
+            db.tx {
+                update("INSERT OR REPLACE INTO profiles (user_id, data, updated_at) VALUES (?, ?, ?)", userId, data, clock())
+                // As [get] would read it back.
+                kept[userId] = decode(data)
+            }
+        } catch (e: Throwable) {
+            kept.remove(userId)
+            throw e
         }
         return clean
     }
+
+    private fun decode(data: String?): Profile = data?.let { runCatching { ApiJson.decodeFromString(Profile.serializer(), it) }.getOrNull() } ?: Profile()
 
     /** The person's days, in their time zone (the server's until they set one). */
     suspend fun days(userId: String): Days = Days(Days.zoneOf(get(userId).timezone))

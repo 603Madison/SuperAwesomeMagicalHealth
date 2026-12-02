@@ -1224,10 +1224,9 @@ class McpServer(private val services: Services) {
         val from = now - days * DAY_MS
         val sessions = services.records.sleep(user.id, from, now + DAY_MS)
         if (sessions.isEmpty()) return "No nights recorded in the last $days days."
-        val samples = services.records.samples(user.id, from - DAY_MS, now + DAY_MS, listOf(Metric.HEART_RATE, Metric.HRV))
+        val nights = DayService.nights(services.records, user.id, sessions.reversed(), from - DAY_MS, now + DAY_MS)
         val dayClock = services.profiles.days(user.id)
-        return sessions.reversed().joinToString("\n") { s ->
-            val night = DayService.summarize(s, samples)
+        return nights.joinToString("\n") { night ->
             "${formatTime(dayClock, night.start)} to ${formatTime(dayClock, night.end)}: ${nightText(night)}" +
                 if (stages && night.stages.isNotEmpty()) "\n" + night.stages.joinToString("\n") { "    ${it.stage} ${formatTime(dayClock, it.start).substringAfter(' ')}–${formatTime(dayClock, it.end).substringAfter(' ')}" } else ""
         }

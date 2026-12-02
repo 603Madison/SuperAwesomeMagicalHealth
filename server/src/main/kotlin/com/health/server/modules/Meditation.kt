@@ -32,6 +32,7 @@ import com.health.server.platform.ReportSection
 import com.health.server.platform.Say
 import com.health.server.util.Days
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.http.content.resolveResource
@@ -69,6 +70,12 @@ class MeditationService(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     fun catalog(): List<Meditation> = Meditations.ALL
+
+    /** The catalog's tag (a hash of it as sent), for asking whether it changed (GET /api/meditations). */
+    val catalogTag: String by lazy {
+        val json = com.health.api.ApiJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(Meditation.serializer()), catalog())
+        "W/\"" + java.security.MessageDigest.getInstance("SHA-256").digest(json.toByteArray()).take(12).joinToString("") { "%02x".format(it) } + "\""
+    }
 
     /** The last [count] days' sessions (today included), newest first. */
     suspend fun sessions(userId: String, count: Int): List<MeditationSession> {
@@ -359,7 +366,16 @@ fun Route.meditationRoutes(services: Services) {
     }
 
     route("/api/meditations") {
-        get { call.owner(); call.respond(m.catalog()) }
+        // The same for everyone and for as long as the server runs: a browser keeps it and asks whether
+        // it changed (its tag), and gets "not modified" instead of the whole catalog again.
+        get {
+            call.owner()
+            call.response.header(HttpHeaders.ETag, m.catalogTag)
+            call.response.header(HttpHeaders.CacheControl, "private, no-cache")
+            val asked = call.request.headers[HttpHeaders.IfNoneMatch]?.split(',')?.map { it.trim() }.orEmpty()
+            if (m.catalogTag in asked || "*" in asked) return@get call.respond(HttpStatusCode.NotModified)
+            call.respond(m.catalog())
+        }
         // The recordings, the same for everyone (anyone who may see the catalog). Each is named by
         // its content, so it never changes: kept for good, and played in parts where asked.
         route("/audio") {

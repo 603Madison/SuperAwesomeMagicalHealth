@@ -479,6 +479,11 @@ object Schema {
         ALTER TABLE users ADD COLUMN password_reset_at INTEGER;
         ALTER TABLE users ADD COLUMN two_factor_due INTEGER NOT NULL DEFAULT 0;
         """,
+        // Performance (docs/performance.md): a day's readings of every kind, found by when they were
+        // taken. Without it, working out a day read every reading the person ever had.
+        """
+        CREATE INDEX samples_user_start ON samples(user_id, start);
+        """,
     )
 
     fun migrate(db: Database) = db.blockingTx {

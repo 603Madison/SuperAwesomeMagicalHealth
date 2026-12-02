@@ -70,24 +70,43 @@ class DeviceStore(private val db: Database, private val clock: () -> Long = Syst
     /** The "device" for what the person enters by hand. */
     fun manual(tx: Tx, userId: String): String = upsert(tx, userId, DeviceInfo(DeviceKind.MANUAL, "manual", "Entered by hand"), synced = false)
 
-    suspend fun list(userId: String): List<Device> = db.tx {
-        query(
-            """SELECT d.*, (SELECT COUNT(*) FROM samples s WHERE s.device_id = d.id) AS sample_count
-               FROM devices d WHERE d.user_id = ? ORDER BY COALESCE(d.last_sync_at, d.created_at) DESC""",
-            userId,
-        ) { row ->
-            Device(
-                id = row.string("id"),
-                kind = runCatching { DeviceKind.valueOf(row.string("kind")) }.getOrDefault(DeviceKind.OTHER),
-                identifier = row.string("identifier"),
-                name = row.string("name"),
-                model = row.stringOrNull("model"),
-                firmware = row.stringOrNull("firmware"),
-                battery = row.intOrNull("battery"),
-                lastSyncAt = row.longOrNull("last_sync_at"),
-                createdAt = row.long("created_at"),
-                samples = row.long("sample_count"),
-            )
+    /**
+     * Each person's count of readings by device, with the [sampleVersions] it was counted at: counting
+     * reads every reading they have (a second or so of decrypting pages for a ring's two years), and
+     * Body, the devices and the last 24 hours all show the devices, so it's kept until one of their
+     * readings is added or removed ([samplesChanged], from [Records]).
+     */
+    private val sampleCounts = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Map<String, Long>>>()
+    private val sampleVersions = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Some of [userId]'s readings were added, changed or removed: their devices' counts are counted again. */
+    fun samplesChanged(userId: String) {
+        sampleVersions.merge(userId, 1L, Long::plus)
+    }
+
+    suspend fun list(userId: String): List<Device> {
+        // Read before counting: a change while counting makes the next list count again.
+        val version = sampleVersions[userId] ?: 0L
+        val kept = sampleCounts[userId]?.takeIf { it.first == version }?.second
+        return db.tx {
+            val counts = kept ?: query(
+                "SELECT device_id, COUNT(*) AS n FROM samples WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?) GROUP BY device_id",
+                userId,
+            ) { it.string("device_id") to it.long("n") }.toMap().also { sampleCounts[userId] = version to it }
+            query("SELECT * FROM devices d WHERE d.user_id = ? ORDER BY COALESCE(d.last_sync_at, d.created_at) DESC", userId) { row ->
+                Device(
+                    id = row.string("id"),
+                    kind = runCatching { DeviceKind.valueOf(row.string("kind")) }.getOrDefault(DeviceKind.OTHER),
+                    identifier = row.string("identifier"),
+                    name = row.string("name"),
+                    model = row.stringOrNull("model"),
+                    firmware = row.stringOrNull("firmware"),
+                    battery = row.intOrNull("battery"),
+                    lastSyncAt = row.longOrNull("last_sync_at"),
+                    createdAt = row.long("created_at"),
+                    samples = counts[row.string("id")] ?: 0L,
+                )
+            }
         }
     }
 
@@ -104,7 +123,12 @@ class DeviceStore(private val db: Database, private val clock: () -> Long = Syst
 }
 
 /** Readings, nights and workouts. */
-class Records(private val db: Database, private val clock: () -> Long = System::currentTimeMillis) {
+class Records(
+    private val db: Database,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Someone's readings were added or removed ([DeviceStore.samplesChanged]: their devices' counts). */
+    private val samplesChanged: (userId: String) -> Unit = {},
+) {
     /** Each of the person's devices, by id: its name and kind, for combining their readings. */
     suspend fun deviceRefs(userId: String): Map<String, DeviceRef> = db.tx {
         query("SELECT id, name, kind FROM devices WHERE user_id = ?", userId) { row ->
@@ -118,53 +142,77 @@ class Records(private val db: Database, private val clock: () -> Long = System::
         """INSERT INTO samples (user_id, device_id, metric, start, end, value) VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT (user_id, device_id, metric, start) DO UPDATE SET end = excluded.end, value = excluded.value""",
         samples.map { arrayOf<Any?>(userId, deviceId, it.metric, it.start, it.end, it.value) },
-    ).let { samples.size }
+    ).let { if (samples.isNotEmpty()) samplesChanged(userId); samples.size }
+
+    /**
+     * [metric]'s readings that start in [from, to), oldest first, as times and values only: what a
+     * chart needs, without the devices (a year of minute-by-minute heart rate is half a million).
+     */
+    suspend fun points(userId: String, metric: Metric, from: Long, to: Long): List<com.health.api.Point> = db.tx {
+        query(
+            "SELECT start, value FROM samples WHERE user_id = ? AND metric = ? AND start >= ? AND start < ? ORDER BY start",
+            userId, metric, from, to,
+        ) { row -> com.health.api.Point(row.long(1), row.double(2)) }
+    }
 
     /** Every reading that starts in [from, to), oldest first. */
     suspend fun samples(userId: String, from: Long, to: Long, metrics: Collection<Metric>? = null): List<StoredSample> = db.tx {
         val filter = metrics?.takeIf { it.isNotEmpty() }?.joinToString(",", " AND s.metric IN (", ")") { "'${it.name}'" }.orEmpty()
-        query(
-            """SELECT s.id, s.device_id, s.metric, s.start, s.end, s.value, d.name AS device_name, d.kind AS device_kind
-               FROM samples s JOIN devices d ON d.id = s.device_id
-               WHERE s.user_id = ? AND s.start >= ? AND s.start < ?$filter ORDER BY s.start""",
-            userId, from, to,
-        ) { row ->
-            metricOf(row)?.let { metric ->
-                StoredSample(
-                    id = row.long("id"),
-                    deviceId = row.string("device_id"),
-                    deviceName = row.string("device_name"),
-                    manual = row.string("device_kind") == DeviceKind.MANUAL.name,
-                    metric = metric,
-                    start = row.long("start"),
-                    end = row.longOrNull("end"),
-                    value = row.double("value"),
-                )
-            }
-        }.filterNotNull()
+        val read = SampleReader()
+        query("$SAMPLE_COLUMNS WHERE s.user_id = ? AND s.start >= ? AND s.start < ?$filter ORDER BY s.start", userId, from, to, map = read::row).filterNotNull()
     }
 
-    /** A reading's metric; null (and the reading left out) for one no longer known. */
-    private fun metricOf(row: Row): Metric? = runCatching { Metric.valueOf(row.string("metric")) }.getOrNull()
+    /**
+     * For each of [spans] (both ends included), the readings of [metrics] that start in it, oldest
+     * first: each night's own, say, rather than every reading over the weeks between them.
+     */
+    suspend fun samplesDuring(userId: String, spans: List<LongRange>, metrics: Collection<Metric>): List<List<StoredSample>> = db.tx {
+        val filter = metrics.joinToString(",", " AND s.metric IN (", ")") { "'${it.name}'" }
+        val read = SampleReader()
+        spans.map { span ->
+            if (span.isEmpty()) emptyList()
+            else query("$SAMPLE_COLUMNS WHERE s.user_id = ? AND s.start >= ? AND s.start <= ?$filter ORDER BY s.start", userId, span.first, span.last, map = read::row).filterNotNull()
+        }
+    }
+
+    /** [metric]'s readings that start at exactly one of [starts] (a blood pressure reading's pulse, say), oldest first. */
+    suspend fun samplesAt(userId: String, metric: Metric, starts: Collection<Long>): List<StoredSample> {
+        if (starts.isEmpty()) return emptyList()
+        return db.tx {
+            val read = SampleReader()
+            starts.distinct().sorted().chunked(500).flatMap { chunk ->
+                query(
+                    "$SAMPLE_COLUMNS WHERE s.user_id = ? AND s.metric = ? AND s.start IN (${chunk.joinToString(",") { "?" }}) ORDER BY s.start",
+                    userId, metric, *chunk.toTypedArray(), map = read::row,
+                ).filterNotNull()
+            }
+        }
+    }
+
+    /**
+     * Rows of [SAMPLE_COLUMNS] as readings, by position: a day's work-out reads thousands, so each
+     * device's id and name are read once and shared, and the metric is looked up, not parsed each time.
+     */
+    private class SampleReader {
+        private val devices = HashMap<String, Pair<String, Boolean>>()
+        private val ids = HashMap<String, String>()
+
+        fun row(row: Row): StoredSample? {
+            val metric = METRICS[row.string(3)] ?: return null
+            val deviceId = row.string(2).let { ids.getOrPut(it) { it } }
+            val (name, manual) = devices.getOrPut(deviceId) { row.string(7) to (row.string(8) == DeviceKind.MANUAL.name) }
+            return StoredSample(row.long(1), deviceId, name, manual, metric, row.long(4), row.longOrNull(5), row.double(6))
+        }
+    }
 
     /** The latest reading of [metric] before [before]. */
     suspend fun latest(userId: String, metric: Metric, before: Long): StoredSample? =
         samplesBefore(userId, metric, before, 1).firstOrNull()
 
     suspend fun samplesBefore(userId: String, metric: Metric, before: Long, limit: Int): List<StoredSample> = db.tx {
-        query(
-            """SELECT s.id, s.device_id, s.metric, s.start, s.end, s.value, d.name AS device_name, d.kind AS device_kind
-               FROM samples s JOIN devices d ON d.id = s.device_id
-               WHERE s.user_id = ? AND s.metric = ? AND s.start < ? ORDER BY s.start DESC LIMIT ?""",
-            userId, metric, before, limit,
-        ) { row ->
-            metricOf(row)?.let { known ->
-                StoredSample(
-                    row.long("id"), row.string("device_id"), row.string("device_name"), row.string("device_kind") == DeviceKind.MANUAL.name,
-                    known, row.long("start"), row.longOrNull("end"), row.double("value"),
-                )
-            }
-        }.filterNotNull()
+        val read = SampleReader()
+        query("$SAMPLE_COLUMNS WHERE s.user_id = ? AND s.metric = ? AND s.start < ? ORDER BY s.start DESC LIMIT ?", userId, metric, before, limit, map = read::row)
+            .filterNotNull()
     }
 
     /** Deletes a reading the person entered (not one a device recorded). Returns when it was. */
@@ -175,6 +223,7 @@ class Records(private val db: Database, private val clock: () -> Long = System::
             id, userId,
         ) { it.long("start") } ?: throw ApiError.notFound("No such entry (only ones entered by hand can be deleted)")
         update("DELETE FROM samples WHERE id = ?", id)
+        samplesChanged(userId)
         start
     }
 
@@ -287,6 +336,13 @@ class Records(private val db: Database, private val clock: () -> Long = System::
 
     companion object {
         val StagesSerializer = ListSerializer(StageSpan.serializer())
+
+        /** A reading and its device, in the order [SampleReader] reads them. */
+        private const val SAMPLE_COLUMNS = """SELECT s.id, s.device_id, s.metric, s.start, s.end, s.value, d.name AS device_name, d.kind AS device_kind
+               FROM samples s JOIN devices d ON d.id = s.device_id"""
+
+        /** Each metric by its stored name; one no longer known isn't here (and its readings are left out). */
+        private val METRICS: Map<String, Metric> = Metric.entries.associateBy { it.name }
     }
 }
 

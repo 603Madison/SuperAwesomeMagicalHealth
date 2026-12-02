@@ -21,7 +21,7 @@ import { useModules } from "../App";
 import { TimeChart, type TimeAxis } from "../components/charts";
 import { useArrange, type Section } from "../components/Arrange";
 import { SleepDialog, WorkoutDialog } from "../components/LogDialogs";
-import { useLogged } from "../components/LogSheet";
+import { useLogged } from "../components/logStore";
 import { Button, Empty, ErrorNotice, PageHeader, Spinner, Stat, useLoad } from "../components/ui";
 import { NightBody } from "./BodyDay";
 import { NightRow, Note, ShowAll, WorkoutRow, chosenNutrient, keepNutrient } from "./BodyTrends";

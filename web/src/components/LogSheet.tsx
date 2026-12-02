@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { create } from "zustand";
 import {
   ArrowUpDown, CalendarClock, CalendarHeart, Camera, Coffee, CupSoda, Droplet, Droplets, Dumbbell, GlassWater, Heart, HeartPulse, Layers, ListChecks,
   Moon, MoonStar, Pill, Ruler, Salad, Smile, Sparkles, Stethoscope, Waves, Weight, Wind, Zap, type LucideIcon,
@@ -15,19 +14,25 @@ import { actionIds, hourIn, knownAction, mealAt, type ActionIds } from "../lib/t
 import { BODY_MEASUREMENTS, LAYOUT_QUICK, QUICK_ACTIONS, arrange, type Meal, type NowItem, type QuickAction } from "../lib/types";
 import { useReadOnly } from "../lib/viewing";
 import { useMealie } from "../pages/Mealie";
-import { playPath } from "../pages/Meditation";
-import { MoodDialog } from "../pages/Mind";
-import { BloodPressureDialog, GlucoseDialog } from "../pages/Vitals";
-import { SymptomDialog } from "../pages/Symptoms";
-import { DrinkDialog, quickDrink } from "../pages/Drinks";
-import { MomentDialog } from "../pages/Transition";
-import { QuickCheckDialog } from "../pages/EnergyFocus";
-import { QuickChange } from "../pages/Wearing";
+import { playPath } from "../lib/nav";
+import { quickDrink } from "../pages/Drinks";
 import { CheckInDialog, SleepDialog, WeightDialog, WorkoutDialog } from "./LogDialogs";
-import { MeasureDialog } from "./Measurements";
 import { ArrangePanel } from "./Arrange";
+import { Optional, lazyPage } from "./LazyPage";
+
+// The logs that live with their feature's page load when they're opened, so the sheet stays light.
+const MoodDialog = lazyPage(() => import("../pages/Mind"), "MoodDialog");
+const BloodPressureDialog = lazyPage(() => import("../pages/Vitals"), "BloodPressureDialog");
+const GlucoseDialog = lazyPage(() => import("../pages/Vitals"), "GlucoseDialog");
+const SymptomDialog = lazyPage(() => import("../pages/Symptoms"), "SymptomDialog");
+const DrinkDialog = lazyPage(() => import("../pages/Drinks"), "DrinkDialog");
+const MomentDialog = lazyPage(() => import("../pages/Transition"), "MomentDialog");
+const QuickCheckDialog = lazyPage(() => import("../pages/EnergyFocus"), "QuickCheckDialog");
+const QuickChange = lazyPage(() => import("../pages/Wearing"), "QuickChange");
+const MeasureDialog = lazyPage(() => import("./Measurements"), "MeasureDialog");
 import { Modal, errorToast, toast, useLoad } from "./ui";
 import { markedToast } from "./doseUndo";
+import { loggedSomething, useLogStore } from "./logStore";
 
 /*
  * The + : one way to log anything, from the tabs on a phone and the sidebar on a wide screen.
@@ -38,16 +43,8 @@ import { markedToast } from "./doseUndo";
  * Pages that show what was logged follow [useLogged], so they load again after each log.
  */
 
-const useLogStore = create<{ open: boolean; changed: number }>(() => ({ open: false, changed: 0 }));
-
-/** Opens the + sheet. */
-export const openLog = () => useLogStore.setState({ open: true });
-
-/** Something was logged: pages that follow [useLogged] load again. */
-export const loggedSomething = () => useLogStore.setState((s) => ({ changed: s.changed + 1 }));
-
-/** A number that moves on each time something's logged from the sheet: put it in a page's load. */
-export const useLogged = (): number => useLogStore((s) => s.changed);
+// The sheet's state lives in logStore.ts, so what only opens it or follows it stays light.
+export { loggedSomething, openLog, useLogged } from "./logStore";
 
 type Dialog = "weight" | "workout" | "sleep" | "checkin" | "bp" | "glucose" | "symptom" | "drink" | "moment" | "measure" | "mood" | "change" | "energy";
 
@@ -74,7 +71,7 @@ export function LogHost() {
     <>
       {open && <Sheet onClose={close} onDialog={(d) => { close(); setDialog(d); }} onArrange={() => { close(); setArranging(true); }} />}
       {arranging && <ArrangeLog onClose={() => setArranging(false)} />}
-      {dialog && <LogDialog which={dialog} onClose={() => setDialog(null)} onSaved={done} />}
+      {dialog && <Optional><LogDialog which={dialog} onClose={() => setDialog(null)} onSaved={done} /></Optional>}
     </>
   );
 }

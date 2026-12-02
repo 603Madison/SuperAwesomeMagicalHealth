@@ -7,7 +7,7 @@ import { useFoodNumbers } from "../lib/fields";
 import { today } from "../lib/format";
 import { useViewing } from "../lib/viewing";
 import { entryInput, insightPage, type AppPage, type FoodEntry, type FoodSuggestion, type Insight, type Meal, type Module } from "../lib/types";
-import { INSIGHT_ICONS } from "./LogDialogs";
+import { INSIGHT_ICONS } from "./insightIcons";
 import { errorToast, toast } from "./ui";
 
 /** Where each page is, and its name for "Open …". */

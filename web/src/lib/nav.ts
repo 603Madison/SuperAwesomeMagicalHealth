@@ -80,6 +80,9 @@ export function bodyPath(span: BodySpan = "day", device?: string | null, hash?: 
   return `/body${query ? `?${query}` : ""}${hash ? `#${hash}` : ""}`;
 }
 
+/** Where a meditation plays. */
+export const playPath = (id: string) => `/meditation/play/${encodeURIComponent(id)}`;
+
 // ---- Where each page belongs ----
 
 /** The areas' pages (Care's cards open them), and the feature each needs. */

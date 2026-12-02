@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { NAMES, TABS, compareOffered, tabOf, type Tab } from "../lib/nav";
 import { session, useSession } from "../lib/session";
 import { startViewing, useViewing } from "../lib/viewing";
-import { openLog } from "./LogSheet";
+import { openLog } from "./logStore";
 import { IconButton, useLoad } from "./ui";
 
 /*

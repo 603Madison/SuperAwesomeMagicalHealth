@@ -6,14 +6,14 @@ import { F, setField, useFields } from "../lib/fields";
 import { clock, dayLabel, today, useToday } from "../lib/format";
 import { daysThisWeek, defaultLength, feltWord, meditationGroups, minutesText, type MeditationGroup } from "../lib/meditation";
 import { pruneClipCache } from "../lib/meditationAudio";
-import { NAMES } from "../lib/nav";
+import { NAMES, playPath } from "../lib/nav";
 import { enablePush, pushEnabledHere, pushPermission, pushSupported } from "../lib/push";
 import { useSession } from "../lib/session";
 import { layoutKey, type Insight, type Meditation, type MeditationKind, type MeditationSession, type MeditationSettings } from "../lib/types";
 import { useReadOnly, useViewing } from "../lib/viewing";
 import { useArrange, type Section } from "../components/Arrange";
 import { INSIGHT_ICONS } from "../components/LogDialogs";
-import { loggedSomething, useLogged } from "../components/LogSheet";
+import { loggedSomething, useLogged } from "../components/logStore";
 import { Button, Card, ErrorNotice, Field, PageHeader, Segmented, Spinner, Stat, Toggle, errorToast, toast, useLoad } from "../components/ui";
 
 /*
@@ -40,8 +40,8 @@ export function loadMeditations(): Promise<Meditation[]> {
   return cached;
 }
 
-/** Where a meditation plays. */
-export const playPath = (id: string) => `/meditation/play/${encodeURIComponent(id)}`;
+/** Where a meditation plays (lib/nav.ts, so Today needn't bring this page with it). */
+export { playPath };
 
 /** The service worker (public/sw.js) keeps the meditations and their recordings for offline; it's the same one reminders use. */
 function keepForOffline() {

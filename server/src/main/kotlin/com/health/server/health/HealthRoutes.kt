@@ -149,8 +149,7 @@ fun Route.healthRoutes(services: Services) {
             val now = services.clock()
             val from = now - days * DAY_MS
             val sessions = services.records.sleep(user.id, from, now + DAY_MS)
-            val samples = services.records.samples(user.id, from - DAY_MS, now + DAY_MS, listOf(Metric.HEART_RATE, Metric.HRV))
-            call.respond(sessions.reversed().map { DayService.summarize(it, samples) })
+            call.respond(DayService.nights(services.records, user.id, sessions.reversed(), from - DAY_MS, now + DAY_MS))
         }
         post {
             val user = call.requireUser(services)

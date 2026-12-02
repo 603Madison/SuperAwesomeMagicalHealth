@@ -431,6 +431,10 @@ input:not([type="checkbox"]):not([type="range"]):focus, select:focus, textarea:f
 }
 .page { max-width: 1180px; margin: 0 auto; padding: 28px 32px 56px; }
 .splash { display: grid; place-items: center; height: 100dvh; }
+/* A page's code on its way (components/LazyPage.tsx): nothing for a quick load, then a quiet spinner. */
+.page-loading { display: grid; place-items: center; align-content: center; gap: 14px; min-height: 50dvh; padding: 24px 16px; text-align: center; animation: fade-in 0.3s ease-out 0.35s both; }
+.page-load-failed { animation: none; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .page-loading { animation: none; } }
 .center-pad { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 40px 0; }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 /* Every page's header (PageHeader): back (except on the five tab roots), the title and its line, actions on the right. */
