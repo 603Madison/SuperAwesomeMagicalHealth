@@ -432,6 +432,10 @@ zip from the folder. The restore checks the backup was made with this key, and t
 opens and passes SQLite's integrity check before it's put in place; it never writes over a
 database that's already there.
 
+Data locked with someone's own key (Security › Lock my data with my own key) is in the backup as
+it is: restored, it opens again only with one of their signed-in devices (their sign-ins are in the
+backup) or their recovery key, never with the server's key alone.
+
 ### Lost the admin password?
 
 ```bash
@@ -494,6 +498,25 @@ and isn't HIPAA compliant: see [above](#before-you-start-hipaa-and-what-you-put-
 - **Automatic sign-out**: browsers sign out after a time unused that you choose (15 minutes to a
   week, a week by default; an admin can set the longest). The phone app locks itself after the same
   time instead, since it syncs in the background.
+- **Lock my data with my own key** (Settings › Security; accounts that sign in through single sign-on,
+  off unless you turn it on): your sealed data (the health modules' diaries and medications,
+  supplies, your settings, medical records and claims, health alerts, progress photos, meditation
+  sessions, digests and the access history) is locked with a key of your own that only your
+  signed-in devices hold, so an admin can't open it, even with the database and the server's key.
+  You get a **recovery key** (eight groups of four) shown once; keep it somewhere safe. A new device
+  is locked until you approve it from one that's signed in (Today shows it waiting, with where it
+  signed in from) or enter the recovery key; meanwhile it works for everything that isn't locked.
+  The trade-offs: background work (the daily medical records and claims sync, the weekly digest,
+  reminders) waits until one of your devices has checked in (the key stays in the server's memory
+  for 24 hours after your last request, `SAMH_KEY_CACHE_HOURS`, never on disk); and **if you lose
+  every signed-in device and your recovery key, your data can't be recovered by anyone**. Not
+  covered yet: what devices measure (heart rate, sleep, steps, workouts), food, water and drinks,
+  weight, blood pressure and glucose, habits and the daily check-in. The server works out your days
+  from them, so they stay protected by the database's own encryption for now. Sharing
+  what's locked needs the person you share with to have their own key too (the share says so).
+  Admins see only whether it's on. **The honest limit:** someone who controls the server machine
+  could change its code to catch your key while you're signed in. This stops casual and admin
+  access, not a determined owner of the server.
 - Passkeys aren't supported yet.
 
 ## Single sign-on with Authentik
@@ -535,6 +558,7 @@ around the proxy and claim any address in its headers.
 | `SAMH_HTTPS_ONLY` | `warn` (the default): answer plain HTTP and note it; `on`: send it to HTTPS or refuse it; `off` (see [Security](#security)) |
 | `SAMH_HTTP_ON_HOME_NETWORK` | `true`: with HTTPS only on, still take plain HTTP from home-network addresses (unencrypted: see [Security](#security)) |
 | `SAMH_ALLOW_HTTP` | `true`: take plain HTTP from anywhere. Development and tests only |
+| `SAMH_KEY_CACHE_HOURS` | How long after someone's last request their own key (Security › Lock my data with my own key) stays in memory for background work: 24 by default (1 to 720) |
 | `SAMH_USDA_API_KEY` | USDA FoodData Central's key (free, from api.data.gov/signup): food search and barcodes |
 | `SAMH_USDA_FOODS` | `false`: don't ask USDA FoodData Central |
 | `SAMH_FOOD_DATABASE` | `true`: also ask Open Food Facts when USDA doesn't know a food (off for new servers) |

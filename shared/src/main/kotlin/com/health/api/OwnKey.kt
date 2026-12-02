@@ -98,8 +98,9 @@ object OwnKeyText {
     const val LOCKED_SHARE = "This is locked with their own key. Once you turn on your own key (Security), it follows the next time they open the app."
     const val COVERS = "Your diary and health modules, medications, supplies, medical records and claims, " +
         "health alerts, progress photos, meditation sessions, your settings, digests and access history."
-    const val NOT_COVERED = "Device measurements (heart rate, sleep, steps, workouts, food and weight) stay protected " +
-        "by the server's own encryption for now, so the server can work out your days and trends."
+    const val NOT_COVERED = "Not yet: what devices measure (heart rate, sleep, steps, workouts), food, water and drinks, " +
+        "weight and body measurements, blood pressure and glucose, habits and the daily check-in stay protected by the " +
+        "server's own encryption for now, so the server can work out your days and trends."
     val TRADE_OFFS = listOf(
         "Only your signed-in devices can open your data, so an admin can't.",
         "A new device needs approving from one already signed in, or your recovery key.",

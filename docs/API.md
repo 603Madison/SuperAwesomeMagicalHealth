@@ -154,6 +154,108 @@ a newer server adds reads as `OTHER`. Sealed per person, kept 400 days.
 `Notices.DISCLAIMER_BUTTON` ("Got it"), shown once per person on whichever app they sign in on
 first, while `Me.showDisclaimer` (or `DisclaimerStatus.show`) is true.
 
+### Your own key
+
+"Lock my data with my own key" (Security): for accounts that sign in through single sign-on
+(not password accounts, not the break-glass admin), each person's sealed data can be locked with
+**their own key**, which only their signed-in devices hold, so an admin can't open it. Off unless
+the person turns it on; new single sign-on accounts are offered it once, after the first-run notice
+(`Me.offerOwnKey`; `POST /api/keys/offer` puts the offer away). Models are in `shared/…/OwnKey.kt`;
+the server's side is `server/…/keys/`.
+
+**What it covers** (`OwnKeyText.COVERS`): everything sealed per person: the sensitive modules'
+entries (with meditation sessions) and medications, supplies, the person's settings (but the few
+the server needs without the key: Security's, the paused ways out, which device to use for a
+reading, how screens are arranged), medical records connections and items, claims, health alerts,
+progress photos (files and details), the weekly digests, webhooks' secrets, the assistant's consent
+and log, where each sign-in came from, and the access history. **Not yet** (`OwnKeyText.NOT_COVERED`,
+phase 2): what isn't sealed today stays protected by the database's own encryption, because the
+server works out days and trends from it in SQL: device measurements (samples, sleep, workouts),
+food, water and drinks, weight and body measurements, blood pressure and glucose, habits, the daily
+check-in, and each day's worked-out numbers (`day_cache`). A portal sign-in on its way back
+(`record_pending`, minutes long) stays under the server's key.
+
+**Keys.** Each person's data key is 256 random bits, never stored in the clear. Sealed values say
+which key they're under: `v1:` the server's, `u1:` their data key (AES-256-GCM, bound to the row as
+before), `p1:` sealed to their X25519 public key (written while their key wasn't in hand: a new
+sign-in's details, access history entries); photo files under it start with a marker. Only wraps
+of the data key are kept (`key_wraps`):
+
+- one per sign-in or key (browser, app, connector link, Home Assistant, watch or upload key): AES-GCM
+  under HKDF-SHA256 of its token with a per-wrap salt (the server keeps only the token's hash, so
+  only that sign-in opens it). Signing out or revoking deletes the sign-in and its wrap;
+- the recovery key's: Argon2id (64 MiB, 3 passes; BouncyCastle) of the recovery key;
+- one per share whose viewer has a key: the owner's data key sealed to the viewer's public key
+  (X25519, HKDF, AES-GCM). Stopping the share deletes it.
+
+The person's X25519 private key is sealed with their data key; the public key is plain.
+
+**Each request** brings the key: the sign-in's wrap is opened with its token, for that request
+only. The data key is also kept in memory (never written, never logged) for background work until
+`SAMH_KEY_CACHE_HOURS` (24 by default) after the person's last request, and wiped on sign-out,
+revoke and shutdown. Background work for them (the daily records and claims sync, the weekly digest,
+reminders) runs only while it's there; otherwise it waits ("waiting for your device":
+`OwnKeyStatus.waiting`) and goes on within a minute of the next request. Never with the server's
+key instead.
+
+**A locked sign-in** (no wrap yet, `Me.locked`, `OwnKeyStatus.unlocked: false`) works for
+everything that isn't sealed; sealed areas answer **423** `{error, code: "locked"}` (show
+`OwnKeyText.LOCKED`: "Locked: approve from your phone or enter your recovery key"). Days, trends
+and Today leave the sealed parts out (`DayFeed.locked: true`); settings read as their defaults (and
+saving one answers 423); exports, reports and the digest answer 423 rather than give half.
+
+| | |
+|---|---|
+| `GET /api/keys` | `OwnKeyStatus`: `available`, `unavailableReason`, `state` (`OFF`, `TURNING_ON`, `ON`, `TURNING_OFF`), `unlocked`, `progress` `{done, total}` (while turning on or off), `since`, `recoveryKeyAt`, `devices` (`KeyDeviceRequest[]`, to an unlocked sign-in only), `waiting`, `waitingSince`, `cacheHours`, `lockedText`, `covers`, `notCovered` |
+| `POST /api/keys/start` | → `OwnKeySetup` `{setupId, recoveryKey, confirmGroups, expiresAt, tradeOffs, newRecoveryKey}`: shown once; nothing is saved yet (15 minutes, this sign-in only). Off: a new key (403 if not `available`). On, unlocked: a new recovery key |
+| `POST /api/keys/confirm` | `OwnKeyConfirm` `{setupId, groups}` (the groups `confirmGroups` named, in order) → `OwnKeyStatus`. 400 if they don't match. Turning on: saved, this sign-in wrapped, and the person's data re-sealed in the background (`TURNING_ON`, then `ON`) |
+| `POST /api/keys/off` | Unlocked only → `OwnKeyStatus` (`TURNING_OFF`): re-sealed with the server's key in the background, then the key, its wraps and the waiting sign-ins are gone (`OFF`) |
+| `POST /api/keys/unlock` | `OwnKeyUnlock` `{recoveryKey}` (any case, spaces or dashes) → `OwnKeyStatus`: this sign-in wrapped. 400 if wrong; limited like two-factor codes |
+| `POST /api/keys/devices/{id}/approve` | From an unlocked browser or app: the waiting sign-in `{id}` gets the key → `OwnKeyStatus` |
+| `DELETE /api/keys/devices/{id}` | "Not me": the waiting sign-in is signed out → `OwnKeyStatus` |
+| `POST /api/keys/offer` | The offer after the first-run notice, put away |
+
+**Turning it on**: show `tradeOffs` (`OwnKeyText.TRADE_OFFS`) and `covers`/`notCovered`, then
+`POST /api/keys/start`, show `recoveryKey` once (eight groups of four, Crockford base32: 160 random
+bits), ask for the groups in `confirmGroups`, `POST /api/keys/confirm`. Re-sealing runs in batches,
+each value checked (opened again and compared) before it's written, and only over the value it read;
+photo files are written beside, checked, then moved over. It's restart-safe (each value says which
+key it's under) and its progress is `OwnKeyStatus.progress`. Sign-ins and keys that existed when it
+was turned on get the key the next time they're used while it's in memory (carried over); new ones
+don't.
+
+**A new device** (a new single sign-on sign-in, the orchestrator's, a key or link made without the
+key in hand) is locked and waiting from the moment it's made: its own key-encryption key is sealed
+to the person's public key (`key_requests`), so only a device with the key can approve it.
+1. The new device: `GET /api/me` → `locked: true`; it shows "Locked: approve from your phone or
+   enter your recovery key", and offers the recovery key (`POST /api/keys/unlock`).
+2. Each unlocked device: `GET /api/keys` → `devices` (`id`, `kind`, `device`, `ip`, `agent`,
+   `method`, `at`); Today's Right now has an `ACCOUNT` item, `id` `key-request:<id>`, action
+   `key.approve` with `ids.requestId`. The phone shows a notification for each new `id` after a sync
+   (no push service).
+3. `POST /api/keys/devices/{id}/approve` (or `DELETE …` "Not me"). The new device's next request
+   is unlocked.
+
+The app's own sign-in approved from a browser (`/api/auth/app/code` then `/api/auth/app/token`)
+brings the browser's key with it (in memory, for minutes), and a connector link, Home Assistant,
+watch or upload key made from an unlocked sign-in is wrapped as it's made.
+
+**Shares**: an owner with their own key shares their sealed parts only with a viewer who has a key
+of their own: `Share.ownerKey`, `viewerKey`, `sealedShared`, `keyNote` (say it plainly to both).
+Without it, the viewer's requests for sealed parts answer 423 with `code: "locked_share"`
+(`OwnKeyText.LOCKED_SHARE`); what isn't sealed is shared as before. A viewer who turns their key on
+later gets the owner's the next time the owner's device checks in.
+
+**Admins** see only `User.ownKey` (Admin › People); never a key, never recovery. Password resets
+don't apply to single sign-on accounts, and `reset-admin-password` and the break-glass admin are
+as before. **Backups** hold the sealed data and wraps as they are: restored, it opens with the
+person's existing sign-ins or their recovery key, as before. Access history kinds: `OWN_KEY_ON`,
+`OWN_KEY_OFF`, `DEVICE_APPROVED` (approved, or turned away), `RECOVERY_KEY_USED` (used, a wrong one
+tried, or a new one made), `KEY_WRAPPED` (a connector link or key given the key).
+
+**The limit**: someone who controls the server machine could change its code to catch a key while
+the person is signed in. This stops casual and admin access, not a determined owner of the box.
+
 ## Profile and days
 
 | | |
@@ -1083,6 +1185,9 @@ endpoints need it shared (`/api/series` and `/api/measurements` by their `metric
 (`/api/meditations/settings` never). A day's `combined` keeps only the readings of shared features.
 Anything else with the header (a change, or `/api/me`, devices and their choices, settings, admin,
 reports, exports) is refused with 403. Shares go to existing accounts by username, and only for the features picked.
+An owner who locked their data with their own key shares its sealed parts only with a viewer who
+has a key too (`Share.sealedShared`; see [Your own key](#your-own-key)): otherwise those answer 423
+`code: "locked_share"`.
 
 ## Where your data goes
 

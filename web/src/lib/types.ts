@@ -3658,7 +3658,9 @@ export interface OwnKeyStatus {
   waiting: string[];
   waitingSince?: number;
   cacheHours: number;
+  /** What sealed areas say while this sign-in is locked. */
   lockedText: string;
+  /** What the key covers, and (notCovered) what it doesn't yet: show both with the setting. */
   covers: string;
   notCovered: string;
 }

@@ -50,6 +50,15 @@
   encrypted zip (`db/Backups.kt`), downloaded or made by `db/AutoBackups.kt` from the scheduler
   (off by default; checks free space, writes atomically, prunes only `samh-backup-*.zip`). The app isn't
   HIPAA compliant and copy must never claim it is (README, the first-run notice, TERMS.md, PRIVACY.md).
+- Per-person keys (`keys/`, docs/API.md "Your own key"): single sign-on accounts can lock their
+  sealed data with their own key. Seal and open everything that's a person's own through
+  `services.personal` (`PersonalBox`, with the userId), never `services.box` directly; **never fall
+  back to the server key for someone with their own key** (no key in hand: `KeyLocked`, 423, or
+  `background(…)` waits). A new sealed kind gets a `Spec` in `KeyMigration.SPECS`; a setting the
+  server needs without the key goes in `UserSettingsKeys.server`; new background work for a person
+  runs in `services.keys.background(userId, job)`; a new sign-in or key goes through
+  `SessionStore.create` (so it's wrapped). What isn't sealed today (device measurements, food,
+  vitals, habits, check-ins, `day_cache`) isn't covered yet (phase 2).
 - Admins manage accounts and never read anyone's data: no cross-account reads anywhere (no
   every-account connector link, no "view as"). An admin never chooses a local account's password or
   turns its two-factor off (`security/PasswordResets.kt`): a new account (`POST /api/admin/users`,
