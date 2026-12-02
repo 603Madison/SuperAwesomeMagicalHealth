@@ -8,6 +8,7 @@ import { onUserChange } from "../lib/session";
 import { useReadOnly } from "../lib/viewing";
 import { Button, Card, Field, PausedNote, Spinner, errorToast, toast, useLoad } from "../components/ui";
 import { GradeBadge } from "./FoodGrade";
+import "./mealie.css";
 
 /*
  * Mealie, the self-hosted recipe manager, in Food: connecting it (You › Connections), its

@@ -7,6 +7,7 @@ import { resonanceWord } from "../../lib/voice/program";
 import { deleteAllRecordings, deleteRecording, listRecordings, loadSound, useKeepRecordings, useRecordings, type RecordingInfo } from "../../lib/voice/recordings";
 import { playPcm, type Playing } from "../../lib/voice/sound";
 import { Button, Card, IconButton, Modal, Toggle, errorToast, toast } from "../ui";
+import "../../pages/voice.css";
 
 /*
  * Recordings, if the person keeps them: off by default, only in this browser (IndexedDB), never

@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dumbbell, Moon, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { clock, distance, hm, num, shortDate, useToday, useUnits, workoutLabel } from "../lib/format";
 import { BODY_SPANS, NAMES, type BodySpan } from "../lib/nav";
-import { FIRST, detailOf, detailPath, firstFew } from "../lib/bodyDetail";
+import { FIRST, PAGE, detailOf, detailPath, nextPage, shownCount } from "../lib/bodyDetail";
 import type { NutritionTarget, SleepSummary, TrendDay, Workout } from "../lib/types";
 import { useReadOnly } from "../lib/viewing";
 import { BarChart, Hypnogram, StageLegend } from "../components/charts";
@@ -91,13 +91,15 @@ function NightsCard({ days, open }: { days: number; open: { to: string; label: s
   const [all, setAll] = useState(false);
   const reload = () => { nights.reload(); day.reload(); };
   const list = nights.data ?? [];
+  const { shown, more } = useShown(list, all);
   return (
     <Card id="nights" title="Nights" icon={<Moon size={18} />} className="span-2 body-card" open={open}
       action={!readOnly && <CardAction label="Add a night" onClick={() => setAdding(true)}><Plus size={18} /></CardAction>}>
       {nights.error && <p className="muted">{nights.error}</p>}
       {nights.data && <SourcesLink values={combinedFor(day.data?.combined, NIGHT_METRICS)} onChanged={reload} prefix="Last night's readings:" />}
       {nights.data && list.length === 0 && <p className="muted">No nights yet. Wear your ring or watch to bed, or add a night by hand.</p>}
-      {firstFew(list, all).map((n) => <NightRow key={n.sessionId ?? n.start} night={n} onChanged={reload} />)}
+      {shown.map((n) => <NightRow key={n.sessionId ?? n.start} night={n} onChanged={reload} />)}
+      {more}
       {list.length > FIRST && <ShowAll all={all} count={list.length} onToggle={() => setAll(!all)} />}
       {adding && <SleepDialog onClose={() => setAdding(false)} onSaved={reload} />}
     </Card>
@@ -107,6 +109,33 @@ function NightsCard({ days, open }: { days: number; open: { to: string; label: s
 /** "Show all 12" or "Show fewer", under a long list. */
 export function ShowAll({ all, count, onToggle }: { all: boolean; count: number; onToggle: () => void }) {
   return <button type="button" className="link-btn show-all" aria-expanded={all} onClick={onToggle}>{all ? "Show fewer" : `Show all ${count}`}</button>;
+}
+
+/**
+ * A long list's rows as drawn: the first few, or with "Show all" a page at a time ([PAGE]), the
+ * next drawn as the end of the list comes near (or with [more]'s button). A year of nights, each
+ * with its stages, isn't drawn all at once.
+ */
+export function useShown<T>(list: T[], all: boolean): { shown: T[]; more: ReactNode } {
+  const [drawn, setDrawn] = useState(0);
+  useEffect(() => { if (!all) setDrawn(0); }, [all]);
+  const count = shownCount(list.length, all, drawn);
+  const onMore = useCallback(() => setDrawn((d) => nextPage(list.length, d)), [list.length]);
+  return { shown: list.slice(0, count), more: count < list.length && all ? <MoreRows left={list.length - count} onMore={onMore} /> : null };
+}
+
+/** The next page of a long list: drawn once it's within a screen or so of view, or when pressed. */
+function MoreRows({ left, onMore }: { left: number; onMore: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) onMore(); }, { rootMargin: "0px 0px 800px 0px" });
+    seen.observe(el);
+    return () => seen.disconnect();
+    // Watched afresh after each page, so a page that still leaves the end in view brings the next.
+  }, [left, onMore]);
+  return <button ref={ref} type="button" className="link-btn show-all" onClick={onMore}>Show {Math.min(left, PAGE)} more</button>;
 }
 
 /** One night: its date, times, time asleep and the rest, its stages, and (entered by hand) Delete. */
@@ -141,6 +170,7 @@ function WorkoutsCard({ days, open }: { days: number; open: { to: string; label:
   const [all, setAll] = useState(false);
   const reload = () => { workouts.reload(); day.reload(); };
   const list = workouts.data ?? [];
+  const { shown, more } = useShown(list, all);
   return (
     <Card id="workouts" title="Workouts" icon={<Dumbbell size={18} />} className="span-2 body-card" open={open}
       action={!readOnly && <CardAction label="Log a workout" onClick={() => setEditing("new")}><Plus size={18} /></CardAction>}>
@@ -149,9 +179,10 @@ function WorkoutsCard({ days, open }: { days: number; open: { to: string; label:
       {workouts.data && list.length === 0 && <p className="muted">None in this time. They come from your watch, or log one with +.</p>}
       {list.length > 0 && (
         <ul className="rows">
-          {firstFew(list, all).map((w) => <WorkoutRow key={w.id} workout={w} onEdit={() => setEditing(w)} onChanged={reload} />)}
+          {shown.map((w) => <WorkoutRow key={w.id} workout={w} onEdit={() => setEditing(w)} onChanged={reload} />)}
         </ul>
       )}
+      {more}
       {list.length > FIRST && <ShowAll all={all} count={list.length} onToggle={() => setAll(!all)} />}
       {editing && <WorkoutDialog workout={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={reload} />}
     </Card>

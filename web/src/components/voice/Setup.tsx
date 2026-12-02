@@ -9,6 +9,7 @@ import { HEALTH_NOTES, baselineTexts, hzText, planProblem, resonanceWord, sugges
 import { saveRecording, useKeepRecordings } from "../../lib/voice/recordings";
 import { Button, Field, Toggle, errorToast, toast } from "../ui";
 import { PitchTrace, ResonanceMeter, usePitchTrace } from "./Meters";
+import "../../pages/voice.css";
 
 /*
  * Setting up voice training, once: a goal (in the person's words, with no assumptions), looking

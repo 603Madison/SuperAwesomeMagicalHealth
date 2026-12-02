@@ -1,0 +1,5 @@
+/* pages/Mealie.tsx: loaded with the page (its own chunk); the theme's tokens are global, in styles.css. */
+.mealie-connected { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-weight: var(--w-medium); overflow-wrap: anywhere; }
+.mealie-form { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+.mealie-form .button-row { margin-top: 8px; }
+.mealplan-logged { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 0.85rem; color: var(--muted); }

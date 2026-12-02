@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { noteName, type Smoothed } from "../../lib/voice/dsp";
 import { intonationWord, resonanceWord, weightWord } from "../../lib/voice/program";
 import type { Mic } from "../../lib/voice/mic";
+import "../../pages/voice.css";
 
 /*
  * The trainer's live meters: a pitch trace against the target band, resonance (darker ↔ brighter)

@@ -18,6 +18,7 @@ import { useReadOnly } from "../lib/viewing";
 import { loggedSomething } from "../components/logStore";
 import { Spinner, errorToast, useLoad } from "../components/ui";
 import { loadMeditations } from "./Meditation";
+import "./meditation.css";
 
 /*
  * Playing a guided meditation (/meditation/play/<id>), filling the screen: always dark and dim,

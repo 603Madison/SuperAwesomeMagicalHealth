@@ -13,6 +13,7 @@ import { useArrange, type Section } from "../components/Arrange";
 import { Trainer } from "../components/voice/Trainer";
 import { PlanFields, VoiceSetup } from "../components/voice/Setup";
 import { RecordingsCard } from "../components/voice/Recordings";
+import "./voice.css";
 
 /*
  * Voice training (in Transition): a free, guided programme with live feedback, for whichever

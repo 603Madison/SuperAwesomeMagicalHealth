@@ -17,6 +17,7 @@ import { ChipPicker, OneOf, ScaleRow } from "../components/FieldKit";
 import { useArrange, type Section } from "../components/Arrange";
 import { layoutKey } from "../lib/types";
 import { todaysLesson } from "../lib/voice/program";
+import "./transition.css";
 
 /*
  * Transition, whatever it means to you and at your pace: milestones, the changes you notice, voice

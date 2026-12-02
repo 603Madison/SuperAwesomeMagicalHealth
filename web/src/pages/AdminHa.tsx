@@ -8,6 +8,7 @@ import {
 import { loadHa } from "../lib/haStore";
 import type { HaPairingCode, HaReconcileReport, HaStatus } from "../lib/types";
 import { Button, Field, Modal, NumberInput, Spinner, toast, Toggle, useLoad } from "../components/ui";
+import "./adminHa.css";
 
 /** "2 Dec 2026, 15:02". */
 const dayTime = (ms: number) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });

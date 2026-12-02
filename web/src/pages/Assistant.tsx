@@ -10,6 +10,7 @@ import type { AiConsent, AiMessage, AiSettings, AiStatus, Module } from "../lib/
 import { SENSITIVE } from "../lib/types";
 import { FEATURES, featureName } from "../components/features";
 import { Button, Card, Empty, Field, Modal, PageHeader, PausedNote, Spinner, Toggle, errorToast, toast, useLoad } from "../components/ui";
+import "./assistant.css";
 
 /*
  * The optional AI assistant. Nothing here goes anywhere until the admin has turned it on and

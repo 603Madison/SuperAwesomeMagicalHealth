@@ -11,6 +11,7 @@ import { clockTime, dateIn, hourIn, zonedTime } from "../lib/today";
 import { CHECK_TAGS, type EnergyCheck, type EnergyDay, type EnergyFocus, type EnergyFocusSettings, type FactorKind, type Medication, type TimeBlock } from "../lib/types";
 import { Meter } from "../components/charts";
 import { Button, Card, ErrorNotice, Field, Modal, Spinner, errorToast, toast, useLoad } from "../components/ui";
+import "./energyFocus.css";
 
 /*
  * Energy and focus, for Autism & ADHD: a quick check-in (energy and focus, 1 to 5, the way research

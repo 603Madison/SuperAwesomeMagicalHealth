@@ -7,6 +7,7 @@ import { layoutKey, type Food, type ShoppingList } from "../lib/types";
 import { useArrange, type Section } from "../components/Arrange";
 import { Button, Card, ErrorNotice, IconButton, PageHeader, Spinner, errorToast, toast, useLoad } from "../components/ui";
 import { GradeBadge, GradeReasons } from "./FoodGrade";
+import "./shopping.css";
 
 /*
  * Shopping (from Food): look a product up by name or barcode and see its grade for the person's

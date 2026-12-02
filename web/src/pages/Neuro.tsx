@@ -22,6 +22,7 @@ import { INSIGHT_ICONS } from "../components/LogDialogs";
 import { useAiAvailable } from "./Assistant";
 import { EnergyFocusSection, SocialBatteryCard } from "./EnergyFocus";
 import { useLogged } from "../components/logStore";
+import "./neuro.css";
 
 /*
  * Autism and ADHD, for anyone autistic or ADHD, diagnosed or not. Experiences, not symptoms:

@@ -11,6 +11,7 @@ import type { ContinenceEntry, ContinenceSettings, ContinenceWearing, Fullness, 
 import { FULLNESS } from "../lib/types";
 import { Button, Card, Field, Modal, NumberInput, Spinner, Toggle, errorToast, toast, useLoad } from "../components/ui";
 import { FullnessPicker, ScaleRow } from "../components/FieldKit";
+import "./wearing.css";
 
 /*
  * What's being worn, and a change as one step: the "Wearing now" card at the top of the diary,

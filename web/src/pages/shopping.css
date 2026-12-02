@@ -1,0 +1,18 @@
+/* pages/Shopping.tsx: loaded with the page (its own chunk); the theme's tokens are global, in styles.css. */
+.product-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.nutrient-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 16px; margin: 0; }
+.nutrient-list div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--outline); padding: 4px 0; }
+.nutrient-list dt { color: var(--muted); font-size: 0.85rem; }
+.nutrient-list dd { margin: 0; font-variant-numeric: tabular-nums; }
+.food-compare { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.food-compare th, .food-compare td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--outline); font-size: 0.9rem; overflow-wrap: anywhere; }
+.food-compare th[scope="row"] { color: var(--muted); font-weight: 400; }
+.food-compare th:first-child { width: 30%; }
+.food-compare thead th { vertical-align: top; }
+.food-compare-name { display: flex; align-items: flex-start; justify-content: space-between; gap: 2px; font-weight: var(--w-bold); min-width: 0; }
+.food-compare-name > span { min-width: 0; }
+.food-compare-name .icon-btn { width: 28px; height: 28px; min-width: 28px; flex: none; margin-top: -4px; }
+.inline-add { display: flex; gap: 8px; margin-bottom: 8px; }
+.inline-add input { flex: 1; min-width: 0; }
+.shopping-item .row-main { cursor: pointer; }
+.shopping-item.is-bought .row-title { text-decoration: line-through; color: var(--muted); }

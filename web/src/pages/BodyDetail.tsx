@@ -5,7 +5,7 @@ import { ApiError, api } from "../lib/api";
 import { dayLabel, dayOf, dayStart, hm, num, shortDate, today, useUnits, workoutLabel } from "../lib/format";
 import { BODY_SPANS, NAMES, bodyPath, type BodySpan } from "../lib/nav";
 import {
-  FIRST, againstUsual, byDay, byHour, dailyValues, detailSpan, detailSpans, firstFew, newestFirst, seriesPoints, spanDates, splitSpan,
+  FIRST, againstUsual, byDay, byHour, dailyValues, detailSpan, detailSpans, newestFirst, seriesPoints, spanDates, splitSpan,
   statsOf, usualOf, type DayValue,
 } from "../lib/bodyDetail";
 import {
@@ -24,7 +24,7 @@ import { SleepDialog, WorkoutDialog } from "../components/LogDialogs";
 import { useLogged } from "../components/logStore";
 import { Button, Empty, ErrorNotice, PageHeader, Spinner, Stat, useLoad } from "../components/ui";
 import { NightBody } from "./BodyDay";
-import { NightRow, Note, ShowAll, WorkoutRow, chosenNutrient, keepNutrient } from "./BodyTrends";
+import { NightRow, Note, ShowAll, WorkoutRow, chosenNutrient, keepNutrient, useShown } from "./BodyTrends";
 import { DailyChart, kinds, readingSeries, useTrendSeries, type Kind, type Series } from "./bodyMetrics";
 
 /*
@@ -256,11 +256,12 @@ function ChartCard({ title, children, note }: { title?: string; children: ReactN
 /** A list card: its rows, then "Show all" past the first few. */
 function ListCard<T>({ title, items, row, rows = true }: { title: string; items: T[]; row: (item: T) => ReactNode; rows?: boolean }) {
   const [all, setAll] = useState(false);
-  const shown = firstFew(items, all);
+  const { shown, more } = useShown(items, all);
   return (
     <section className="panel-card body-card" aria-labelledby="detail-list-title">
       <div className="body-card-head"><h2 id="detail-list-title">{title}</h2></div>
       {rows ? <ul className="rows">{shown.map(row)}</ul> : shown.map(row)}
+      {more}
       {items.length > FIRST && <ShowAll all={all} count={items.length} onToggle={() => setAll(!all)} />}
     </section>
   );
