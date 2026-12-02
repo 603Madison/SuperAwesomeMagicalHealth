@@ -89,12 +89,35 @@ class Container(val context: Context) {
         scope.launch { attempt { prefs.sealToken() }.onFailure { Log.w(TAG, "Couldn't seal the sign-in: ${it.javaClass.simpleName}") } }
     }
 
+    private val haStore = com.health.app.net.HaStore(context.getSharedPreferences("ha", Context.MODE_PRIVATE))
+
+    /**
+     * The owner's two servers, where they're paired (net/Ha.kt, docs/API.md "High availability"):
+     * changes go to the main, reads to either, and the highest term goes back on every request.
+     * Kept through sign-outs, so signing in again (by hand or through the orchestrator) still knows both.
+     */
+    val ha = com.health.app.net.HaRouter(
+        home = { settings.value.server.ifBlank { null } },
+        load = { haStore.load() },
+        save = { haStore.save(it) },
+        ask = com.health.app.net.HaRouter.asker(
+            OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build(),
+        ),
+    )
+
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .addInterceptor(ServerApi.authInterceptor({ settings.value.server }, { settings.value.token }))
+        .addInterceptor(ha.interceptor)
         .build()
+
+    /** Both servers' addresses and which is the main (`GET /api/ha`): when the app starts, on signing in, and after each sync. */
+    suspend fun refreshHa() {
+        if (settings.value.server.isBlank()) return
+        kotlinx.coroutines.withContext(Dispatchers.IO) { ha.refresh() }
+    }
 
     val api = ServerApi(
         http, { settings.value.server }, { settings.value.token },
@@ -471,6 +494,7 @@ class Container(val context: Context) {
 
     init {
         sync.afterEach = {
+            attempt { refreshHa() }
             checkAlerts()
             checkClaims()
             checkSecurity()
@@ -735,6 +759,8 @@ class Container(val context: Context) {
         scope.launch {
             settings.map { Triple(it.signedIn, it.backgroundSync, it.syncOnWifiOnly) }.distinctUntilChanged().collect { (signedIn, on, wifi) ->
                 SyncWorker.schedule(context, signedIn && on, wifi)
+                // Signed out too: the orchestrator's sign-in may name either server.
+                attempt { refreshHa() }
                 if (signedIn) {
                     attempt { refreshSecurity() }
                     attempt { refreshServerVersion() }

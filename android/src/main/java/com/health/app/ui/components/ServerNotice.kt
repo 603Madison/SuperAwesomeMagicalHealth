@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.health.app.BuildConfig
 import com.health.app.attempt
@@ -66,6 +68,27 @@ fun ServerUpdateNotice(state: ServerNoticeState, modifier: Modifier = Modifier) 
                 }
             }
             IconButton(onClick = state.dismiss) { Icon(Icons.Rounded.Close, "Put this away") }
+        }
+    }
+}
+
+/**
+ * A quiet note on You while the app isn't using the server signed in to (High availability): the
+ * other server is the main now, or is answering while the main doesn't.
+ */
+@Composable
+fun OtherServerNote(note: com.health.app.net.HaRouting.Note, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Rounded.SwapHoriz, null, Modifier.padding(top = 2.dp).size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(note.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(note.text, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

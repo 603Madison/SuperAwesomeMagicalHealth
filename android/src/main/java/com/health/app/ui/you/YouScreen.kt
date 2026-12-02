@@ -84,6 +84,8 @@ data class YouState(
     /** This week's digest headline; null until known. */
     val week: String? = null,
     val serverNotice: ServerNoticeState? = null,
+    /** "Using your other server", while the app isn't using the one signed in to; null as usual. */
+    val otherServer: com.health.app.net.HaRouting.Note? = null,
     val serverVersion: String? = null,
     /** Security in a line ("Two-factor on · locks after 1 hour away"); null until known. */
     val security: String? = null,
@@ -130,6 +132,7 @@ fun YouRoute(open: (String) -> Unit) {
             week = week,
             records = if (own) RecordsLogic.youLine(records, System.currentTimeMillis(), c.zone()) else null,
             serverNotice = com.health.app.ui.components.serverNotice(),
+            otherServer = c.ha.note.collectAsState().value,
             serverVersion = c.serverVersion.collectAsState().value,
             security = if (own) SecurityText.youLine(security, lockMinutes, c.ownKey.collectAsState().value) else null,
         ),
@@ -163,6 +166,7 @@ fun YouScreen(state: YouState, actions: YouActions, now: Long = System.currentTi
     ) {
         BigTitle("You", Modifier.padding(top = 8.dp, bottom = 4.dp))
         state.serverNotice?.let { ServerUpdateNotice(it) }
+        state.otherServer?.let { com.health.app.ui.components.OtherServerNote(it) }
         if (!readOnly) Devices(state, actions, now, zone)
         AppCard(padding = 0.dp) {
             LinkRow("Your week", state.week ?: "This week against the one before", onClick = { actions.open("digest") })
