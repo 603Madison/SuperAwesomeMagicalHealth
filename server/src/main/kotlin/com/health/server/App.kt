@@ -27,7 +27,7 @@ import com.health.server.records.recordsRoutes
 import com.health.server.security.httpsOnly
 import com.health.server.security.securityRoutes
 import io.ktor.http.isSuccess
-import io.ktor.http.CacheControl
+import io.ktor.server.http.content.CompressedFileType
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -50,6 +50,7 @@ import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
@@ -72,17 +73,47 @@ fun bodyLimitFor(path: String): Long = when {
     else -> 4L * 1024 * 1024
 }
 
-/** The server's web app: the API under /api, and the web pages everywhere else. */
-fun Application.module(services: Services) {
-    install(ContentNegotiation) { json(ApiJson) }
+/**
+ * Answers compressed where it helps: JSON, text, scripts and styles (gzip, or deflate). Not what's
+ * compressed already (recordings, which are also served in byte ranges, photos, zips, PDFs, fonts)
+ * nor sealed or other binary files: squeezing them again only costs time. Requests are never
+ * unpacked: a compressed request could unpack to gigabytes before anything else looks at it.
+ */
+fun Application.compression() {
     install(Compression) {
-        // Answers only: a compressed request could unpack to gigabytes before anything else looks at it.
         mode = io.ktor.server.plugins.compression.CompressionConfig.Mode.CompressResponse
         gzip { minimumSize(1024) }
         deflate { minimumSize(1024) }
-        // Recordings are compressed already, and are served in byte ranges.
-        excludeContentType(ContentType.Audio.Any)
+        excludeContentType(
+            ContentType.Audio.Any, ContentType.Video.Any,
+            ContentType.Image.JPEG, ContentType.Image.PNG, ContentType.Image.GIF, ContentType("image", "webp"), ContentType("image", "avif"),
+            ContentType.Application.Zip, ContentType.Application.GZip, ContentType.Application.Pdf, ContentType.Application.OctetStream,
+            ContentType("font", "woff"), ContentType("font", "woff2"), ContentType.MultiPart.Any, ContentType.Text.EventStream,
+        )
     }
+}
+
+/**
+ * The web app's files ([base] on the classpath; `npm run build` in web/). Those under /assets carry
+ * a hash of their content in their names, so they're kept for good (`immutable`: not even checked on
+ * a reload); the page itself is always checked, so an updated server is picked up at once. Each is
+ * sent as the Brotli or gzip copy the build made beside it, where the browser takes one, so nothing
+ * is compressed as it's asked for.
+ */
+fun Route.webApp(base: String = "web") {
+    staticResources("/", base) {
+        default("index.html")
+        preCompressed(CompressedFileType.BROTLI, CompressedFileType.GZIP)
+        modify { url, call ->
+            call.response.header(HttpHeaders.CacheControl, if (url.path.contains("/assets/")) "public, max-age=31536000, immutable" else "no-cache")
+        }
+    }
+}
+
+/** The server's web app: the API under /api, and the web pages everywhere else. */
+fun Application.module(services: Services) {
+    install(ContentNegotiation) { json(ApiJson) }
+    compression()
     // How much any request may send: a little for most, more for photos, device data and FIT files.
     install(io.ktor.server.plugins.bodylimit.RequestBodyLimit) {
         bodyLimit { call -> bodyLimitFor(call.request.path()) }
@@ -177,16 +208,8 @@ fun Application.module(services: Services) {
             handle { call.respond(HttpStatusCode.NotFound, ErrorBody("No such API")) }
         }
 
-        // The web app. Its files carry hashes in their names, so they're cached for good; the
-        // page itself is always checked, so an updated server is picked up at once.
         if (Services::class.java.getResource("/web/index.html") != null) {
-            staticResources("/", "web") {
-                default("index.html")
-                cacheControl { url ->
-                    if (url.path.contains("/assets/")) listOf(CacheControl.MaxAge(31_536_000, visibility = CacheControl.Visibility.Public))
-                    else listOf(CacheControl.NoCache(null))
-                }
-            }
+            webApp()
         } else {
             get("/") {
                 call.respondText(
