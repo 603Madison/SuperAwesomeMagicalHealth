@@ -125,7 +125,7 @@ function AutoBackups() {
           </Field>
         </>
       )}
-      {changed && <div><Button variant="primary" busy={saving} disabled={keep == null} onClick={save}>Save</Button></div>}
+      {changed && <div><Button variant="primary" busy={saving} disabled={keep == null} onClick={save}>Save backup settings</Button></div>}
       {(data.schedule.every !== "OFF" || data.lastAt) && <p className="muted">{lastBackupLine(data, dayTime)}{next ? ` · ${next}` : ""}</p>}
       {problem && <div className="notice notice-error" role="alert">{problem}</div>}
       {data.schedule.every !== "OFF" && !changed && (
