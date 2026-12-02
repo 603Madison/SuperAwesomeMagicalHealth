@@ -279,7 +279,7 @@ class KeyService(private val services: Services) : FeatureHooks {
         }
         if (!rotate && principal.session.kind != SessionKind.WEB && principal.session.kind != SessionKind.APP) throw ApiError.forbidden("Turn it on from the app or a browser")
         val now = clock()
-        pending.entries.removeIf { it.value.expiresAt < now || it.value.userId == user.id }
+        pending.entries.filter { it.value.expiresAt < now || it.value.userId == user.id }.forEach { pending.remove(it.key)?.let { p -> KeyCrypto.wipe(p.secret) } }
         val (formatted, secret) = RecoveryKey.generate()
         val groups = (1..RecoveryKey.GROUPS).shuffled(java.security.SecureRandom()).take(2).sorted()
         val id = Random.token()
