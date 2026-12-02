@@ -6,6 +6,9 @@ import com.health.server.admin.adminRoutes
 import com.health.server.admin.adminSecurityRoutes
 import com.health.server.auth.authRoutes
 import com.health.server.auth.onHttps
+import io.ktor.server.application.call
+import com.health.server.keys.keyRoutes
+import com.health.server.auth.resolvedPrincipal
 import com.health.server.food.foodRoutes
 import com.health.server.food.usdaLocalRoutes
 import com.health.server.food.shoppingRoutes
@@ -147,6 +150,16 @@ fun Route.webApp(base: String = "web") {
 
 /** The server's web app: the API under /api, and the web pages everywhere else. */
 fun Application.module(services: Services) {
+    // Each request's own keys in hand (keys/): filled where its sign-in is found, wiped when it's answered.
+    intercept(io.ktor.server.application.ApplicationCallPipeline.Setup) {
+        val ring = com.health.server.keys.KeyRing()
+        call.attributes.put(com.health.server.keys.KeyRingKey, ring)
+        try {
+            kotlinx.coroutines.withContext(com.health.server.keys.Keys.element(ring)) { proceed() }
+        } finally {
+            ring.wipe()
+        }
+    }
     install(ContentNegotiation) { json(ApiJson) }
     compression()
     // How much any request may send: a little for most, more for photos, device data and FIT files.
@@ -192,6 +205,15 @@ fun Application.module(services: Services) {
     }
     install(StatusPages) {
         exception<ApiError> { call, error -> call.respond(error.status, ErrorBody(error.message ?: "Error")) }
+        // Sealed data whose owner's own key isn't in hand: this sign-in isn't approved yet, or a viewer has no key for it.
+        exception<com.health.server.keys.KeyLocked> { call, error ->
+            val viewer = call.request.headers[com.health.server.care.SharedView.HEADER] != null &&
+                call.resolvedPrincipal()?.user?.id != error.userId
+            call.respond(
+                HttpStatusCode.Locked,
+                if (viewer) ErrorBody(com.health.api.OwnKeyText.LOCKED_SHARE, "locked_share") else ErrorBody(com.health.api.OwnKeyText.LOCKED, "locked"),
+            )
+        }
         exception<io.ktor.server.plugins.PayloadTooLargeException> { call, _ ->
             call.respond(HttpStatusCode.PayloadTooLarge, ErrorBody("That's more than this server takes at once"))
         }
@@ -231,6 +253,7 @@ fun Application.module(services: Services) {
         recordsRoutes(services)
         claimsRoutes(services)
         securityRoutes(services)
+        keyRoutes(services)
         route("/api/{...}") {
             handle { call.respond(HttpStatusCode.NotFound, ErrorBody("No such API")) }
         }

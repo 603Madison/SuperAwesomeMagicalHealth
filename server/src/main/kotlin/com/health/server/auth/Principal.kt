@@ -56,6 +56,8 @@ suspend fun ApplicationCall.principal(services: Services, allowUpload: Boolean =
     if (found != null && found.viaCookie && request.local.method !in SAFE_METHODS && request.header(CSRF_HEADER) == null) {
         throw ApiError.forbidden("Missing $CSRF_HEADER header")
     }
+    // The person's own key, where they have one: unwrapped with this sign-in's token, for this request only (keys/).
+    if (found != null && token != null) services.keys.attach(this, found.user, found.session, token)
     attributes.put(PrincipalKey, Resolved(found))
     return found?.takeIf { it.session.kind.opensApi(allowUpload) }?.let { passwordChosen(it) }?.let { twoFactorChosen(services, it) }
 }
@@ -121,7 +123,11 @@ private fun SessionKind.opensApi(allowUpload: Boolean) =
 suspend fun ApplicationCall.requireUser(services: Services): User {
     val principal = principal(services) ?: throw ApiError.unauthorized()
     request.header(com.health.server.care.SharedView.HEADER)?.let { owner ->
-        return services.sharing.view(this, principal, owner).also { services.access.shareViewed(it.id, principal) }
+        return services.sharing.view(this, principal, owner).also {
+            // The owner's own key, where they sealed it to this viewer's (keys/): otherwise their sealed parts say "Locked".
+            services.keys.attachShare(this, principal, it.id)
+            services.access.shareViewed(it.id, principal)
+        }
     }
     return principal.user
 }

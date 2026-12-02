@@ -95,14 +95,16 @@ class AlertService(private val services: Services) : FeatureHooks {
     private fun context(userId: String, id: String) = "alert:$userId:$id"
 
     private fun open(userId: String, s: Stored): HealthAlert? = try {
-        ApiJson.decodeFromString(HealthAlert.serializer(), services.box.open(s.data, context(userId, s.id)))
+        ApiJson.decodeFromString(HealthAlert.serializer(), services.personal.open(userId, s.data, context(userId, s.id)))
             .copy(id = s.id, level = s.level, createdAt = s.createdAt, seenAt = s.seenAt, dismissedAt = s.dismissedAt)
+    } catch (e: com.health.server.keys.KeyLocked) {
+        throw e
     } catch (e: Exception) {
         log.warn("An alert couldn't be opened: {}", e.javaClass.simpleName)
         null
     }
 
-    private fun seal(userId: String, alert: HealthAlert) = services.box.seal(ApiJson.encodeToString(HealthAlert.serializer(), alert), context(userId, alert.id))
+    private fun seal(userId: String, alert: HealthAlert) = services.personal.seal(userId, ApiJson.encodeToString(HealthAlert.serializer(), alert), context(userId, alert.id))
 
     private suspend fun stored(userId: String, where: String, vararg args: Any?): List<Stored> = db.tx {
         query("SELECT id, level, created_at, seen_at, dismissed_at, data FROM health_alerts WHERE user_id = ? AND $where ORDER BY created_at DESC", userId, *args) {

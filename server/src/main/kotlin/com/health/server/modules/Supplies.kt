@@ -11,7 +11,8 @@ import com.health.server.db.Database
 import com.health.server.db.Tx
 import com.health.server.health.ProfileStore
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.PersonalBox
+import com.health.server.keys.sealedOrNull
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import kotlin.math.ceil
@@ -23,7 +24,7 @@ import kotlin.math.floor
  */
 class SuppliesService(
     private val db: Database,
-    private val box: SecretBox,
+    private val box: PersonalBox,
     private val entries: EntryStore,
     private val profiles: ProfileStore,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -51,7 +52,7 @@ class SuppliesService(
     /** A new count on hand, inside the transaction that read [supply]. */
     private fun putCount(tx: Tx, userId: String, supply: Supply, onHand: Int) {
         val id = supply.id!!
-        val sealed = box.seal(ApiJson.encodeToString(Supply.serializer(), supply.copy(onHand = onHand, id = null)), context(userId, id))
+        val sealed = box.seal(userId, ApiJson.encodeToString(Supply.serializer(), supply.copy(onHand = onHand, id = null)), context(userId, id))
         tx.update("UPDATE supplies SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?", sealed, clock(), id, userId)
     }
 
@@ -71,7 +72,7 @@ class SuppliesService(
             id = null,
         )
         val supplyId = id ?: Random.id()
-        val sealed = box.seal(ApiJson.encodeToString(Supply.serializer(), clean), context(userId, supplyId))
+        val sealed = box.seal(userId, ApiJson.encodeToString(Supply.serializer(), clean), context(userId, supplyId))
         db.tx {
             if (id != null) {
                 if (update("UPDATE supplies SET data = ?, active = ?, updated_at = ? WHERE id = ? AND user_id = ?", sealed, clean.active, clock(), id, userId) == 0) {
@@ -176,7 +177,7 @@ class SuppliesService(
         status(userId).filter { it.low && it.supply.kind.category in categories }
 
     private fun open(userId: String, id: String, data: String): Supply? =
-        runCatching { ApiJson.decodeFromString(Supply.serializer(), box.open(data, context(userId, id))).copy(id = id) }.getOrNull()
+        sealedOrNull { ApiJson.decodeFromString(Supply.serializer(), box.open(userId, data, context(userId, id))).copy(id = id) }
 
     companion object {
         /** The most of anything kept on hand. */

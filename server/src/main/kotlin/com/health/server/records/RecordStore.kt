@@ -9,7 +9,8 @@ import com.health.api.RecordKind
 import com.health.api.RecordProvider
 import com.health.server.db.Database
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.PersonalBox
+import com.health.server.keys.sealedOrNull
 import com.health.server.util.hex
 import com.health.server.util.sha256
 import kotlinx.serialization.Serializable
@@ -18,7 +19,10 @@ import kotlinx.serialization.Serializable
  * Medical records as kept: each connection's access and what it brought in, sealed (AES-GCM, bound
  * to the person and the row), with only what finding them needs in the clear (provider, kind, day).
  */
-class RecordStore(private val db: Database, private val box: SecretBox, private val clock: () -> Long) {
+class RecordStore(private val db: Database, private val box: PersonalBox, private val clock: () -> Long) {
+    /** Sign-ins on their way to a portal and back: minutes long, finished by a redirect that may carry no sign-in, so under the server's key. */
+    private val server get() = box.server
+
     /** What's sealed for a connection: where it reads from, and its access there. */
     @Serializable
     data class Access(
@@ -119,14 +123,14 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
         string("id"), string("user_id"), string("provider"), long("created_at"), longOrNull("last_sync_at"), longOrNull("last_attempt_at"), string("data"),
     )
 
-    private fun open(r: Raw): Connection? = runCatching {
+    private fun open(r: Raw): Connection? = sealedOrNull {
         Connection(
             r.id, r.userId, RecordProvider.valueOf(r.provider), r.createdAt, r.lastSync, r.lastAttempt,
-            ApiJson.decodeFromString(Access.serializer(), box.open(r.data, connectionContext(r.userId, r.id))),
+            ApiJson.decodeFromString(Access.serializer(), box.open(r.userId, r.data, connectionContext(r.userId, r.id))),
         )
-    }.getOrNull()
+    }
 
-    private fun seal(access: Access, userId: String, id: String) = box.seal(ApiJson.encodeToString(Access.serializer(), access), connectionContext(userId, id))
+    private fun seal(access: Access, userId: String, id: String) = box.seal(userId, ApiJson.encodeToString(Access.serializer(), access), connectionContext(userId, id))
 
     // ---- Items
 
@@ -139,7 +143,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
             ) { Triple(it.string("id"), it.string("connection_id"), it.string("data")) }
         }
         return rows.mapNotNull { (id, connection, data) ->
-            runCatching { ApiJson.decodeFromString(RecordItem.serializer(), box.open(data, itemContext(userId, id))).copy(id = id, connectionId = connection) }.getOrNull()
+            sealedOrNull { ApiJson.decodeFromString(RecordItem.serializer(), box.open(userId, data, itemContext(userId, id))).copy(id = id, connectionId = connection) }
         }.sortedWith(compareByDescending<RecordItem> { it.date ?: "" }.thenByDescending { it.at ?: 0L }.thenBy { it.title.lowercase() })
     }
 
@@ -157,7 +161,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
             for (m in mapped) {
                 val id = byKey[m.key]
                 val rowId = id ?: Random.id()
-                val sealed = box.seal(ApiJson.encodeToString(RecordItem.serializer(), m.item.copy(id = "", connectionId = "")), itemContext(userId, rowId))
+                val sealed = box.seal(userId, ApiJson.encodeToString(RecordItem.serializer(), m.item.copy(id = "", connectionId = "")), itemContext(userId, rowId))
                 if (id != null) {
                     update("UPDATE record_items SET kind = ?, date = ?, at = ?, data = ?, updated_at = ? WHERE id = ?", m.item.kind, m.item.date, m.item.at, sealed, now, id)
                 } else {
@@ -189,10 +193,10 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
         string("id"), string("connection_id"), longOrNull("notice_at"), longOrNull("seen_at"), longOrNull("dismissed_at"), string("data"),
     )
 
-    private fun openClaim(userId: String, r: ClaimRow): Claim? = runCatching {
-        ApiJson.decodeFromString(Claim.serializer(), box.open(r.data, claimContext(userId, r.id)))
+    private fun openClaim(userId: String, r: ClaimRow): Claim? = sealedOrNull {
+        ApiJson.decodeFromString(Claim.serializer(), box.open(userId, r.data, claimContext(userId, r.id)))
             .copy(id = r.id, connectionId = r.connectionId, deniedSeenAt = r.noticeAt, seenAt = r.seenAt, dismissedAt = r.dismissedAt)
-    }.getOrNull()
+    }
 
     /**
      * The person's claims, newest first: with [since] (a day, "YYYY-MM-DD"), those whose care was
@@ -256,7 +260,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
             }
         }
         return rows.mapNotNull { (id, connection, data) ->
-            runCatching { ApiJson.decodeFromString(CoverageSummary.serializer(), box.open(data, claimContext(userId, id))).copy(id = id, connectionId = connection) }.getOrNull()
+            sealedOrNull { ApiJson.decodeFromString(CoverageSummary.serializer(), box.open(userId, data, claimContext(userId, id))).copy(id = id, connectionId = connection) }
         }.sortedWith(compareByDescending<CoverageSummary> { it.active }.thenByDescending { it.memberSince ?: "" })
     }
 
@@ -289,7 +293,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
                 val rowId = old?.id ?: Random.id()
                 val denied = m.claim.status == ClaimStatus.DENIED
                 val wasDenied = old != null && runCatching {
-                    ApiJson.decodeFromString(Claim.serializer(), box.open(old.data, claimContext(userId, old.id))).status == ClaimStatus.DENIED
+                    ApiJson.decodeFromString(Claim.serializer(), box.open(userId, old.data, claimContext(userId, old.id))).status == ClaimStatus.DENIED
                 }.getOrDefault(false)
                 val recent = (m.claim.processedOn ?: m.claim.serviceDate ?: "") >= recentSince
                 val fresh = denied && !wasDenied && (!firstImport || old != null || recent)
@@ -300,6 +304,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
                 }
                 if (fresh) news++
                 val sealed = box.seal(
+                    userId,
                     ApiJson.encodeToString(Claim.serializer(), m.claim.copy(id = "", connectionId = "", deniedSeenAt = null, seenAt = null, dismissedAt = null)),
                     claimContext(userId, rowId),
                 )
@@ -322,7 +327,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
             for (m in coverage) {
                 val old = existing[m.key]
                 val rowId = old?.id ?: Random.id()
-                val sealed = box.seal(ApiJson.encodeToString(CoverageSummary.serializer(), m.coverage.copy(id = "", connectionId = "")), claimContext(userId, rowId))
+                val sealed = box.seal(userId, ApiJson.encodeToString(CoverageSummary.serializer(), m.coverage.copy(id = "", connectionId = "")), claimContext(userId, rowId))
                 if (old != null) {
                     update("UPDATE record_claims SET kind = ?, date = ?, data = ?, updated_at = ? WHERE id = ?", COVERAGE, m.coverage.memberSince, sealed, now, rowId)
                 } else {
@@ -355,7 +360,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
             )
             update(
                 "INSERT INTO record_pending (state_hash, user_id, data, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-                hash, userId, box.seal(ApiJson.encodeToString(Pending.serializer(), pending), pendingContext(userId, hash)), now, now + ttlMs,
+                hash, userId, server.seal(ApiJson.encodeToString(Pending.serializer(), pending), pendingContext(userId, hash)), now, now + ttlMs,
             )
         }
     }
@@ -372,7 +377,7 @@ class RecordStore(private val db: Database, private val box: SecretBox, private 
             found
         } ?: return null
         if (row.third < now) return null
-        return runCatching { row.first to ApiJson.decodeFromString(Pending.serializer(), box.open(row.second, pendingContext(row.first, hash))) }.getOrNull()
+        return runCatching { row.first to ApiJson.decodeFromString(Pending.serializer(), server.open(row.second, pendingContext(row.first, hash))) }.getOrNull()
     }
 
     private fun hashOf(state: String) = sha256("records:$state").hex()

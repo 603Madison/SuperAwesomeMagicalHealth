@@ -69,7 +69,21 @@ class Services(
     val atRest: com.health.server.db.AtRest = com.health.server.db.AtRest.memory(),
 ) : AutoCloseable {
     val users = UserStore(db, passwords, clock)
-    val sessions = SessionStore(db, clock, box).also { s -> s.onIdle = { user, session -> security.idled(user, session) } }
+
+    /**
+     * Each person's own key (keys/): who has one, its wraps, and the keys kept in memory for
+     * background work. [personal] seals what's each person's own under the right key: theirs where
+     * they turned it on (never the server's instead), the server's [box] for everyone else.
+     */
+    val vault = com.health.server.keys.KeyVault(db, clock, config.keyCacheMs)
+    val personal = com.health.server.keys.PersonalBox(box, vault)
+    val keys: com.health.server.keys.KeyService by lazy { com.health.server.keys.KeyService(this) }
+
+    val sessions = SessionStore(db, clock, personal).also { s ->
+        s.onIdle = { user, session -> security.idled(user, session) }
+        s.onCreated = { userId, kind, id, name, token -> keys.sessionCreated(userId, kind, id, name, token) }
+        s.onRevoked = { userId -> vault.forget(userId) }
+    }
     val settings = SettingsStore(db, box)
     val oidc = OidcClient(http, clock)
     val pending = PendingLogins(clock)
@@ -96,13 +110,13 @@ class Services(
     val checkIns = CheckInStore(db)
 
     /** Each person's own settings, sealed one row per key (conditions, a feature's diary settings, Autism & ADHD, transition). */
-    val userSettings = com.health.server.modules.UserSettingsStore(db, box, clock)
+    val userSettings = com.health.server.modules.UserSettingsStore(db, personal, clock)
     /** What each person has paused of the ways their data can leave the server. */
     val privacy = com.health.server.platform.PrivacyStore(userSettings)
 
     // Security (security/): two-factor sign-in, each person's own access history, sign-ins as their settings make them.
     val twoFactor = com.health.server.security.TwoFactorService(users, userSettings, clock)
-    val access = com.health.server.security.AccessLog(db, box, profiles, clock)
+    val access = com.health.server.security.AccessLog(db, personal, profiles, clock)
     val security: com.health.server.security.SecurityService by lazy { com.health.server.security.SecurityService(this) }
     /** Password resets an admin starts and the person finishes (admins never choose anyone's password). */
     val resets: com.health.server.security.PasswordResetService by lazy { com.health.server.security.PasswordResetService(this) }
@@ -125,12 +139,12 @@ class Services(
     /** Searches and barcodes: USDA, and Open Food Facts as the fallback where it's switched on. */
     val foodFinder = com.health.server.food.FoodFinder(this)
     val foods = FoodStore(db, clock)
-    val entries = EntryStore(db, box, clock)
+    val entries = EntryStore(db, personal, clock)
     val modules = ModuleService(
         mind = MindService(entries, profiles, settings, days, clock),
         cycle = CycleService(entries, profiles, days, clock),
         continence = ContinenceService(entries, profiles, records, days, clock),
-        meds = MedsService(db, box, entries, profiles, clock),
+        meds = MedsService(db, personal, entries, profiles, clock),
         clock = clock,
     ).also { days.extras = it }
 
@@ -141,6 +155,9 @@ class Services(
     val sharing = com.health.server.care.SharingService(db, users, profiles, clock, paused = { !privacy.allows(it, com.health.api.DataPath.SHARES) })
     init {
         modules.care = com.health.server.care.CareDay(hormones, lifeStages, appointments)
+    }
+    init {
+        sharing.keys = { keys }
     }
 
     // Blood pressure and glucose, drinks, symptoms and migraines, habits; the weather for symptom patterns.
@@ -164,7 +181,7 @@ class Services(
     // Autism & ADHD, transition and progress photos (neuro/, transition/, photos/).
     val neuro = com.health.server.neuro.NeuroService(entries, userSettings, profiles, days, modules.cycle, clock, energyShown = { conditions.shows(it, com.health.api.Fields.NEURO_ENERGY) }, meds = modules.meds, foods = foods, records = records)
     val transition = com.health.server.transition.TransitionService(entries, userSettings, profiles, hormones, records, clock)
-    val photos = com.health.server.photos.PhotoService(db, box, config.dataDir, profiles, records, clock).also { it.transition = transition }
+    val photos = com.health.server.photos.PhotoService(db, personal, config.dataDir, profiles, records, clock).also { it.transition = transition }
     init {
         days.parts += com.health.server.neuro.NeuroTransitionDay(neuro, transition)
     }
@@ -174,7 +191,7 @@ class Services(
 
     /** Guided meditation: everyone's, whatever's on (with Mind for sharing; never offered to AI). */
     val meditation = com.health.server.modules.MeditationService(entries, userSettings, profiles, days, clock)
-    val supplies = com.health.server.modules.SuppliesService(db, box, entries, profiles, clock)
+    val supplies = com.health.server.modules.SuppliesService(db, personal, entries, profiles, clock)
     init {
         modules.continence.supplies = supplies
         modules.continence.settings = userSettings
@@ -225,6 +242,8 @@ class Services(
             medicalRecords.claims,
             // A password reset an admin started, or one just done: the person's own Right now only.
             resets,
+            // Sign-ins waiting for the person's own key (never shared).
+            keys,
         )
     }
 
@@ -250,6 +269,8 @@ class Services(
     val autoBackups: com.health.server.db.AutoBackups by lazy { com.health.server.db.AutoBackups(config.dataDir, db, backups, version, clock) }
 
     override fun close() {
+        // Every data key in memory is wiped.
+        keys.close()
         usdaLocal.local.close()
         db.close()
         atRest.close()

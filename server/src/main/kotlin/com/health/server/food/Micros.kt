@@ -157,7 +157,8 @@ class NutrientTargetsService(
     /** Whether the person is pregnant on [date] (their life stage, with the cycle on): folate, iron and iodine go up. */
     suspend fun pregnant(userId: String, date: LocalDate): Boolean {
         if (Module.CYCLE !in profiles.get(userId).modules) return false
-        val info = lifeStages.info(userId)
+        // Locked with the person's own key (a sign-in not approved yet): the everyday targets.
+        val info = com.health.server.keys.lockedOr(null) { lifeStages.info(userId) } ?: return false
         if (info.stage != LifeStage.PREGNANT) return false
         val status = LifeStages.pregnancy(info, date) ?: return false
         val due = LocalDate.parse(status.dueDate)

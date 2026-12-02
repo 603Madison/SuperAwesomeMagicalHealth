@@ -83,6 +83,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.okhttp)
     implementation(libs.sqlite.jdbc)
+    // Per-person keys (keys/): Argon2id and HKDF from BouncyCastle's lightweight API.
+    implementation(libs.bcprov)
     implementation(libs.nimbus.jose.jwt)
     implementation(libs.logback.classic)
     implementation(libs.garmin.fit)

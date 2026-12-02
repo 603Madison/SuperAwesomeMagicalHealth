@@ -2,7 +2,7 @@ package com.health.server.auth
 
 import com.health.server.db.Database
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.PersonalBox
 import com.health.server.util.hex
 import com.health.server.util.sha256
 import com.health.api.ApiJson
@@ -20,7 +20,7 @@ import kotlinx.serialization.Serializable
  * until the person's automatic sign-out ([idle][create], a week unused by default; at most a
  * month), the app (which may spend weeks offline) and upload keys for a year.
  */
-class SessionStore(private val db: Database, private val clock: () -> Long = System::currentTimeMillis, private val box: SecretBox? = null) {
+class SessionStore(private val db: Database, private val clock: () -> Long = System::currentTimeMillis, private val box: PersonalBox? = null) {
     /** Where a sign-in came from and how, sealed on its row: shown only to the person, in "Was this you?". */
     @Serializable
     data class Meta(val ip: String? = null, val method: SignInMethod? = null)
@@ -30,6 +30,9 @@ class SessionStore(private val db: Database, private val clock: () -> Long = Sys
 
     /** Told when a browser's sign-in ended because it wasn't used for its automatic sign-out time. */
     var onIdle: (suspend (User, SessionInfo) -> Unit)? = null
+
+    /** Told of each new sign-in or key, with its token (keys/: wrapped for it where the person's own key is in hand). */
+    var onCreated: (suspend (userId: String, kind: SessionKind, id: String, name: String, token: String) -> Unit)? = null
 
     /**
      * A new sign-in. [idleMs]: a browser's automatic sign-out (null: the longest, [WEB_LIFETIME_MS]);
@@ -48,7 +51,8 @@ class SessionStore(private val db: Database, private val clock: () -> Long = Sys
         val id = idOf(token)
         val now = clock()
         val idle = idleMs.takeIf { kind == SessionKind.WEB }
-        val sealed = meta?.let { m -> box?.seal(ApiJson.encodeToString(Meta.serializer(), m), metaContext(id)) }
+        // Sealed to the person; a new sign-in doesn't have their own key yet, so it's sealed to their public key then.
+        val sealed = meta?.let { m -> box?.sealForLater(userId, ApiJson.encodeToString(Meta.serializer(), m), metaContext(id)) }
         db.tx {
             update(
                 """INSERT INTO sessions (id, user_id, kind, name, created_at, last_seen_at, expires_at, scope, idle_ms, needs_two_factor, meta)
@@ -57,6 +61,7 @@ class SessionStore(private val db: Database, private val clock: () -> Long = Sys
                 scope.joinToString(",") { it.name }.ifEmpty { null }, idle, needsTwoFactor, sealed,
             )
         }
+        onCreated?.invoke(userId, kind, id, name.take(120).ifBlank { kind.name.lowercase() }, token)
         return token
     }
 
@@ -145,7 +150,8 @@ class SessionStore(private val db: Database, private val clock: () -> Long = Sys
             }
         }
         return rows.map { (session, sealed) ->
-            val meta = sealed?.let { s -> runCatching { ApiJson.decodeFromString(Meta.serializer(), box!!.open(s, metaContext(session.id))) }.getOrNull() }
+            // Without the person's own key in hand (a locked sign-in), where each signed in isn't shown.
+            val meta = sealed?.let { s -> runCatching { ApiJson.decodeFromString(Meta.serializer(), box!!.open(userId, s, metaContext(session.id))) }.getOrNull() }
             session.copy(signedInFrom = meta?.ip, method = meta?.method)
         }
     }
@@ -153,17 +159,31 @@ class SessionStore(private val db: Database, private val clock: () -> Long = Sys
     /** One of [userId]'s sessions, if it's theirs and still valid. */
     suspend fun get(userId: String, sessionId: String): SessionInfo? = list(userId).firstOrNull { it.id == sessionId }
 
+    /**
+     * Told when a sign-in of [userId]'s is signed out or revoked (its wrap of their own key goes with
+     * its row): their key leaves memory, to come back with their next request from another device.
+     */
+    var onRevoked: ((userId: String) -> Unit)? = null
+
     suspend fun revoke(userId: String, sessionId: String): Boolean =
-        db.tx { update("DELETE FROM sessions WHERE id = ? AND user_id = ?", sessionId, userId) } > 0
+        (db.tx { update("DELETE FROM sessions WHERE id = ? AND user_id = ?", sessionId, userId) } > 0).also { if (it) onRevoked?.invoke(userId) }
 
-    suspend fun revokeToken(token: String) = db.tx { update("DELETE FROM sessions WHERE id = ?", idOf(token)) }
+    suspend fun revokeToken(token: String) {
+        val userId = db.tx {
+            val owner = one("SELECT user_id FROM sessions WHERE id = ?", idOf(token)) { it.string("user_id") }
+            update("DELETE FROM sessions WHERE id = ?", idOf(token))
+            owner
+        }
+        userId?.let { onRevoked?.invoke(it) }
+    }
 
-    suspend fun revokeAll(userId: String) = db.tx { update("DELETE FROM sessions WHERE user_id = ?", userId) }
+    suspend fun revokeAll(userId: String) = db.tx { update("DELETE FROM sessions WHERE user_id = ?", userId) }.also { onRevoked?.invoke(userId) }
 
     /** Signs out every browser and app of [userId]'s but [keepId] (keys and links stay). Returns the ones signed out. */
     suspend fun revokeOtherSignIns(userId: String, keepId: String?): List<SessionInfo> {
         val others = list(userId).filter { (it.kind == SessionKind.WEB || it.kind == SessionKind.APP) && it.id != keepId }
         db.tx { others.forEach { update("DELETE FROM sessions WHERE id = ? AND user_id = ?", it.id, userId) } }
+        if (others.isNotEmpty()) onRevoked?.invoke(userId)
         return others
     }
 
@@ -202,6 +222,6 @@ class SessionStore(private val db: Database, private val clock: () -> Long = Sys
 
         fun scopeOf(text: String?): List<Module> = text.orEmpty().split(',').mapNotNull { name -> Module.entries.firstOrNull { it.name == name } }
 
-        private fun metaContext(sessionId: String) = "session:$sessionId"
+        fun metaContext(sessionId: String) = "session:$sessionId"
     }
 }

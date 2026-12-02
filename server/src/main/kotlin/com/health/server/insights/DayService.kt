@@ -182,8 +182,15 @@ class DayService(
 
     private fun allExtras(): List<DayExtras> = listOfNotNull(extras) + parts
 
+    /** A part locked with the person's own key, not in hand for this request: left out, not the whole day. */
+    private suspend fun <T> unlessLocked(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: com.health.server.keys.KeyLocked) {
+        null
+    }
+
     private suspend fun extrasToday(userId: String, profile: Profile, date: LocalDate): DayExtrasResult? {
-        val results = allExtras().map { it.today(userId, profile, date) }
+        val results = allExtras().mapNotNull { part -> unlessLocked { part.today(userId, profile, date) } }
         if (results.isEmpty()) return null
         return results.reduce { a, b ->
             DayExtrasResult(a.modules.merge(b.modules), a.insights + b.insights, a.cyclePhase ?: b.cyclePhase, a.drinks ?: b.drinks)
@@ -192,7 +199,7 @@ class DayService(
 
     private suspend fun extrasTrends(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, ModuleTrend> {
         val out = mutableMapOf<String, ModuleTrend>()
-        allExtras().forEach { part -> part.trends(userId, profile, from, to).forEach { (date, t) -> out[date] = out[date]?.merge(t) ?: t } }
+        allExtras().forEach { part -> unlessLocked { part.trends(userId, profile, from, to) }?.forEach { (date, t) -> out[date] = out[date]?.merge(t) ?: t } }
         return out
     }
 

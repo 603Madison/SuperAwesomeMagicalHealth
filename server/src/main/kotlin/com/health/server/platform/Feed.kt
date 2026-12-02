@@ -62,7 +62,7 @@ class FeedService(private val services: Services) {
         } else {
             emptyList()
         }
-        val feed = DayFeed(date.toString(), live, items)
+        val feed = DayFeed(date.toString(), live, items, locked = services.personal.personal(userId) && !services.personal.unlocked(userId))
         if (scope == null) return feed
         // Amounts of food show only when both the owner and the viewer have them (FieldLayout.foodNumbers).
         val numbers = services.suggestions.numbers(userId) && (viewerId == null || services.suggestions.numbers(viewerId))
@@ -74,6 +74,9 @@ class FeedService(private val services: Services) {
         read()
     } catch (e: CancellationException) {
         throw e
+    } catch (e: com.health.server.keys.KeyLocked) {
+        // Locked with the person's own key, not in hand here: the rest of the day goes on.
+        emptyList()
     } catch (e: Exception) {
         log.warn("A feature's {} for the feed failed ({}): {}", what, hook.javaClass.simpleName, e.javaClass.simpleName)
         emptyList()

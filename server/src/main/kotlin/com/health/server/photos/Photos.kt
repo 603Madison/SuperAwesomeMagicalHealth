@@ -17,7 +17,8 @@ import com.health.server.platform.FeatureHooks
 import com.health.server.platform.Feed
 import com.health.server.transition.TransitionService
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.PersonalBox
+import com.health.server.keys.sealedOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -30,7 +31,7 @@ import java.time.LocalDate
  */
 class PhotoService(
     private val db: Database,
-    private val box: SecretBox,
+    private val box: PersonalBox,
     private val dataDir: File,
     private val profiles: ProfileStore,
     private val records: Records,
@@ -40,6 +41,9 @@ class PhotoService(
     var transition: TransitionService? = null
 
     private fun folder(userId: String) = File(File(dataDir, "photos"), safe(userId))
+
+    /** Where [userId]'s sealed files are (for re-sealing them under their own key: keys/KeyMigration.kt). */
+    fun folderOf(userId: String): File = folder(userId)
     private fun context(userId: String, id: String, part: String) = "photo:$userId:$id:$part"
 
     suspend fun upload(userId: String, bytes: ByteArray, meta: Photo): Photo {
@@ -51,8 +55,8 @@ class PhotoService(
         val thumb = "$id.thumb.sealed"
         withContext(Dispatchers.IO) {
             dir.mkdirs()
-            File(dir, file).writeBytes(box.sealBytes(processed.jpeg, context(userId, id, "image")))
-            File(dir, thumb).writeBytes(box.sealBytes(processed.thumb, context(userId, id, "thumb")))
+            File(dir, file).writeBytes(box.sealBytes(userId, processed.jpeg, context(userId, id, "image")))
+            File(dir, thumb).writeBytes(box.sealBytes(userId, processed.thumb, context(userId, id, "thumb")))
         }
         val date = profiles.days(userId).dateOf(clean.at)
         val stored = clean.copy(width = processed.width, height = processed.height, id = null, date = null, weightKg = null, onHormones = null)
@@ -61,7 +65,7 @@ class PhotoService(
                 update(
                     "INSERT INTO photos (id, user_id, date, at, file, thumb, bytes, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     id, userId, date.toString(), clean.at, file, thumb, processed.jpeg.size.toLong(),
-                    box.seal(ApiJson.encodeToString(Photo.serializer(), stored), context(userId, id, "meta")), clock(),
+                    box.seal(userId, ApiJson.encodeToString(Photo.serializer(), stored), context(userId, id, "meta")), clock(),
                 )
             }
         } catch (e: Exception) {
@@ -93,7 +97,7 @@ class PhotoService(
             ?: throw ApiError.notFound("No such photo")
         val name = if (thumb) row.second else row.first
         val sealed = withContext(Dispatchers.IO) { File(folder(userId), name).takeIf { it.isFile }?.readBytes() } ?: throw ApiError.notFound("The photo's file is missing")
-        return box.openBytes(sealed, context(userId, id, if (thumb) "thumb" else "image"))
+        return box.openBytes(userId, sealed, context(userId, id, if (thumb) "thumb" else "image"))
     }
 
     suspend fun update(userId: String, id: String, meta: Photo): Photo {
@@ -104,7 +108,7 @@ class PhotoService(
         db.tx {
             update(
                 "UPDATE photos SET date = ?, at = ?, data = ? WHERE id = ? AND user_id = ?",
-                date.toString(), stored.at, box.seal(ApiJson.encodeToString(Photo.serializer(), stored), context(userId, id, "meta")), id, userId,
+                date.toString(), stored.at, box.seal(userId, ApiJson.encodeToString(Photo.serializer(), stored), context(userId, id, "meta")), id, userId,
             )
         }
         return decorate(userId, listOf(stored.copy(id = id, date = date.toString()))).single()
@@ -134,7 +138,7 @@ class PhotoService(
             }
         }
         return found.mapNotNull { (id, date, data) ->
-            runCatching { ApiJson.decodeFromString(Photo.serializer(), box.open(data, context(userId, id, "meta"))).copy(id = id, date = date) }.getOrNull()
+            sealedOrNull { ApiJson.decodeFromString(Photo.serializer(), box.open(userId, data, context(userId, id, "meta"))).copy(id = id, date = date) }
         }
     }
 

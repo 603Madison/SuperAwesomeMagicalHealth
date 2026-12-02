@@ -66,7 +66,7 @@ fun Route.healthRoutes(services: Services) {
         val scope = call.viewScope
         if (scope != null) return@get call.respond(com.health.server.care.SharedView.limit(summary, scope.modules))
         val today = services.profiles.days(user.id).today(services.clock()).toString()
-        val alerts = if (summary.date == today) services.alerts.insights(user.id) else emptyList()
+        val alerts = if (summary.date == today) com.health.server.keys.lockedOr(emptyList()) { services.alerts.insights(user.id) } else emptyList()
         call.respond(if (alerts.isEmpty()) summary else summary.copy(insights = alerts + summary.insights))
     }
 

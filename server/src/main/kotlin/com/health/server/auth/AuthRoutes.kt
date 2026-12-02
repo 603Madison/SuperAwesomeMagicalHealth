@@ -202,7 +202,10 @@ fun Route.authRoutes(services: Services) {
             if (twoFactorSetupRequired(services, principal)) throw ApiError.forbidden(SET_UP_TWO_FACTOR)
             val challenge = call.receive<AppCodeRequest>().challenge
             if (!challenge.matches(Regex("[A-Za-z0-9_-]{43}"))) throw ApiError.badRequest("That isn't a PKCE challenge")
-            call.respond(AppCodeResponse(services.pending.issueAppCode(principal.user.id, challenge)))
+            val code = services.pending.issueAppCode(principal.user.id, challenge)
+            // A browser with the person's own key hands it to the app's new sign-in (in memory, for minutes).
+            services.keys.holdForAppCode(code, principal.user.id)
+            call.respond(AppCodeResponse(code))
         }
 
         post("/app/token") {
@@ -210,7 +213,7 @@ fun Route.authRoutes(services: Services) {
             val userId = services.pending.redeemAppCode(request.code, request.verifier)
                 ?: throw ApiError.unauthorized("That sign-in code expired; sign in again")
             val user = services.users.byId(userId)?.takeIf { !it.disabled } ?: throw ApiError.unauthorized("This account is turned off")
-            call.respond(signIn(services, call, user, app = true, request.deviceName, SignInMethod.APP_APPROVAL))
+            call.respond(services.keys.withHeld(request.code, user.id) { signIn(services, call, user, app = true, request.deviceName, SignInMethod.APP_APPROVAL) })
         }
 
         // An app on a device signed in to SuperAwesomeMagicalOrchestrator: the agent there gave it a
@@ -241,11 +244,16 @@ fun Route.authRoutes(services: Services) {
     route("/api/me") {
         get {
             val principal = call.principal(services) ?: throw ApiError.unauthorized()
+            val showDisclaimer = services.security.disclaimer(principal.user.id).show
             call.respond(
                 Me(
-                    principal.user, principal.session,
-                    showDisclaimer = services.security.disclaimer(principal.user.id).show,
+                    principal.user.copy(ownKey = services.vault.personal(principal.user.id)), principal.session,
+                    showDisclaimer = showDisclaimer,
                     twoFactorSetupRequired = twoFactorSetupRequired(services, principal),
+                    ownKey = services.vault.state(principal.user.id),
+                    locked = !services.keys.unlocked(call, principal.user.id),
+                    // Offered once, after the first-run notice.
+                    offerOwnKey = !showDisclaimer && services.keys.offer(principal.user),
                 ),
             )
         }

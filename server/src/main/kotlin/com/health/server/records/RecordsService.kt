@@ -68,7 +68,7 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
 
     private val log = LoggerFactory.getLogger("samh.records")
     private val clock = services.clock
-    private val store = RecordStore(services.db, services.box, clock)
+    private val store = RecordStore(services.db, services.personal, clock)
 
     /** An insurer's claims, as the apps read them, and their part of Today (records/ClaimsService.kt). */
     val claims = ClaimsService(services, store)
@@ -335,7 +335,9 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
             store.insert(userId, p.provider, access).id
         }
         log.info("Medical records: a portal was connected ({})", id)
-        val first = scope.launch { runCatching { syncNow(userId, id) }.onFailure { log.warn("A first import failed: {}", it.javaClass.simpleName) } }
+        val first = scope.launch {
+            runCatching { services.keys.background(userId, RECORDS_JOB) { syncNow(userId, id) } }.onFailure { log.warn("A first import failed: {}", it.javaClass.simpleName) }
+        }
         withTimeoutOrNull(firstImportWaitMs) { first.join() }
         return connections(userId).first { it.id == id }
     }
@@ -691,7 +693,8 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
                 val user = services.users.byId(c.userId) ?: continue
                 if (user.disabled || !setUp(c.provider) || !allowed(c.userId, c.provider)) continue
                 try {
-                    syncNow(c.userId, c.id)
+                    // With their own key, only while it's in hand: otherwise it waits for one of their devices.
+                    services.keys.background(c.userId, RECORDS_JOB) { syncNow(c.userId, c.id) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -780,6 +783,9 @@ class RecordsService(private val services: Services, private val urls: Urls = Ur
         val INSURER_PAUSED = PrivacyStore.pausedText("Your insurer")
 
         /** Records and insurers are paused apart. */
+        /** What waits for a device of someone with their own key. */
+        const val RECORDS_JOB = "Medical records and claims"
+
         fun pathOf(provider: RecordProvider?) = if (provider?.insurer == true) DataPath.INSURER else DataPath.HEALTH_RECORDS
 
         fun pausedText(provider: RecordProvider?) = if (provider?.insurer == true) INSURER_PAUSED else PAUSED

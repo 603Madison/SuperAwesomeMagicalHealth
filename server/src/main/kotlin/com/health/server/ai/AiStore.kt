@@ -14,7 +14,11 @@ import kotlinx.serialization.Serializable
  * the audit log (sealed rows in `ai_audit`: what kind of request, which features and tools, the
  * model and token counts; never what was asked or answered).
  */
-class AiStore(private val db: Database, private val box: SecretBox, private val clock: () -> Long) {
+class AiStore(private val db: Database, private val box: SecretBox, private val clock: () -> Long, private val personal: com.health.server.keys.PersonalBox? = null) {
+    /** A person's consent and audit: under their own key where they turned it on. */
+    private fun sealFor(userId: String, plain: String, context: String) = personal?.seal(userId, plain, context) ?: box.seal(plain, context)
+    private fun openFor(userId: String, sealed: String, context: String) = personal?.open(userId, sealed, context) ?: box.open(sealed, context)
+
     @Volatile
     private var cached: AiSettings? = null
 
@@ -45,13 +49,13 @@ class AiStore(private val db: Database, private val box: SecretBox, private val 
     suspend fun consent(userId: String): StoredConsent? = db.tx {
         one("SELECT data FROM user_settings WHERE user_id = ? AND key = 'ai.consent'", userId) { it.string("data") }
     }?.let { sealed ->
-        runCatching { ApiJson.decodeFromString(StoredConsent.serializer(), box.open(sealed, consentContext(userId))) }.getOrNull()
+        com.health.server.keys.sealedOrNull { ApiJson.decodeFromString(StoredConsent.serializer(), openFor(userId, sealed, consentContext(userId))) }
     }
 
     suspend fun saveConsent(userId: String, consent: StoredConsent) = db.tx {
         update(
             "INSERT OR REPLACE INTO user_settings (user_id, key, data, updated_at) VALUES (?, 'ai.consent', ?, ?)",
-            userId, box.seal(ApiJson.encodeToString(StoredConsent.serializer(), consent), consentContext(userId)), clock(),
+            userId, sealFor(userId, ApiJson.encodeToString(StoredConsent.serializer(), consent), consentContext(userId)), clock(),
         )
     }
 
@@ -60,7 +64,7 @@ class AiStore(private val db: Database, private val box: SecretBox, private val 
     suspend fun audit(userId: String, entry: AiAuditEntry) = db.tx {
         update(
             "INSERT INTO ai_audit (user_id, at, data) VALUES (?, ?, ?)",
-            userId, entry.at, box.seal(ApiJson.encodeToString(AiAuditEntry.serializer(), entry), auditContext(userId)),
+            userId, entry.at, sealFor(userId, ApiJson.encodeToString(AiAuditEntry.serializer(), entry), auditContext(userId)),
         )
     }
 
@@ -72,7 +76,7 @@ class AiStore(private val db: Database, private val box: SecretBox, private val 
     suspend fun auditSince(userId: String, from: Long): List<AiAuditEntry> = db.tx {
         query("SELECT data FROM ai_audit WHERE user_id = ? AND at >= ? ORDER BY at DESC", userId, from) { it.string("data") }
     }.mapNotNull { sealed ->
-        runCatching { ApiJson.decodeFromString(AiAuditEntry.serializer(), box.open(sealed, auditContext(userId))) }.getOrNull()
+        com.health.server.keys.sealedOrNull { ApiJson.decodeFromString(AiAuditEntry.serializer(), openFor(userId, sealed, auditContext(userId))) }
     }
 
     private fun consentContext(userId: String) = "user:$userId:ai.consent"

@@ -30,7 +30,8 @@ class WatchService(private val services: Services) {
         val zone = Days(Days.zoneOf(profile.timezone))
         val day = services.days.summary(userId, "today")
         val modules = profile.modules
-        val doses = if (Module.MEDICATIONS in modules) {
+        // A watch key without the person's own key (made before it was on, not used since while it was in hand): no doses.
+        val doses = if (Module.MEDICATIONS in modules && services.personal.unlocked(userId)) {
             services.modules.meds.day(userId, zone.today(services.clock())).due.map { d ->
                 WatchDose(d.medicationId, d.scheduledFor, d.name, Say.time(d.scheduledFor, zone.zone), d.log?.status == DoseStatus.TAKEN)
             }

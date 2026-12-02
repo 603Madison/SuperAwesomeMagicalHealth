@@ -484,6 +484,45 @@ object Schema {
         """
         CREATE INDEX samples_user_start ON samples(user_id, start);
         """,
+        // Each person's own key (keys/), for single sign-on accounts that turn it on: where it
+        // stands, their X25519 public key (plain) and private key (sealed with their data key),
+        // and the wraps of their data key: one per sign-in or key (gone with it), the recovery
+        // key's, and one per share whose viewer has a key (gone with the share). Sign-ins waiting
+        // for it: a new one's own key-encryption key sealed to the person's public key, until a
+        // signed-in device approves it; or one signed in before it was on (carried over).
+        """
+        CREATE TABLE user_keys (
+            user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            state TEXT NOT NULL,
+            public_key TEXT NOT NULL,
+            private_key TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            recovery_at INTEGER NOT NULL,
+            migrated_at INTEGER
+        );
+        CREATE TABLE key_wraps (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+            share_id TEXT REFERENCES shares(id) ON DELETE CASCADE,
+            params TEXT NOT NULL,
+            wrapped TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX key_wraps_session ON key_wraps(session_id) WHERE session_id IS NOT NULL;
+        CREATE UNIQUE INDEX key_wraps_share ON key_wraps(share_id) WHERE share_id IS NOT NULL;
+        CREATE INDEX key_wraps_user ON key_wraps(user_id, kind);
+        CREATE TABLE key_requests (
+            session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            sealed TEXT,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX key_requests_user ON key_requests(user_id, kind);
+        """,
     )
 
     fun migrate(db: Database) = db.blockingTx {

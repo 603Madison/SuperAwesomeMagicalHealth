@@ -69,8 +69,9 @@ class PrivacyService(private val services: Services) {
         // USDA's food list kept on this server (and ready): nothing goes out for a search or a scan.
         val usdaHere = server.usdaLocal.use && services.usdaLocal.ready
         // Only those that can still reach their portal (one disconnected but kept sends nothing).
-        val records = services.medicalRecords.linked(user.id)
-        val insurers = services.medicalRecords.linked(user.id, insurer = true)
+        // Locked with their own key on this sign-in: their connections aren't shown (Security says how to unlock).
+        val records = com.health.server.keys.lockedOr(emptyList()) { services.medicalRecords.linked(user.id) }
+        val insurers = com.health.server.keys.lockedOr(emptyList()) { services.medicalRecords.linked(user.id, insurer = true) }
         val insurerSetUp = server.records.providers.filter { it.insurer }
         val destinations = listOfNotNull(
             DataDestination(
@@ -99,7 +100,7 @@ class PrivacyService(private val services: Services) {
             },
             DataDestination(
                 DataPath.HEALTH_RECORDS, "Medical records", "Your hospital, clinic or practice's patient portal (Epic or athenahealth)",
-                hosts = (services.medicalRecords.hosts(user.id) + listOfNotNull("open.epic.com".takeIf { com.health.api.RecordProvider.EPIC in server.records.providers })).distinct(),
+                hosts = (com.health.server.keys.lockedOr(emptyList()) { services.medicalRecords.hosts(user.id) } + listOfNotNull("open.epic.com".takeIf { com.health.api.RecordProvider.EPIC in server.records.providers })).distinct(),
                 what = "You sign in on your portal's own page; then this server asks it for your record. Nothing of yours is sent to it. Finding your organization on Epic asks Epic's public list.",
                 whenSent = "When you connect, and once a day after to bring your record up to date",
                 state = state(DataPath.HEALTH_RECORDS, records.isNotEmpty(), server.records.providers.isNotEmpty()),
@@ -108,7 +109,7 @@ class PrivacyService(private val services: Services) {
             DataDestination(
                 DataPath.INSURER, "Your insurer",
                 (insurers.map { it.provider.label } + insurerSetUp.map { it.label }).distinct().ifEmpty { listOf("Anthem") }.joinToString(" and ") + ", for your claims",
-                hosts = services.medicalRecords.hosts(user.id, insurer = true),
+                hosts = com.health.server.keys.lockedOr(emptyList()) { services.medicalRecords.hosts(user.id, insurer = true) },
                 what = "You sign in on your insurer's own page; then this server asks it for your claims and your plan. Nothing of yours is sent to it, and nothing is ever changed there.",
                 whenSent = "Only when connected: when you connect, and once a day after to bring your claims up to date",
                 state = state(DataPath.INSURER, insurers.isNotEmpty(), insurerSetUp.isNotEmpty()),

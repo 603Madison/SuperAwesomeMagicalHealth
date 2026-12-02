@@ -18,7 +18,7 @@ class Platform(private val services: Services) {
         paused = { !services.privacy.allows(it, com.health.api.DataPath.BROWSER_PUSH) },
     )
     val webhooks = WebhookService(
-        services.db, services.box, services.http, { services.settings.get().webhooksPrivateNetworks }, services.clock, loopback = { services.config.outboundLoopback },
+        services.db, services.personal, services.http, { services.settings.get().webhooksPrivateNetworks }, services.clock, loopback = { services.config.outboundLoopback },
         paused = { !services.privacy.allows(it, com.health.api.DataPath.WEBHOOKS) },
     )
     val smtpPassword = SmtpPassword(services.db, services.box)
@@ -48,7 +48,8 @@ class Platform(private val services: Services) {
         val day = services.days.summary(userId, "today")
         val on = profile.modules
         val devices = services.devices.list(userId).filter { it.battery != null }
-        val meds = if (Module.MEDICATIONS in on) services.modules.meds.day(userId, zone.today(services.clock())) else null
+        // Without the person's own key in hand (a key not given it yet), the dose counts are left out.
+        val meds = if (Module.MEDICATIONS in on && services.personal.unlocked(userId)) services.modules.meds.day(userId, zone.today(services.clock())) else null
         val now = services.clock()
         val open = meds?.due?.filter { it.log == null }.orEmpty()
         // Water turned off: its keys are left out (a null drops the key).
@@ -83,5 +84,8 @@ class Platform(private val services: Services) {
 suspend fun ApplicationCall.keyUser(services: Services, kind: SessionKind): User? {
     val token = request.header(HttpHeaders.Authorization)?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim() ?: return null
     val (user, session) = services.sessions.resolve(token) ?: return null
-    return user.takeIf { session.kind == kind }
+    if (session.kind != kind) return null
+    // The person's own key, where they have one and this key holds a wrap of it (keys/).
+    services.keys.attach(this, user, session, token)
+    return user
 }

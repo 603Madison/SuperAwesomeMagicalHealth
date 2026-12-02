@@ -105,10 +105,15 @@ fun Route.platformRoutes(services: Services) {
     route("/api/digest") {
         get {
             val user = call.requireUser(services)
+            services.keys.requireUnlocked(user.id)
             val week = call.request.queryParameters["week"]?.let(::parseDate) ?: throw ApiError.badRequest("Which week? ?week=YYYY-MM-DD")
             call.respond(platform.digests.forWeek(user.id, week))
         }
-        get("/latest") { call.respond(platform.digests.latestOrLastWeek(call.requireUser(services).id)) }
+        get("/latest") {
+            val user = call.requireUser(services)
+            services.keys.requireUnlocked(user.id)
+            call.respond(platform.digests.latestOrLastWeek(user.id))
+        }
         get("/smtp") {
             call.requireUser(services)
             call.respond(SmtpStatus(services.settings.get().smtp.ready))
@@ -186,6 +191,8 @@ fun Route.platformRoutes(services: Services) {
 
     get("/api/report.pdf") {
         val user = call.requireUser(services)
+        // Whole of the person's data: with their own key on, only where it's in hand (never half of it).
+        services.keys.requireUnlocked(user.id)
         val (from, to) = call.period(services, user, defaultDays = 90)
         val sections = call.request.queryParameters["sections"]?.split(',')?.mapNotNull { s -> ReportSectionKey.entries.firstOrNull { it.name.equals(s.trim(), true) } }?.toSet()
         val pdf = platform.reports.pdf(user.id, from, to, sections)
@@ -196,6 +203,8 @@ fun Route.platformRoutes(services: Services) {
 
     get("/api/export.zip") {
         val user = call.requireUser(services)
+        // Whole of the person's data: with their own key on, only where it's in hand (never half of it).
+        services.keys.requireUnlocked(user.id)
         val (from, to) = call.period(services, user, defaultDays = 365)
         val zip = platform.exports.zip(user.id, from, to)
         call.noteAccess(services, user.id, AccessKind.EXPORT, "Everything was exported as CSV ($from to $to)")
@@ -205,6 +214,8 @@ fun Route.platformRoutes(services: Services) {
 
     get("/api/export/fhir") {
         val user = call.requireUser(services)
+        // Whole of the person's data: with their own key on, only where it's in hand (never half of it).
+        services.keys.requireUnlocked(user.id)
         val (from, to) = call.period(services, user, defaultDays = 365)
         val bundle = platform.exports.fhir(user.id, from, to)
         call.noteAccess(services, user.id, AccessKind.EXPORT, "Your data was exported as FHIR ($from to $to)")

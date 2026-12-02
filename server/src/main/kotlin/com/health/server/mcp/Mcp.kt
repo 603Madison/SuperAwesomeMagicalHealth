@@ -105,6 +105,8 @@ fun Route.mcpRoutes(services: Services) {
     suspend fun ApplicationCall.serve(token: String?) {
         val (user, session) = token?.let { services.sessions.resolve(it) }?.takeIf { it.second.kind.isConnector }
             ?: return respond(HttpStatusCode.NotFound, ErrorBody("That connector link isn't valid (any more): make a new one in Settings"))
+        // The person's own key, where they have one and this link holds a wrap of it (keys/): otherwise what's sealed says "Locked".
+        services.keys.attach(this, user, session, token!!)
         if (!services.privacy.allows(user.id, com.health.api.DataPath.AI_CONNECTORS)) {
             return respond(HttpStatusCode.Forbidden, ErrorBody(com.health.server.platform.PrivacyStore.pausedText("AI connector links")))
         }

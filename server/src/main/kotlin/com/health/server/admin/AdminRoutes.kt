@@ -99,7 +99,7 @@ fun Route.adminRoutes(services: Services) {
             get {
                 call.requireAdmin(services)
                 // With where each one's latest password reset stands: started, done or run out (never the link).
-                call.respond(services.resets.withStatus(services.users.list()))
+                call.respond(services.resets.withStatus(services.users.list()).map { it.copy(ownKey = services.vault.personal(it.id)) })
             }
             post {
                 val admin = call.requireAdmin(services)

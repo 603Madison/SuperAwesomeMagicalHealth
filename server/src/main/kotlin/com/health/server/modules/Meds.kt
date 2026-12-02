@@ -18,7 +18,8 @@ import com.health.server.db.Tx
 import com.health.server.health.ProfileStore
 import com.health.server.util.Days
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.PersonalBox
+import com.health.server.keys.sealedOrNull
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -27,7 +28,7 @@ import kotlin.math.roundToInt
 /** Medications and supplements, their doses, and lab results. Medications are sealed like entries. */
 class MedsService(
     private val db: Database,
-    private val box: SecretBox,
+    private val box: PersonalBox,
     private val entries: EntryStore,
     private val profiles: ProfileStore,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -41,7 +42,7 @@ class MedsService(
     private class Row(val med: Medication, val created: Long)
 
     private fun open(userId: String, id: String, data: String): Medication? =
-        runCatching { ApiJson.decodeFromString(Medication.serializer(), box.open(data, context(userId, id))).copy(id = id) }.getOrNull()
+        sealedOrNull { ApiJson.decodeFromString(Medication.serializer(), box.open(userId, data, context(userId, id))).copy(id = id) }
 
     private suspend fun rows(userId: String, all: Boolean): List<Row> = db.tx {
         query("SELECT id, data, created_at FROM medications WHERE user_id = ?${if (all) "" else " AND active = 1"} ORDER BY created_at", userId) {
@@ -71,7 +72,7 @@ class MedsService(
                 ?.let { Schedules.firstDay(it.med, zone.dateOf(it.created)) }
             clean = clean.copy(schedule = clean.schedule.copy(startDate = (counted ?: zone.today(clock())).toString()))
         }
-        val sealed = box.seal(ApiJson.encodeToString(Medication.serializer(), clean.copy(id = null)), context(userId, medId))
+        val sealed = box.seal(userId, ApiJson.encodeToString(Medication.serializer(), clean.copy(id = null)), context(userId, medId))
         db.tx {
             if (id != null) {
                 if (update("UPDATE medications SET data = ?, active = ?, updated_at = ? WHERE id = ? AND user_id = ?", sealed, clean.active, clock(), id, userId) == 0) {
@@ -140,7 +141,7 @@ class MedsService(
         val next = med.copy(stock = (stock + by).coerceAtLeast(0), id = null)
         tx.update(
             "UPDATE medications SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-            box.seal(ApiJson.encodeToString(Medication.serializer(), next), context(userId, med.id!!)), clock(), med.id, userId,
+            box.seal(userId, ApiJson.encodeToString(Medication.serializer(), next), context(userId, med.id!!)), clock(), med.id, userId,
         )
     }
 

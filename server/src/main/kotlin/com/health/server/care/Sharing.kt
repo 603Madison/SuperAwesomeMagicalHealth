@@ -49,6 +49,9 @@ class SharingService(
 ) {
     private class Row(val id: String, val ownerId: String, val viewerId: String, val modules: Set<Module>, val createdAt: Long, val lastViewedAt: Long?)
 
+    /** Each person's own key (keys/), set at start-up: a share seals the owner's key to the viewer's where both have one. */
+    var keys: (() -> com.health.server.keys.KeyService)? = null
+
     private fun modulesOf(text: String): Set<Module> = text.split(',').mapNotNull { runCatching { Module.valueOf(it.trim()) }.getOrNull() }.toSet()
 
     private suspend fun rows(where: String, vararg args: Any?): List<Row> = db.tx {
@@ -60,7 +63,20 @@ class SharingService(
     private suspend fun toShare(r: Row): Share {
         val owner = users.byId(r.ownerId)
         val viewer = users.byId(r.viewerId)
-        return Share(r.id, r.ownerId, owner?.displayName ?: "Someone", r.viewerId, viewer?.displayName ?: "Someone", r.modules, r.createdAt, r.lastViewedAt)
+        val k = keys?.invoke()
+        val ownerKey = k?.let { owner != null && it.personal(r.ownerId) } ?: false
+        val viewerKey = k?.canReceive(r.viewerId) ?: false
+        val opens = !ownerKey || k?.shareOpens(r.ownerId, r.id) == true
+        val note = when {
+            opens -> null
+            !viewerKey -> "${owner?.displayName ?: "They"} locked their data with their own key, so ${viewer?.displayName ?: "the viewer"} sees only what isn't locked. " +
+                "Once ${viewer?.displayName ?: "they"} turns on their own key (Security), the rest follows the next time ${owner?.displayName ?: "the owner"} opens the app."
+            else -> "${owner?.displayName ?: "They"} locked their data with their own key: what's locked reaches ${viewer?.displayName ?: "the viewer"} the next time ${owner?.displayName ?: "they"} opens the app."
+        }
+        return Share(
+            r.id, r.ownerId, owner?.displayName ?: "Someone", r.viewerId, viewer?.displayName ?: "Someone", r.modules, r.createdAt, r.lastViewedAt,
+            ownerKey = ownerKey, viewerKey = viewerKey, sealedShared = opens, keyNote = note,
+        )
     }
 
     suspend fun list(userId: String): Shares = Shares(
@@ -83,6 +99,7 @@ class SharingService(
                 update("INSERT INTO shares (id, owner_id, viewer_id, modules, created_at) VALUES (?, ?, ?, ?, ?)", id, owner.id, viewer.id, modules.joinToString(",") { it.name }, clock())
             }
         }
+        keys?.invoke()?.shareChanged(owner.id, id, viewer.id)
         return toShare(rows("id = ?", id).single())
     }
 
@@ -91,7 +108,9 @@ class SharingService(
         if (db.tx { update("UPDATE shares SET modules = ? WHERE id = ? AND owner_id = ?", modules.joinToString(",") { it.name }, id, ownerId) } == 0) {
             throw ApiError.notFound("No such share")
         }
-        return toShare(rows("id = ?", id).single())
+        val row = rows("id = ?", id).single()
+        keys?.invoke()?.shareChanged(ownerId, id, row.viewerId)
+        return toShare(row)
     }
 
     /** The owner stops sharing, or the viewer leaves. */

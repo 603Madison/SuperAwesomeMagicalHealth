@@ -33,7 +33,14 @@ data class ServerConfig(
      * by default, refused once it's on), and is always taken from this machine itself.
      */
     val allowHttp: Boolean = false,
+    /**
+     * How long after a person's last request their own data key stays in memory for background work
+     * (records syncs, the digest, reminders): `SAMH_KEY_CACHE_HOURS`, 24 by default (1 to 720).
+     */
+    val keyCacheHours: Int = 24,
 ) {
+    val keyCacheMs: Long get() = keyCacheHours * 3_600_000L
+
     val databaseFile: File get() = File(dataDir, "samh.db")
 
     companion object {
@@ -51,6 +58,7 @@ data class ServerConfig(
             externalKey = com.health.server.db.ExternalKey.fromEnvironment(env),
             encryptDatabase = env["SAMH_ENCRYPT_DATABASE"]?.trim()?.lowercase() !in setOf("0", "false", "no", "off"),
             allowHttp = env["SAMH_ALLOW_HTTP"]?.lowercase() in setOf("1", "true", "yes"),
+            keyCacheHours = env["SAMH_KEY_CACHE_HOURS"]?.trim()?.toIntOrNull()?.coerceIn(1, 720) ?: 24,
         )
 
         /** Example passwords that must never become the admin's. */

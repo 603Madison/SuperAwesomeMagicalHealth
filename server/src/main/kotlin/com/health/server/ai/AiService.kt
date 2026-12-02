@@ -78,7 +78,7 @@ import java.util.Locale
  */
 class AiService(private val services: Services) {
     private val log = LoggerFactory.getLogger("samh.ai")
-    val store = AiStore(services.db, services.box, services.clock)
+    val store = AiStore(services.db, services.box, services.clock, services.personal)
     private val mcp = McpServer(services)
 
     /** Where Anthropic is (a test server in tests), and how often the SDK retries. */
@@ -151,7 +151,8 @@ class AiService(private val services: Services) {
             available = available,
             provider = PROVIDER,
             model = settings.model.takeIf { available },
-            consent = consentOf(user.id),
+            // Locked with their own key on this sign-in: shown as not given (asking the assistant then says "Locked").
+            consent = com.health.server.keys.lockedOr(null) { consentOf(user.id) },
             usedToday = usedToday(user.id),
             dailyLimit = settings.dailyLimit,
             loggingAllowed = available && settings.allowLogging,

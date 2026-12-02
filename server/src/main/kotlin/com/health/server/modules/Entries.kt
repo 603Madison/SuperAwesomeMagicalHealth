@@ -5,7 +5,8 @@ import com.health.server.ApiError
 import com.health.server.db.Database
 import com.health.server.db.Tx
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.PersonalBox
+import com.health.server.keys.sealedOrNull
 import kotlinx.serialization.KSerializer
 import java.time.LocalDate
 
@@ -35,7 +36,7 @@ data class Stored<T>(val id: String, val date: LocalDate, val at: Long, val valu
  * and owner), so a copy of the database alone gives none of it away. Only the kind, day and time
  * are in the clear, for finding entries.
  */
-class EntryStore(private val db: Database, private val box: SecretBox, private val clock: () -> Long = System::currentTimeMillis) {
+class EntryStore(private val db: Database, private val box: PersonalBox, private val clock: () -> Long = System::currentTimeMillis) {
     private fun context(userId: String, id: String) = "entry:$userId:$id"
 
     suspend fun <T> list(userId: String, kind: EntryKind, from: LocalDate, to: LocalDate, serializer: KSerializer<T>): List<Stored<T>> {
@@ -51,7 +52,7 @@ class EntryStore(private val db: Database, private val box: SecretBox, private v
     /** Saves [value] as a new entry, or over entry [id] if given (which must be the person's own). Returns its id. */
     suspend fun <T> put(userId: String, kind: EntryKind, id: String?, date: LocalDate, at: Long, value: T, serializer: KSerializer<T>): String {
         val entryId = id ?: Random.id()
-        val sealed = box.seal(ApiJson.encodeToString(serializer, value), context(userId, entryId))
+        val sealed = box.seal(userId, ApiJson.encodeToString(serializer, value), context(userId, entryId))
         db.tx { write(this, userId, kind, id, entryId, date, at, sealed) }
         return entryId
     }
@@ -64,7 +65,7 @@ class EntryStore(private val db: Database, private val box: SecretBox, private v
     /** The day's entries of [kind] replaced by [value] (or by none, if null) all at once. Returns the new entry's id. */
     suspend fun <T : Any> replaceDay(userId: String, kind: EntryKind, date: LocalDate, at: Long, value: T?, serializer: KSerializer<T>): String? {
         val entryId = Random.id()
-        val sealed = value?.let { box.seal(ApiJson.encodeToString(serializer, it), context(userId, entryId)) }
+        val sealed = value?.let { box.seal(userId, ApiJson.encodeToString(serializer, it), context(userId, entryId)) }
         return db.tx {
             deleteDay(this, userId, kind, date)
             sealed?.let { write(this, userId, kind, null, entryId, date, at, it); entryId }
@@ -81,7 +82,7 @@ class EntryStore(private val db: Database, private val box: SecretBox, private v
 
     fun <T> put(tx: Tx, userId: String, kind: EntryKind, id: String?, date: LocalDate, at: Long, value: T, serializer: KSerializer<T>): String {
         val entryId = id ?: Random.id()
-        write(tx, userId, kind, id, entryId, date, at, box.seal(ApiJson.encodeToString(serializer, value), context(userId, entryId)))
+        write(tx, userId, kind, id, entryId, date, at, box.seal(userId, ApiJson.encodeToString(serializer, value), context(userId, entryId)))
         return entryId
     }
 
@@ -117,7 +118,8 @@ class EntryStore(private val db: Database, private val box: SecretBox, private v
         }
     }
 
-    private fun <T> open(userId: String, row: Row4, serializer: KSerializer<T>): Stored<T>? = runCatching {
-        Stored(row.id, LocalDate.parse(row.date), row.at, ApiJson.decodeFromString(serializer, box.open(row.data, context(userId, row.id))))
-    }.getOrNull()
+    /** An entry, or null if it can't be read; without the person's own key in hand, [com.health.server.keys.KeyLocked]. */
+    private fun <T> open(userId: String, row: Row4, serializer: KSerializer<T>): Stored<T>? = sealedOrNull {
+        Stored(row.id, LocalDate.parse(row.date), row.at, ApiJson.decodeFromString(serializer, box.open(userId, row.data, context(userId, row.id))))
+    }
 }

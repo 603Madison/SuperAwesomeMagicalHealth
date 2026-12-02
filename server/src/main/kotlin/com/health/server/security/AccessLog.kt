@@ -10,7 +10,8 @@ import com.health.server.auth.Principal
 import com.health.server.db.Database
 import com.health.server.health.ProfileStore
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.KeyLocked
+import com.health.server.keys.PersonalBox
 import java.util.concurrent.ConcurrentHashMap
 
 /** Where something came from: the address the server saw (never looked up anywhere), and a rough device. */
@@ -28,7 +29,7 @@ data class Where(val ip: String? = null, val device: String? = null)
  */
 class AccessLog(
     private val db: Database,
-    private val box: SecretBox,
+    private val box: PersonalBox,
     private val profiles: ProfileStore,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -81,7 +82,7 @@ class AccessLog(
             if (lastWritten.size > 20_000) lastWritten.entries.removeIf { now - it.value > BUSY_WRITE_MS }
         }
         val date = profiles.days(userId).dateOf(now)
-        val dayKey = box.sign("$userId|$key|$date")
+        val dayKey = box.server.sign("$userId|$key|$date")
         db.tx {
             val existing = one("SELECT id, data FROM access_events WHERE user_id = ? AND day_key = ?", userId, dayKey) { it.string("id") to it.string("data") }
             if (existing == null) {
@@ -92,7 +93,8 @@ class AccessLog(
                 update("INSERT INTO access_events (id, user_id, at, day_key, data) VALUES (?, ?, ?, ?, ?)", event.id, userId, now, dayKey, seal(userId, event))
             } else {
                 val (id, sealed) = existing
-                val before = open(userId, id, sealed) ?: return@tx
+                // Without their own key in hand (a locked sign-in, a viewer without a key), the day's first time stays as it was.
+                val before = (if (box.unlocked(userId)) open(userId, id, sealed) else null) ?: return@tx
                 val after = before.copy(
                     until = now, what = what, count = if (counted) (before.count ?: 1) + 1 else before.count,
                     ip = where?.ip ?: before.ip, device = where?.device ?: before.device,
@@ -111,6 +113,7 @@ class AccessLog(
                 it.string("id") to it.string("data")
             }
         }
+        if (!box.unlocked(userId)) throw KeyLocked(userId)
         return rows.mapNotNull { (id, sealed) -> open(userId, id, sealed) }
     }
 
@@ -128,10 +131,11 @@ class AccessLog(
         daily(userId, "connector:${link.id}", AccessKind.CONNECTOR_USED, "The AI connector link \"${link.name}\" read your data", where, session = link)
     }
 
-    private fun seal(userId: String, event: AccessEvent) = box.seal(ApiJson.encodeToString(AccessEvent.serializer(), event), context(userId, event.id))
+    /** Written whether or not the person's own key is in hand (sealed to their public key if not): a history mustn't miss anything. */
+    private fun seal(userId: String, event: AccessEvent) = box.sealForLater(userId, ApiJson.encodeToString(AccessEvent.serializer(), event), context(userId, event.id))
 
     private fun open(userId: String, id: String, sealed: String): AccessEvent? =
-        runCatching { ApiJson.decodeFromString(AccessEvent.serializer(), box.open(sealed, context(userId, id))) }.getOrNull()
+        runCatching { ApiJson.decodeFromString(AccessEvent.serializer(), box.open(userId, sealed, context(userId, id))) }.getOrNull()
 
     companion object {
         const val KEEP_DAYS = 400

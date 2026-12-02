@@ -9,7 +9,7 @@ import com.health.server.ApiError
 import com.health.server.db.Database
 import com.health.server.db.Row
 import com.health.server.util.Random
-import com.health.server.util.SecretBox
+import com.health.server.keys.PersonalBox
 import com.health.server.util.call
 import com.health.server.util.hex
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +32,7 @@ import javax.crypto.spec.SecretKeySpec
 /** Webhooks: addresses the server calls when something happens, signed with each hook's secret. */
 class WebhookService(
     private val db: Database,
-    private val box: SecretBox,
+    private val box: PersonalBox,
     http: OkHttpClient,
     private val allowPrivate: suspend () -> Boolean,
     private val clock: () -> Long,
@@ -83,7 +83,7 @@ class WebhookService(
             if (long("SELECT COUNT(*) FROM webhooks WHERE user_id = ?", userId) >= 20) throw ApiError.badRequest("That's 20 webhooks already: remove one first")
             update(
                 "INSERT INTO webhooks (id, user_id, name, url, secret, events, enabled, include_details, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                id, userId, clean.name, clean.url, box.seal(secret, context(userId, id)), eventsText(clean.events), clean.enabled, clean.includeDetails, now, now,
+                id, userId, clean.name, clean.url, box.seal(userId, secret, context(userId, id)), eventsText(clean.events), clean.enabled, clean.includeDetails, now, now,
             )
         }
         return clean.copy(id = id, createdAt = now, secret = secret)
@@ -130,7 +130,7 @@ class WebhookService(
 
     private suspend fun secret(userId: String, id: String): String = db.tx {
         one("SELECT secret FROM webhooks WHERE id = ? AND user_id = ?", id, userId) { it.string("secret") }
-    }?.let { box.open(it, context(userId, id)) } ?: throw ApiError.notFound("No such webhook")
+    }?.let { box.open(userId, it, context(userId, id)) } ?: throw ApiError.notFound("No such webhook")
 
     /**
      * Calls [hook] with [payload]: up to three tries, each one logged. Returns the last try.
@@ -139,7 +139,7 @@ class WebhookService(
     suspend fun deliver(userId: String, hook: Webhook, event: WebhookEvent, payload: WebhookPayload): WebhookDelivery {
         if (paused(userId)) return WebhookDelivery(clock(), event, false, null, PrivacyStore.pausedText("Webhooks"), hook.id)
         val body = ApiJson.encodeToString(WebhookPayload.serializer(), payload)
-        val secret = runCatching { secret(userId, hook.id!!) }.getOrNull() ?: return record(userId, hook.id!!, event, false, null, "No secret")
+        val secret = com.health.server.keys.sealedOrNull { secret(userId, hook.id!!) } ?: return record(userId, hook.id!!, event, false, null, "No secret")
         var last: WebhookDelivery? = null
         for (attempt in 1..3) {
             if (attempt > 1) delay(backoff(attempt))

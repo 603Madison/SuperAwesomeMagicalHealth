@@ -68,7 +68,8 @@ class Scheduler(private val services: Services) {
         for (user in services.users.list()) {
             if (user.disabled) continue
             try {
-                sent += tickUser(user, now)
+                // With their own key: only while one of their devices has checked in lately (else it waits for one).
+                sent += services.keys.background(user.id, REMINDERS_JOB) { tickUser(user, now) } ?: 0
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -76,6 +77,8 @@ class Scheduler(private val services: Services) {
             }
         }
         // Each round below goes on its own: one failing never stops the others, or the next minute.
+        // Each person's own key leaves memory once its time is up.
+        step("Keys in memory") { services.keys.tick() }
         step("Clearing old reminders") { services.db.tx { update("DELETE FROM reminders_sent WHERE at < ?", now - 14 * 86_400_000L) } }
         // Medical records with lasting access, brought up to date once a day (in the background).
         step("The medical records round") { services.medicalRecords.startDailyRound(now) }
@@ -149,7 +152,7 @@ class Scheduler(private val services: Services) {
                     services.platform.push.send(user.id, message(reminder, prefs), urgent = reminder.event == WebhookEvent.DOSE_DUE, ttlSeconds = if (reminder.event == WebhookEvent.DOSE_DUE) 2 * 3600 else 12 * 3600)
                 }.onFailure { log.warn("Sending a notification failed: {}", it.message) }
             }
-            if (webhooksInBackground) scope.launch { notify() } else notify()
+            if (webhooksInBackground) scope.launch { services.keys.background(user.id, REMINDERS_JOB) { notify() } } else notify()
         }
         val targets = hooks.filter { reminder.event in it.events }
         if (targets.isEmpty()) return
@@ -171,13 +174,16 @@ class Scheduler(private val services: Services) {
                 }
             }
         }
-        if (webhooksInBackground) scope.launch { send() } else send()
+        if (webhooksInBackground) scope.launch { services.keys.background(user.id, REMINDERS_JOB) { send() } } else send()
     }
 
     companion object {
         /** Reminders up to this late still go out (after a restart, say); each goes once. */
         const val WINDOW_BEFORE = 15 * 60_000L
         const val WINDOW_AFTER = 60_000L
+
+        /** What waits for a device of someone with their own key ("waiting for your device"). */
+        const val REMINDERS_JOB = "Reminders and the weekly digest"
 
         /** Doses are worth a sound even in quiet hours; nothing else is. */
         private val ALWAYS = setOf(WebhookEvent.DOSE_DUE)
