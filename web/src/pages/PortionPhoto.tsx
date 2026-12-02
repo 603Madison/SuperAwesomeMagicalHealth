@@ -5,6 +5,7 @@ import { portionFood, portionLine, portionServings } from "../lib/portion";
 import type { Food } from "../lib/types";
 import { Button, Field, IconButton, Spinner, errorToast } from "../components/ui";
 import { shrinkPhoto, usePhotoOffer } from "./FoodPhoto";
+import "./foodPhoto.css";
 
 /*
  * "How much did I have?" in the add-food dialog: a photo of what's being eaten (and the package,

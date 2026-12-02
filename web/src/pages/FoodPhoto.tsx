@@ -10,6 +10,7 @@ import type { EstimateConfidence, Food, FoodPhotoEstimate, FoodPhotoItem, Meal, 
 import { Button, Field, IconButton, Modal, PausedNote, Spinner, errorToast, toast } from "../components/ui";
 import { useAiStatus } from "./Assistant";
 import { scaled } from "../lib/micros";
+import "./foodPhoto.css";
 
 /*
  * Food photo estimates: snap a photo of a meal and the assistant estimates what's in it, to check

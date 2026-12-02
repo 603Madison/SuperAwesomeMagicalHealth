@@ -15,6 +15,7 @@ import { useReadOnly } from "../lib/viewing";
 import { Hypnogram, LineChart } from "../components/charts";
 import { Button, Card, Empty, ErrorNotice, Field, IconButton, PageHeader, Segmented, Spinner, useLoad } from "../components/ui";
 import { useArrange, type Section } from "../components/Arrange";
+import "./compare.css";
 
 /*
  * Two devices side by side (GET /api/devices/compare?a=&b=&days=): how far one reads from the other

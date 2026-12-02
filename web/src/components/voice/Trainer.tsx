@@ -10,6 +10,7 @@ import { saveRecording, useKeepRecordings } from "../../lib/voice/recordings";
 import { playTone, type Playing } from "../../lib/voice/sound";
 import { Button, IconButton, Modal, Spinner, Stat, errorToast } from "../ui";
 import { Announcer, IntonationMeter, LoudnessMeter, PitchTrace, ResonanceMeter, WeightMeter, usePitchTrace, type TracePoint } from "./Meters";
+import "../../pages/voice.css";
 
 /*
  * The trainer: one exercise at a time, with its steps, a timer and big live meters, then a kind

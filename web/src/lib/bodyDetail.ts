@@ -187,6 +187,16 @@ export const FIRST = 7;
 /** The first [n] of [list], or all of it. */
 export const firstFew = <T>(list: T[], all: boolean, n = FIRST): T[] => (all ? list : list.slice(0, n));
 
+/** With "Show all", how many rows are drawn at a time as the list scrolls into view (a year of nights is 365). */
+export const PAGE = 40;
+
+/** How many rows are drawn: the first few, or with [all] the [drawn] so far (a page at least), never more than the list. */
+export const shownCount = (total: number, all: boolean, drawn: number): number =>
+  Math.min(total, all ? Math.max(drawn, PAGE) : FIRST);
+
+/** The next page's count, from [drawn] of [total]. */
+export const nextPage = (total: number, drawn: number): number => Math.min(total, Math.max(drawn, PAGE) + PAGE);
+
 /** Newest first, from oldest first. */
 export const newestFirst = <T>(list: T[]): T[] => [...list].reverse();
 

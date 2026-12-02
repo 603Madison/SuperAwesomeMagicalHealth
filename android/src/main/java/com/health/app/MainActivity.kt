@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,6 +21,7 @@ import com.health.app.ui.security.OwnKeyOfferScreen
 import com.health.app.ui.security.OwnKeyWords
 import com.health.app.ui.security.TwoFactorSetupRoute
 import com.health.app.ui.security.WindowPrivacy
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import com.health.app.ui.MainScaffold
@@ -47,53 +49,60 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (savedInstanceState == null) handle(intent)
         val c = container
         setContent {
-            val settings by c.settings.collectAsState()
-            val finishing by c.signIn.finishing.collectAsState()
-            val signInError by c.signIn.error.collectAsState()
-            val orchestrator by c.orchestratorSignIn.offer.collectAsState()
-            val setupRequired by c.twoFactorSetupRequired.collectAsState()
-            val disclaimer by c.showDisclaimer.collectAsState()
-            val offerKey by c.offerOwnKey.collectAsState()
-            val locked by c.appLock.locked.collectAsState()
-            val lockMinutes by c.appLock.minutes.collectAsState()
-            val scope = rememberCoroutineScope()
-            // The app's lock: the window kept out of screenshots only while it's locked; the
-            // recent-apps preview blank whenever the lock is on (Android 13 and later).
-            LaunchedEffect(locked, lockMinutes, settings.signedIn) {
-                WindowPrivacy.set(this@MainActivity, "app-lock", settings.signedIn && LockTiming.secure(lockMinutes, locked))
-                WindowPrivacy.preview(this@MainActivity, settings.signedIn && LockTiming.hidePreview(lockMinutes))
-            }
-            // The status and navigation bars' icons follow the app's theme, which may not be the phone's.
-            val dark = isAppInDarkTheme(settings.themeMode)
-            LaunchedEffect(dark) {
-                enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
-                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
-                )
-            }
-            HealthTheme(settings.themeMode, settings.wallpaperColors, settings.boldText, settings.palette) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    val signedIn = settings.signedIn && !finishing && !orchestrator.working
-                    when {
-                        // Locked: only the lock screen is drawn; what's behind it waits (background sync carries on).
-                        signedIn && locked -> AppLockRoute(c.appLock)
-                        // An admin set the password: the person chooses their own before anything else.
-                        signedIn && settings.user?.mustChangePassword == true -> ChoosePasswordRoute()
-                        // The first-run notice, once.
-                        signedIn && disclaimer -> DisclaimerScreen(onGotIt = { scope.launch { c.acknowledgeDisclaimer() } })
-                        // Then, once, the offer to lock their data with their own key (single sign-on accounts).
-                        signedIn && offerKey -> OwnKeyOfferScreen(
-                            onSetUp = {
-                                openRoute.value = OwnKeyWords.ROUTE
-                                scope.launch { c.putAwayKeyOffer() }
-                            },
-                            onNotNow = { scope.launch { c.putAwayKeyOffer() } },
-                        )
-                        // The server asks for two-factor: set it up before anything else.
-                        signedIn && setupRequired -> TwoFactorSetupRoute(onBack = null, onDone = {}, required = true)
-                        signedIn -> MainScaffold(open = openRoute.value, onOpened = { openRoute.value = null })
-                        else -> SignInRoute(finishing || orchestrator.working, signInError)
-                    }
+            val ready by c.settingsReady.collectAsState()
+            // Until the settings are read (a moment, off the main thread), the window's own background.
+            if (ready) App(c)
+        }
+    }
+
+    @Composable
+    private fun App(c: Container) {
+        val settings by c.settings.collectAsState()
+        val finishing by c.signIn.finishing.collectAsState()
+        val signInError by c.signIn.error.collectAsState()
+        val orchestrator by c.orchestratorSignIn.offer.collectAsState()
+        val setupRequired by c.twoFactorSetupRequired.collectAsState()
+        val disclaimer by c.showDisclaimer.collectAsState()
+        val offerKey by c.offerOwnKey.collectAsState()
+        val locked by c.appLock.locked.collectAsState()
+        val lockMinutes by c.appLock.minutes.collectAsState()
+        val scope = rememberCoroutineScope()
+        // The app's lock: the window kept out of screenshots only while it's locked; the
+        // recent-apps preview blank whenever the lock is on (Android 13 and later).
+        LaunchedEffect(locked, lockMinutes, settings.signedIn) {
+            WindowPrivacy.set(this@MainActivity, "app-lock", settings.signedIn && LockTiming.secure(lockMinutes, locked))
+            WindowPrivacy.preview(this@MainActivity, settings.signedIn && LockTiming.hidePreview(lockMinutes))
+        }
+        // The status and navigation bars' icons follow the app's theme, which may not be the phone's.
+        val dark = isAppInDarkTheme(settings.themeMode)
+        LaunchedEffect(dark) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+                navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+            )
+        }
+        HealthTheme(settings.themeMode, settings.wallpaperColors, settings.boldText, settings.palette) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                val signedIn = settings.signedIn && !finishing && !orchestrator.working
+                when {
+                    // Locked: only the lock screen is drawn; what's behind it waits (background sync carries on).
+                    signedIn && locked -> AppLockRoute(c.appLock)
+                    // An admin set the password: the person chooses their own before anything else.
+                    signedIn && settings.user?.mustChangePassword == true -> ChoosePasswordRoute()
+                    // The first-run notice, once.
+                    signedIn && disclaimer -> DisclaimerScreen(onGotIt = { scope.launch { c.acknowledgeDisclaimer() } })
+                    // Then, once, the offer to lock their data with their own key (single sign-on accounts).
+                    signedIn && offerKey -> OwnKeyOfferScreen(
+                        onSetUp = {
+                            openRoute.value = OwnKeyWords.ROUTE
+                            scope.launch { c.putAwayKeyOffer() }
+                        },
+                        onNotNow = { scope.launch { c.putAwayKeyOffer() } },
+                    )
+                    // The server asks for two-factor: set it up before anything else.
+                    signedIn && setupRequired -> TwoFactorSetupRoute(onBack = null, onDone = {}, required = true)
+                    signedIn -> MainScaffold(open = openRoute.value, onOpened = { openRoute.value = null })
+                    else -> SignInRoute(finishing || orchestrator.working, signInError)
                 }
             }
         }
@@ -108,12 +117,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onStart()
         // Back in sight: locked if it was away as long as "Sign out automatically" says.
         container.appLock.started()
-        // Opening the app is a good moment to bring in what the ring and watch recorded.
+        // Opening the app is a good moment to bring in what the ring and watch recorded (once the
+        // settings are read: the main thread doesn't wait for them).
         val c = container
-        if (c.settings.value.signedIn) c.syncNowQuietly()
-        // Not signed in: where someone is signed in to SuperAwesomeMagicalOrchestrator on this phone, as them (quietly).
-        else c.orchestratorSignIn.opened(c.scope)
-        c.resumeStrapRecording()
+        lifecycleScope.launch {
+            c.awaitSettings()
+            if (c.settings.value.signedIn) c.syncNowQuietly()
+            // Not signed in: where someone is signed in to SuperAwesomeMagicalOrchestrator on this phone, as them (quietly).
+            else c.orchestratorSignIn.opened(c.scope)
+            c.resumeStrapRecording()
+        }
     }
 
     override fun onStop() {

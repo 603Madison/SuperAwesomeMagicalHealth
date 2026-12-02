@@ -2,7 +2,17 @@
 
 package com.health.app.ui.body
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,8 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
@@ -51,6 +59,8 @@ import com.health.app.net.trends
 import com.health.app.ui.care.LocalReadOnly
 import com.health.app.ui.components.AppCard
 import com.health.app.ui.components.BackBar
+import com.health.app.ui.components.CARD_CORNER
+import com.health.app.ui.components.CardHeading
 import com.health.app.ui.components.EmptyState
 import com.health.app.ui.components.ErrorCard
 import com.health.app.ui.components.Hint
@@ -65,7 +75,6 @@ import com.health.app.ui.components.TitledCard
 import com.health.app.ui.components.appContainer
 import com.health.app.ui.modules.ArrangeAction
 import com.health.app.ui.modules.FeatureScreens
-import com.health.app.ui.modules.Sections
 import com.health.app.ui.modules.arrangedIn
 import com.health.app.ui.recent.Recent
 import com.health.app.ui.theme.AppTheme
@@ -203,26 +212,31 @@ fun BodyDetailScreen(id: String, state: BodyDetailState, ctx: BodyDetail.Ctx, ac
     val readings = state.readings
     // At 24 hours from one device's own page, its name.
     val device = readings?.device?.takeIf { state.span == BodySpan.DAY }?.let { d -> readings.devices.firstOrNull { it.id == d }?.name }
+    val sections = arrangedIn(FeatureScreens.BODY_DETAIL, BodyDetail.SECTIONS)
+    // "Show all" on a year is 365 rows (each night with its stages): a lazy list, so only those in view are drawn.
+    var all by rememberSaveable(state.span) { mutableStateOf(false) }
     PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = actions.refresh, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            BackBar(actions.back, page.title, subtitle = device) {
-                ArrangeAction(FeatureScreens.BODY_DETAIL, page.title, BodyDetail.SECTIONS)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "back") {
+                BackBar(actions.back, page.title, subtitle = device) {
+                    ArrangeAction(FeatureScreens.BODY_DETAIL, page.title, BodyDetail.SECTIONS)
+                }
             }
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SpanSwitch(state.span, actions.span, BodyDetail.spans(id, readOnly))
-                when {
-                    state.loading -> Loading()
-                    state.error != null && page.empty -> ErrorCard(state.error, actionLabel = "Try again", onAction = actions.retry)
-                    page.empty -> EmptyState(Icons.Rounded.History, BodyDetail.EMPTY, null)
-                    else -> {
-                        state.error?.let { ErrorCard(it, actionLabel = "Try again", onAction = actions.retry) }
-                        Sections(arrangedIn(FeatureScreens.BODY_DETAIL, BodyDetail.SECTIONS)) { section ->
-                            when (section) {
-                                BodyDetail.HEADLINE -> page.headline?.let { Headline(it, page.headlineWhen) }
-                                BodyDetail.CHART -> ChartSection(page, state, ctx)
-                                BodyDetail.STATS -> if (page.stats.isNotEmpty() || page.against != null) Stats(page)
-                                BodyDetail.LIST -> if (page.rows.isNotEmpty()) Rows(page, state.span, ctx, readOnly, actions.deleteWeight)
-                            }
+            item(key = "span") { Box(Modifier.padding(horizontal = 16.dp)) { SpanSwitch(state.span, actions.span, BodyDetail.spans(id, readOnly)) } }
+            // Each part 12 dp below the one before, 16 dp in from the sides.
+            fun part(key: String, content: @Composable () -> Unit) = item(key = key) { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { content() } }
+            when {
+                state.loading -> part("loading") { Loading() }
+                state.error != null && page.empty -> part("error") { ErrorCard(state.error, actionLabel = "Try again", onAction = actions.retry) }
+                page.empty -> part("empty") { EmptyState(Icons.Rounded.History, BodyDetail.EMPTY, null) }
+                else -> {
+                    state.error?.let { error -> part("error") { ErrorCard(error, actionLabel = "Try again", onAction = actions.retry) } }
+                    sections.forEach { section ->
+                        when (section) {
+                            BodyDetail.HEADLINE -> page.headline?.let { headline -> part(section) { Headline(headline, page.headlineWhen) } }
+                            BodyDetail.CHART -> if (page.night != null || page.chart != null) part(section) { ChartSection(page, state, ctx) }
+                            BodyDetail.STATS -> if (page.stats.isNotEmpty() || page.against != null) part(section) { Stats(page) }
+                            BodyDetail.LIST -> if (page.rows.isNotEmpty()) rows(page, ctx, readOnly, all, { all = true }, actions.deleteWeight)
                         }
                     }
                 }
@@ -304,34 +318,60 @@ private fun Stats(page: BodyDetail.Page) {
     }
 }
 
-/** Each reading or day, newest first: the first few, then the rest on "Show all". A weigh-in entered by hand can be deleted. */
-@Composable
-private fun Rows(page: BodyDetail.Page, span: BodySpan, ctx: BodyDetail.Ctx, readOnly: Boolean, onDelete: (Long) -> Unit) {
-    var all by rememberSaveable(span) { mutableStateOf(false) }
+/**
+ * Each reading or day, newest first: the first few, then the rest on "Show all". A weigh-in entered
+ * by hand can be deleted. Drawn as one card (as [TitledCard] draws it), each row its own lazy item.
+ */
+private fun LazyListScope.rows(page: BodyDetail.Page, ctx: BodyDetail.Ctx, readOnly: Boolean, all: Boolean, onAll: () -> Unit, onDelete: (Long) -> Unit) {
     val shown = if (all) page.rows else page.rows.take(BodyDetail.FEW)
-    TitledCard(page.listTitle) {
-        Column {
-            shown.forEachIndexed { i, row ->
-                if (i > 0) RowDivider(inset = 0.dp)
-                Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                            Text(row.label, style = MaterialTheme.typography.bodyMedium)
-                            row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Text(row.value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        val weighIn = row.id
-                        if (weighIn != null && !readOnly) {
-                            IconButton(onClick = { onDelete(weighIn) }) { Icon(Icons.Rounded.Close, "Delete the weigh-in on ${row.label}", Modifier.size(18.dp)) }
-                        }
-                    }
-                    row.night?.let { NightStages(it, ctx.zone, height = 40.dp, labels = false) }
-                }
+    item(key = "list-head") {
+        CardPiece(top = true, bottom = false, Modifier.padding(top = 12.dp)) {
+            CardHeading(page.listTitle, Modifier.padding(top = 18.dp, bottom = 10.dp))
+        }
+    }
+    itemsIndexed(shown, key = { i, row -> "row-$i-${row.label}" }) { i, row ->
+        CardPiece(top = false, bottom = false) {
+            if (i > 0) RowDivider(inset = 0.dp)
+            DetailRow(row, ctx, readOnly, onDelete)
+        }
+    }
+    item(key = "list-foot") {
+        CardPiece(top = false, bottom = true) {
+            if (!all && page.rows.size > BodyDetail.FEW) {
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = onAll) { Text("Show all ${page.rows.size}") }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+    }
+}
+
+/** A slice of one card: its colour, rounded at the [top] or [bottom], 16 dp in from the sides. */
+@Composable
+private fun CardPiece(top: Boolean, bottom: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val corner = CARD_CORNER
+    val shape = RoundedCornerShape(if (top) corner else 0.dp, if (top) corner else 0.dp, if (bottom) corner else 0.dp, if (bottom) corner else 0.dp)
+    Column(
+        modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer, shape).padding(horizontal = 16.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun DetailRow(row: BodyDetail.Row, ctx: BodyDetail.Ctx, readOnly: Boolean, onDelete: (Long) -> Unit) {
+    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Text(row.label, style = MaterialTheme.typography.bodyMedium)
+                row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(row.value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            val weighIn = row.id
+            if (weighIn != null && !readOnly) {
+                IconButton(onClick = { onDelete(weighIn) }) { Icon(Icons.Rounded.Close, "Delete the weigh-in on ${row.label}", Modifier.size(18.dp)) }
             }
         }
-        if (!all && page.rows.size > BodyDetail.FEW) {
-            TextButton(onClick = { all = true }) { Text("Show all ${page.rows.size}") }
-        }
+        row.night?.let { NightStages(it, ctx.zone, height = 40.dp, labels = false) }
     }
 }

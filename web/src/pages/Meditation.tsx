@@ -15,6 +15,7 @@ import { useArrange, type Section } from "../components/Arrange";
 import { INSIGHT_ICONS } from "../components/LogDialogs";
 import { loggedSomething, useLogged } from "../components/logStore";
 import { Button, Card, ErrorNotice, Field, PageHeader, Segmented, Spinner, Stat, Toggle, errorToast, toast, useLoad } from "../components/ui";
+import "./meditation.css";
 
 /*
  * Meditation: guided meditations for winding down at night, in natural voices recorded ahead of

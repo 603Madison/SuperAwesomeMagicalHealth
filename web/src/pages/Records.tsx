@@ -18,6 +18,7 @@ import { useArrange, type Section } from "../components/Arrange";
 import { Button, Card, Empty, ErrorNotice, IconButton, Modal, PageHeader, Spinner, errorToast, toast, useLoad } from "../components/ui";
 import { useModules } from "../App";
 import { MedDialog } from "./Meds";
+import "./records.css";
 
 /*
  * You › Medical records (/api/records): a hospital, clinic or practice's own record of the person,

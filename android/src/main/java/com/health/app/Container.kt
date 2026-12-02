@@ -57,7 +57,9 @@ import com.health.app.sync.SyncStore
 import com.health.app.sync.SyncWorker
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,10 +83,38 @@ class Container(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Background task failed", e) })
     val prefs = Prefs(context)
 
-    /** The settings, kept current (read once at start so the first requests know the server). */
-    val settings: StateFlow<Settings> = prefs.settings.stateIn(scope, SharingStarted.Eagerly, runBlocking { prefs.current() })
+    /**
+     * The settings as first read, off the main thread: started as the app starts, so the disk and
+     * the keystore (the sealed sign-in) don't hold up the first frame.
+     */
+    private val firstSettings: Deferred<Settings> = scope.async(Dispatchers.IO) { prefs.current() }
+
+    /**
+     * The settings, kept current. Anything that asks before the first read is done waits for it
+     * (as everything did before), so nothing ever sees made-up defaults; the first screen waits
+     * on [settingsReady] instead, so the main thread doesn't.
+     */
+    val settings: StateFlow<Settings> by lazy {
+        prefs.settings.stateIn(scope, SharingStarted.Eagerly, runBlocking { firstSettings.await() })
+    }
+
+    private val _settingsReady = MutableStateFlow(false)
+
+    /** Whether the settings have been read: until then MainActivity draws nothing but the window's background. */
+    val settingsReady: StateFlow<Boolean> = _settingsReady.asStateFlow()
+
+    /** Waits for the first read of the settings (for code on the main thread that shouldn't block on it). */
+    suspend fun awaitSettings() {
+        firstSettings.join()
+    }
 
     init {
+        // Once read (or failed: then [settings] throws on first use, as the read at start did), the
+        // settings follow the store from then on, as they did when they were read at start.
+        firstSettings.invokeOnCompletion { cause ->
+            if (cause == null) settings
+            _settingsReady.value = true
+        }
         // A sign-in kept before tokens were sealed with the phone's keystore is sealed now (data/TokenSeal.kt).
         scope.launch { attempt { prefs.sealToken() }.onFailure { Log.w(TAG, "Couldn't seal the sign-in: ${it.javaClass.simpleName}") } }
     }

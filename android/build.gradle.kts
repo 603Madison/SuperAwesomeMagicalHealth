@@ -38,7 +38,11 @@ android {
     buildTypes {
         release {
             if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
+            // R8: unused code and resources left out (the extended icons are most of it); nothing
+            // renamed (proguard-rules.pro). docs/performance.md says how it was checked.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 

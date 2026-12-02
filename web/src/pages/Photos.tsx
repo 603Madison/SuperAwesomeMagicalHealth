@@ -9,6 +9,7 @@ import { Button, Card, DateTimeInput, Empty, ErrorNotice, Field, Modal, PageHead
 import { useArrange, type Section } from "../components/Arrange";
 import { layoutKey } from "../lib/types";
 import { ChipPicker, OneOf } from "../components/FieldKit";
+import "./photos.css";
 
 /*
  * Progress photos: private, encrypted on the server, re-encoded there to drop location and camera

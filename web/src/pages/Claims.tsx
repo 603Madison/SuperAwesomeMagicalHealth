@@ -12,6 +12,7 @@ import { ago } from "../lib/records";
 import { CLAIM_TYPES, layoutKey, type Claim as ClaimModel, type ClaimsSummary, type CoverageSummary } from "../lib/types";
 import { useArrange, type Section } from "../components/Arrange";
 import { Button, Card, Empty, ErrorNotice, PageHeader, Segmented, Spinner, errorToast, toast, useLoad } from "../components/ui";
+import "./claims.css";
 
 /*
  * Care › Claims (/claims): what the person's health insurer (Anthem, connected in You › Medical

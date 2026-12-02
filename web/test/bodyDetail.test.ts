@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DAY_DETAILS, DETAIL_SECTIONS, FIRST, againstText, againstUsual, byDay, byHour, dailyValues, detailOf, detailPath, detailSpan, detailSpans,
-  firstFew, newestFirst, seriesPoints, spanDates, splitSpan, statsOf, usualOf,
+  PAGE, firstFew, newestFirst, nextPage, seriesPoints, shownCount, spanDates, splitSpan, statsOf, usualOf,
 } from "../src/lib/bodyDetail.ts";
 import { BODY_DAY_SECTIONS } from "../src/lib/recent.ts";
 import { backFor, tabOf } from "../src/lib/nav.ts";
@@ -141,6 +141,22 @@ test("the first few of a list, or all of it, newest first", () => {
   assert.deepEqual(firstFew(list, false, 2), [0, 1]);
   assert.deepEqual(newestFirst([1, 2, 3]), [3, 2, 1]);
   assert.deepEqual(list.slice(0, 3), [0, 1, 2]);
+});
+
+test("show all draws a long list a page at a time", () => {
+  // The first few until "Show all"; then a page, and a page more each time, up to the whole list.
+  assert.equal(shownCount(365, false, 0), FIRST);
+  assert.equal(shownCount(3, false, 0), 3);
+  assert.equal(shownCount(365, true, 0), PAGE);
+  assert.equal(shownCount(12, true, 0), 12);
+  assert.equal(nextPage(365, PAGE), 2 * PAGE);
+  assert.equal(nextPage(365, 0), 2 * PAGE);
+  assert.equal(nextPage(50, PAGE), 50);
+  let drawn = 0;
+  while (shownCount(365, true, drawn) < 365) drawn = nextPage(365, shownCount(365, true, drawn));
+  assert.equal(shownCount(365, true, drawn), 365);
+  // Back to "Show fewer": the first few again.
+  assert.equal(shownCount(365, false, drawn), FIRST);
 });
 
 test("an hour of points a day for a week or a month; at most 5,000 for a year", () => {
