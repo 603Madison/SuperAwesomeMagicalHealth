@@ -1,0 +1,29 @@
+# The app's own Baseline Profile (docs/performance.md): what starting up and opening Today and Body
+# run, compiled ahead of time on install instead of interpreted at first. Release builds carry it with
+# the profiles the AndroidX libraries ship (Compose and the rest); androidx.profileinstaller (with
+# Compose) installs them for copies from F-Droid and GitHub too, where no store does it.
+# Rules: H hot, S run at start-up, P after it; ** matches anything.
+
+# Starting up: the application, everything it's made of, the activity, settings and the server's API.
+HSPLcom/health/app/HealthApp;->**(**)**
+HSPLcom/health/app/Container;->**(**)**
+HSPLcom/health/app/Container$**;->**(**)**
+HSPLcom/health/app/MainActivity;->**(**)**
+HSPLcom/health/app/AttemptKt;->**(**)**
+HSPLcom/health/app/data/**;->**(**)**
+HSPLcom/health/app/net/**;->**(**)**
+
+# The first screen: the shell, the theme, the shared parts, Today, and Body (the tab next to it).
+HSPLcom/health/app/ui/RootKt**;->**(**)**
+HSPLcom/health/app/ui/FormatKt;->**(**)**
+HSPLcom/health/app/ui/IconsKt;->**(**)**
+HSPLcom/health/app/ui/theme/**;->**(**)**
+HSPLcom/health/app/ui/components/**;->**(**)**
+HSPLcom/health/app/ui/today/**;->**(**)**
+HSPLcom/health/app/ui/body/**;->**(**)**
+
+# What the server's answers for those are read into.
+HSPLcom/health/api/**;->**(**)**
+
+Lcom/health/app/**;
+Lcom/health/api/**;
