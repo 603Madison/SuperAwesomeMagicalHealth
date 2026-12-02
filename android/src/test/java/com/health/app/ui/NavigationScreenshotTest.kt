@@ -151,6 +151,30 @@ class NavigationScreenshotTest {
         save("you_violet_light")
     }
 
+    /** High availability: a quiet note at the top of You while the app uses the other server. */
+    @Test
+    fun youUsingTheOtherServer() {
+        val note = com.health.app.net.HaRouting.note(
+            com.health.app.net.HaMemory(home = "https://health.home.arpa", servers = listOf("https://health.home.arpa", "https://health2.home.arpa"), main = "https://health.home.arpa", term = 3),
+            "https://health.home.arpa", readingFrom = "https://health2.home.arpa",
+        )
+        render { YouScreen(you.copy(otherServer = note), YouActions(), now = now, zone = zone) }
+        shows("Using your other server")
+        shows("reading from health2.home.arpa")
+        save("you_other_server_light")
+    }
+
+    @Test
+    fun youUsingTheOtherServerDark() {
+        val note = com.health.app.net.HaRouting.note(
+            com.health.app.net.HaMemory(home = "https://health.home.arpa", servers = listOf("https://health.home.arpa", "https://health2.home.arpa"), main = "https://health2.home.arpa", term = 4),
+            "https://health.home.arpa", readingFrom = null,
+        )
+        render(dark = true) { YouScreen(you.copy(otherServer = note), YouActions(), now = now, zone = zone) }
+        shows("health2.home.arpa is your main server now")
+        save("you_other_server_dark")
+    }
+
     @Test
     fun youFirstRunHasAWayToAddADevice() {
         render { YouScreen(YouState(), YouActions(), now = now, zone = zone) }

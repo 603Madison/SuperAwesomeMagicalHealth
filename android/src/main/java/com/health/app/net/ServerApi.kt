@@ -366,7 +366,7 @@ class ServerApi(
             throw ServerException(0, "Can't reach the server (${e.message ?: e.javaClass.simpleName})")
         }
         response.use {
-            if (!it.isSuccessful) throw failure(it.code, it.body.string(), auth = true)
+            if (!it.isSuccessful) throw failure(it.code, it.body.string(), auth = true, viaOther = it.header(HaRouting.VIA_OTHER) != null)
             it.body.bytes()
         }
     }
@@ -405,7 +405,7 @@ class ServerApi(
 
     private fun <T> parse(response: okhttp3.Response, serializer: KSerializer<T>, auth: Boolean): T {
         val text = response.body.string()
-        if (!response.isSuccessful) throw failure(response.code, text, auth)
+        if (!response.isSuccessful) throw failure(response.code, text, auth, viaOther = response.header(HaRouting.VIA_OTHER) != null)
         @Suppress("UNCHECKED_CAST")
         if (serializer == Unit.serializer()) return Unit as T
         return try {
@@ -418,12 +418,14 @@ class ServerApi(
     /**
      * The error for an answer that isn't a success. Only the server's own "sign in first" (a 401
      * with its JSON error) signs the app out: a sign-in gateway, a proxy or a captive portal in
-     * between answers with a page of its own, and that's no reason to forget the sign-in.
+     * between answers with a page of its own, and that's no reason to forget the sign-in. Nor is
+     * the other server's 401 while the main can't be reached ([viaOther]): a sign-in made just now
+     * may not have been copied there yet.
      */
-    private fun failure(code: Int, text: String, auth: Boolean): ServerException {
+    private fun failure(code: Int, text: String, auth: Boolean, viaOther: Boolean = false): ServerException {
         val error = attempt { ApiJson.decodeFromString(ErrorBody.serializer(), text) }.getOrNull()
         val message = error?.error
-        if (code == 401 && auth && token() != null && message != null) onSignedOut()
+        if (code == 401 && auth && token() != null && message != null && !viaOther) onSignedOut()
         // Locked with the person's own key: typed, so screens show the locked card, never empty data.
         if (code == 423 && error != null && error.code in setOf(LockedException.LOCKED, LockedException.LOCKED_SHARE)) {
             val share = error.code == LockedException.LOCKED_SHARE
