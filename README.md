@@ -289,6 +289,7 @@ The image is `ghcr.io/603madison/superawesomemagicalhealth`. Everything it keeps
 | `samh.db` (and `samh.db-wal`, `samh.db-shm` while it runs) | The database: everyone's accounts and health data, **encrypted whole** (see [Encryption at rest](#encryption-at-rest)) |
 | `secret.key` | The server's key, made at the first start. Without it nothing can be read: **keep a copy somewhere safe, apart from your backups** (or `secret.key.sealed`, see below) |
 | `photos/` | Progress photos, each sealed (encrypted) with that key |
+| `backups/` | Automatic encrypted backups, if they're on and no other folder is set ([Backups](#backups)) |
 | `usda-foods.db` | USDA's public food list, if it's kept on the server (below) |
 | `samh.lock` | Empty: stops two servers using the folder at once |
 | `samh.db.unencrypted` | For a week after a server with an unencrypted database (from before encryption) is updated (below), then shredded |
@@ -402,6 +403,16 @@ Admin › Security › **Download an encrypted backup** gives one zip of everyth
 of the database (encrypted), the photos (sealed) and a small `backup.json`. It's taken while the
 server runs. Only this server's key opens it, and the key isn't in it, so keep `secret.key` (or
 `secret.key.sealed` and your `SAMH_KEY_FILE`) safe separately. `usda-foods.db` is left out.
+
+**Back up automatically** (Admin › Security, off until you turn it on) makes the same file
+**daily** or **weekly**, at about 3 in the morning (the server's time), and keeps the last 7 (or
+however many you choose) in `/data/backups`, or in a folder you set: another disk or a mounted
+volume is safer, since a backup on the same disk goes if the disk does. Give the container that
+folder (for example `-v /mnt/backup/health:/backups:Z` and the folder `/backups`). Before each
+one it checks there's room for it, and makes nothing if there isn't; it writes to a temporary file
+and renames it once it's whole, and it only ever removes its own files (`samh-backup-*.zip`).
+Admin › Security shows when the last one was made, and in plain words why one wasn't. **Back up
+now** makes one straight away. A night the server is off is made up the next night.
 
 Copying the data folder while the server is stopped is a backup too (with the key in it, so keep
 that copy as safe as the server).

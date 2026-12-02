@@ -62,6 +62,7 @@ private fun serve(config: ServerConfig) {
     Runtime.getRuntime().addShutdownHook(
         Thread {
             services.platform.scheduler.stop()
+            services.autoBackups.stop()
             services.usdaLocal.stop()
             services.atRest.stop()
             server.stop(1_000, 5_000)

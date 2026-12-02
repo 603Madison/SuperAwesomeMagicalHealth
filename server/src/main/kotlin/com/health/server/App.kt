@@ -82,6 +82,8 @@ fun Application.module(services: Services) {
         deflate { minimumSize(1024) }
         // Recordings are compressed already, and are served in byte ranges.
         excludeContentType(ContentType.Audio.Any)
+        // Zips (backups, exports) are packed already, and a backup is encrypted: gzip would only cost time.
+        excludeContentType(ContentType.Application.Zip)
     }
     // How much any request may send: a little for most, more for photos, device data and FIT files.
     install(io.ktor.server.plugins.bodylimit.RequestBodyLimit) {

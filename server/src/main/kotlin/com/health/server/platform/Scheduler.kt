@@ -92,6 +92,14 @@ class Scheduler(private val services: Services) {
         } catch (e: Exception) {
             log.warn("The access history round failed: {}", e.message)
         }
+        // Automatic backups, at a quiet hour when they're on (in the background).
+        try {
+            services.autoBackups.tick(now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("The backup round didn't start: {}", e.message)
+        }
         // Air pressure for everyone with a place, kept once a day (the weather service keeps only a week).
         services.weather.startDailyRound(now) {
             services.users.list().filter { !it.disabled }.mapNotNull { user ->

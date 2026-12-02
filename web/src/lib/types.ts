@@ -1027,6 +1027,31 @@ export interface SecurityStatus {
   photosSealed?: boolean;
 }
 
+/** Admin › Security › Back up automatically (the server's BackupSchedule). A blank folder is `<data>/backups`. */
+export interface BackupSchedule {
+  every: "OFF" | "DAILY" | "WEEKLY";
+  keep: number;
+  folder: string;
+}
+
+/** GET /api/admin/backups (the server's BackupStatus). Times in ms. */
+export interface BackupStatus {
+  schedule: BackupSchedule;
+  /** Where they go now. */
+  folder: string;
+  defaultFolder: string;
+  running?: boolean;
+  lastAt?: number | null;
+  lastFile?: string | null;
+  lastBytes?: number | null;
+  /** Why the last try made no backup, in plain words. */
+  lastError?: string | null;
+  lastErrorAt?: number | null;
+  nextAt?: number | null;
+  /** How many of its backups are in the folder. */
+  kept?: number;
+}
+
 export interface AdminSettings {
   settings: ServerSettings;
   oidcClientSecretSet: boolean;

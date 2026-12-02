@@ -242,6 +242,9 @@ class Services(
     /** Admin › Security's encrypted backups. */
     val backups: com.health.server.db.Backups by lazy { com.health.server.db.Backups(config.dataDir, db, box, clock) }
 
+    /** Admin › Security › Back up automatically (off until the admin turns it on); the scheduler asks each minute. */
+    val autoBackups: com.health.server.db.AutoBackups by lazy { com.health.server.db.AutoBackups(config.dataDir, db, backups, version, clock) }
+
     override fun close() {
         usdaLocal.local.close()
         db.close()
