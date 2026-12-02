@@ -382,7 +382,7 @@ private fun seed(services: Services, http: Http, days: Int, out: Report) {
     out.line("Seeded $posts food, dose, mood, drink and symptom entries through the API in ${ms(t2) / 1000} s")
 
     // Medical records and an insurer's claims (as a sync keeps them: sealed).
-    val store = RecordStore(services.db, services.box, services.clock)
+    val store = RecordStore(services.db, services.personal, services.clock)
     runBlocking {
         val access = RecordStore.Access(organization = "Clinic", fhirBaseUrl = "https://fhir.example.org/api/FHIR/R4", tokenEndpoint = "https://fhir.example.org/oauth2/token", patient = "p1")
         val portal = store.insert(userId, RecordProvider.EPIC, access)
