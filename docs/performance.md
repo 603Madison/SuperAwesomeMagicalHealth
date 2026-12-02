@@ -114,8 +114,8 @@ series, blood pressure, devices' counts, profiles, medians, the plan).
 ### Looked at and left
 
 - **`day_cache`** hits 99.6% over a day of syncs: a sync clears today (and tomorrow, for tonight),
-  so each sync works out one or two days. Kept days are decoded from JSON on each request (about a
-  quarter of a warm year of trends); keeping them decoded in memory is a follow-up.
+  so each sync works out one or two days. Kept days are now also kept decoded in memory (see the
+  second round, below).
 - **Sealed rows** are decrypted once per query; a request asks for a few kinds more than once (the
   life stage three times, labs twice) but the repeats cost about a millisecond. Two-factor and other
   sealed settings stay out of memory on purpose.
@@ -144,10 +144,26 @@ audio, the charts or the log dialogs with it. There are no duplicate dependencie
 | Script, raw | 1,219 kB | 408 kB |
 | Script, gzip | 358 kB | 134 kB |
 | Script, as sent | 358 kB (gzip on the fly) | 115 kB (Brotli, made at build time) |
-| Styles, as sent | 28.7 kB (gzip on the fly) | 24.1 kB (Brotli) |
+| Styles, as sent | 28.7 kB (gzip on the fly) | 24.1 kB (Brotli); 18.2 kB after the second round |
 
 Measure: `cd web && npm run build` prints each chunk and its gzip size; Today's are the ones
 `dist/index.html` names.
+
+**Styles per page.** `styles.css` holds the theme's tokens and everything shared; a page that only
+loads lazily brings its own rules (`pages/voice.css`, `meditation.css`, `records.css`,
+`claims.css`, `energyFocus.css`, `neuro.css`, `photos.css`, `assistant.css`, `transition.css`,
+`compare.css`, `shopping.css`, `adminHa.css`, `foodPhoto.css`, `mealie.css`, `wearing.css`),
+imported by the page (and its own components), which Vite turns into a stylesheet loaded with the
+page's chunk. A rule belongs in a page's file only when every one of its selectors names a class
+that page alone writes, and no later rule in `styles.css` of the same specificity could also match
+(moving a rule after it would change which wins): keep it so. The split was checked in Chrome
+against the build before it: every element's computed style on 25 pages, at 1280 and 390 px, the
+same.
+
+**Long lists.** "Show all" on Body (a year of nights, workouts, each day: `useShown` in
+`pages/BodyTrends.tsx`) draws 40 rows, then 40 more as the end comes within about a screen (or with
+"Show 40 more"), so all 365 are there by scrolling but a year of nights, each with its stages, isn't
+drawn at once: about 1,010 ms to draw before, 150 ms now (Chrome, the benchmark's data).
 
 A chunk that can't be fetched (the server was updated while the tab was open, so the old one is
 gone) reloads the page once, only when the server answers and at most once a minute; otherwise the
@@ -171,17 +187,35 @@ The service worker still caches only the meditations and their recordings.
 
 ## The phone app
 
-- **Start-up**: `HealthApp.onCreate` builds the `Container`, which reads the settings once with
-  `runBlocking` on the main thread (DataStore, so the first requests know the server); everything
-  else it starts runs on `Dispatchers.Default`. Left as it is: moving that read changes what the
-  first screen knows.
+- **Start-up**: `HealthApp.onCreate` builds the `Container`, which starts reading the settings
+  (DataStore, and the sign-in sealed with the phone's keystore) on `Dispatchers.IO`; the main thread
+  doesn't wait. `MainActivity` draws only the window's background until `settingsReady`, and its
+  `onStart` waits for them in its lifecycle scope. `Container.settings` is made from that first read
+  when anything first asks, so a receiver or worker that asks earlier waits for the real settings, as
+  everything did when they were read with `runBlocking`: nothing ever sees made-up defaults
+  (`ContainerStartTest`).
 - **Sync**: a source's readings are sent in batches of at most 5,000 (`IngestBatch.chunked`; the
   server takes 20,000), and Health Connect's first sync reads a month back (2,000 records a page),
   so a large upload is a few hundred kilobytes a request. On the server, the days a batch touches
   are now worked out in well under a second instead of seconds.
 - **Compose**: Today and Body are columns of cards, not long lazy lists; Kotlin 2.4's strong skipping
-  remembers lambdas and skips unchanged unstable parameters. Body's details show the first few rows
-  of a long list until "show all".
+  remembers lambdas and skips unchanged unstable parameters. Body's details page is a `LazyColumn`:
+  its list (the first few rows until "Show all"; a year is 365, each night with its stages) is one
+  card drawn in slices, a lazy item per row, so only the rows in view are composed.
+- **R8** shrinks release builds (`isMinifyEnabled`, `isShrinkResources`, `android/proguard-rules.pro`)
+  and renames nothing (`-dontobfuscate`: stack traces and logs read as the source, and F-Droid's
+  builds stay easy to compare). The APK goes from 74.3 MB to 11.5 MB (the extended icon set was most
+  of it). The rules keep every `@Serializable` model's serializer and companion and every enum
+  constant; the libraries bring their own (kotlinx.serialization, OkHttp, WorkManager, Compose,
+  Health Connect, CameraX, DataStore). The app names every serializer itself (no reflection, no
+  polymorphism). Checked without a device: R8 reports no missing classes; `apkanalyzer` finds every
+  manifest component, both workers with the constructor WorkManager calls, and all 340 serializers in
+  the minified dex; the API's models run through R8 with these rules (on the JVM, as class files)
+  decode and re-encode twelve real answers from the benchmark's server (Profile, a day, a year of
+  trends, the 24 hours, the feed, alerts, claims, nights, workouts, devices, records, meditations)
+  byte-for-byte as the plain ones do; and the release, signed with a debug key, verifies. A new model
+  needs nothing; something found by name (reflection, `Class.forName`, a resource by name) would
+  need a rule here.
 - **Photos** are decoded off the main thread, scaled down with `inSampleSize` to the size shown, and
   kept in a bounded LRU cache.
 - **Baseline Profile**: `android/src/main/baseline-prof.txt` (hand-written: no device here to record
@@ -189,15 +223,60 @@ The service worker still caches only the meditations and their recordings.
   AndroidX libraries' own, and `profileinstaller` (with Compose) installs them on F-Droid and GitHub
   copies too. The release profile grows from 13.9 to 16.2 kB.
 
+## The second round
+
+The first round's follow-ups, measured the same way (the mean of two runs each, back to back on one
+seeded folder; "before" is 0.18.0's server).
+
+| Endpoint | Cold, before | Cold, after | Warm, before | Warm, after | Statements (warm) |
+|---|---:|---:|---:|---:|---:|
+| `/api/trends?days=365` (Body, a year) | 3.1 s | 2.7 s | 351 ms | 82 ms | 20 → 19 |
+| `/api/trends?days=30` | 434 ms | 460 ms | 31.3 ms | 25.9 ms | 20 → 19 |
+| `/api/day/today` | 1.4 s | 1.4 s | 43.2 ms | 41.2 ms | 82 → 79 |
+| `/api/feed?date=today` | 231 ms | 285 ms | 33.0 ms | 34.1 ms | 69 → 67 |
+| `/api/sleep?days=365` | 421 ms | 408 ms | 404 ms | 362 ms | 367 → 367 |
+
+The other endpoints didn't change (their paths are untouched); their numbers moved by a few
+milliseconds either way, as other builds shared the machine.
+
+**Kept days, decoded.** `DayService` keeps each person's kept days decoded in memory (an LRU of 800
+days a person, 8 people; about 5 kB a day, 3 MB for two years of one person), cleared with
+`day_cache` by every `changed…` (with the person's generation, under one lock, so a day worked out
+while something changed is never kept), by a standby taking a whole copy (`changedEveryone`), and
+when an account is deleted. A day comes only from what the server's own key opens (readings,
+nights, workouts, food, water, drinks, the device choices), never from anything sealed with a
+person's own key, so memory holds nothing `day_cache` doesn't already keep without that key.
+Measured alone, it saves little: a warm year of trends from `day_cache` only (the benchmark's
+"nothing decoded in memory" lines) is 76 ms against 82 ms with it, within the noise; the first
+round's "a quarter of the time decoding" was a quarter of a request that was then mostly something
+else. It does save the statement and the decoding on every Body and Today, and costs 3 MB.
+
+**What the year of trends really spent.** A profile (`-Pprofile=/api/trends?days=365`) showed two
+fifths of the warm request in one query: blood pressure (and weight with body fat, and transition's
+measurements) asked for two metrics at once, and with `metric IN (…)` over two values SQLite chose
+`samples(user_id, start)` to save a sort, so it read every reading of the year (half a million heart
+rates) to find a handful. `Records.samples` and `samplesDuring` now use `samples(user_id, metric,
+start)` (`INDEXED BY`) whenever metrics are named, ordered by `start, id` as before
+(`PerformanceTest` checks the answers are the same and the plan). A warm year of trends: 351 ms to
+82 ms.
+
+**Web and phone**: styles per page and Body's long lists (the web app, above); R8, the settings read
+off the main thread and Body's lazy details (the phone app, above).
+
+| | Before | After |
+|---|---:|---:|
+| Web: Today's stylesheet, raw | 166 kB | 118 kB |
+| Web: Today's stylesheet, as sent (Brotli) | 25.0 kB | 18.2 kB |
+| Web: Body, a year of nights, "Show all" drawn | 1,010 ms | 150 ms (40 rows, more as it scrolls) |
+| Phone: release APK | 74.3 MB | 11.5 MB |
+| Phone: main thread at start | waits for DataStore and the keystore | doesn't wait |
+
 ## Follow-ups
 
-- Keep decoded `DayStats` in memory beside `day_cache` (a warm year of trends spends about a quarter
-  of its time decoding kept days).
-- R8 for release builds (`isMinifyEnabled = false` today, with the whole extended icon set in the
-  APK): the biggest start-up and size win left on the phone, but it needs keep rules for
-  kotlinx.serialization, OkHttp and the device libraries, and a careful test pass.
-- Record a real Baseline Profile with a Macrobenchmark module on a device or emulator.
-- Split the web app's styles per page (one 158 kB stylesheet, 24 kB as Brotli).
+- Try the R8 release on a phone before it ships (start-up, sign-in, a sync, Body, the strap, a
+  photo, the QR scanner): the checks above cover what's found by name and the models, not every
+  path on a device.
+- Record a real Baseline Profile with a Macrobenchmark module on a device or emulator (it would also
+  measure start-up with R8 and without the main thread's wait).
 - Brotli for JSON answers (a native encoder, e.g. brotli4j) if bandwidth matters more than a dependency.
-- Body's "show all" on a year renders every row in a column; a lazy list would need the page's
-  scrolling reworked.
+- Body's nights (`/api/sleep?days=365`) still read each night with its own small query (367).
