@@ -45,6 +45,25 @@ tasks.register<JavaExec>("meditationScripts") {
     args(layout.buildDirectory.file("meditation-scripts.json").get().asFile.absolutePath)
 }
 
+// The server's benchmark (docs/performance.md): `./gradlew :server:benchmark [-Pdir=/tmp/samh-bench] [-Pdays=730]`
+// writes server/build/benchmark.md. Not part of `test`: it seeds two years of data and takes minutes.
+tasks.register<JavaExec>("benchmark") {
+    group = "verification"
+    description = "Times the hot endpoints on two years of one person's data (docs/performance.md)."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.health.server.BenchmarkKt")
+    maxHeapSize = "1g"
+    args(listOfNotNull(
+        (findProperty("dir") as String?)?.let { "--dir=$it" },
+        (findProperty("days") as String?)?.let { "--days=$it" },
+        // One endpoint, warm, recorded for Java Flight Recorder in server/build/benchmark.jfr.
+        (findProperty("profile") as String?)?.let { "--profile=$it" },
+        // With -Pprofile: nothing kept in day_cache before each time.
+        if (findProperty("cold") != null) "--cold" else null,
+    ))
+    systemProperty("samh.bench.out", layout.buildDirectory.file("benchmark.md").get().asFile.absolutePath)
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(libs.ktor.server.core)

@@ -40,6 +40,9 @@ class Database private constructor(private val connection: Connection, onDisk: B
         }
     }
 
+    /** How many statements have run, for the benchmark (server/src/test/.../Benchmark.kt) to count a request's queries. */
+    val statements = java.util.concurrent.atomic.AtomicLong()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
 
@@ -50,7 +53,7 @@ class Database private constructor(private val connection: Connection, onDisk: B
     fun <T> blockingTx(block: Tx.() -> T): T = synchronized(connection) {
         connection.autoCommit = false
         try {
-            Tx(connection).block().also { connection.commit() }
+            Tx(connection, statements).block().also { connection.commit() }
         } catch (e: Throwable) {
             connection.rollback()
             throw e
@@ -82,8 +85,9 @@ class Database private constructor(private val connection: Connection, onDisk: B
 }
 
 /** Statements inside a transaction. Arguments bind to `?` in order. */
-class Tx(private val connection: Connection) {
+class Tx(private val connection: Connection, private val statements: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong()) {
     fun execute(sql: String) {
+        statements.incrementAndGet()
         connection.createStatement().use { it.execute(sql) }
     }
 
@@ -92,6 +96,7 @@ class Tx(private val connection: Connection) {
     /** Runs [sql] once for each of [rows] in one batch: far faster than one by one for big uploads. */
     fun batch(sql: String, rows: List<Array<out Any?>>): Int {
         if (rows.isEmpty()) return 0
+        statements.incrementAndGet()
         return connection.prepareStatement(sql).use { statement ->
             rows.forEach { row ->
                 bind(statement, row)
@@ -112,7 +117,10 @@ class Tx(private val connection: Connection) {
 
     fun long(sql: String, vararg args: Any?): Long = one(sql, *args) { it.long(1) } ?: 0
 
-    private fun prepare(sql: String, args: Array<out Any?>): PreparedStatement = connection.prepareStatement(sql).apply { bind(this, args) }
+    private fun prepare(sql: String, args: Array<out Any?>): PreparedStatement {
+        statements.incrementAndGet()
+        return connection.prepareStatement(sql).apply { bind(this, args) }
+    }
 
     private fun bind(statement: PreparedStatement, args: Array<out Any?>) = statement.apply {
         args.forEachIndexed { index, value ->

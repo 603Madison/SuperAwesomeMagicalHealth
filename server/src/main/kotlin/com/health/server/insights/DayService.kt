@@ -206,6 +206,10 @@ class DayService(
      */
     private val generations = ConcurrentHashMap<String, Long>()
 
+    /** Days found kept in `day_cache`, and days worked out afresh: for the benchmark's hit rate. */
+    val cacheHits = java.util.concurrent.atomic.AtomicLong()
+    val cacheMisses = java.util.concurrent.atomic.AtomicLong()
+
     private fun generation(userId: String): Long = generations[userId] ?: 0L
 
     private fun bump(userId: String) {
@@ -266,7 +270,8 @@ class DayService(
         val result = mutableListOf<DayStats>()
         var date = from
         while (!date.isAfter(to)) {
-            val stats = kept[date.toString()] ?: run {
+            val stats = kept[date.toString()]?.also { cacheHits.incrementAndGet() } ?: run {
+                cacheMisses.incrementAndGet()
                 val before = generation(userId)
                 compute(userId, date, days, ctx()).also { fresh ->
                     // Kept only if nothing changed while it was worked out; otherwise it's used this once.
