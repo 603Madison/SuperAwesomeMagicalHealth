@@ -22,7 +22,7 @@ Errors come back as `{"error": "A message meant for people"}` with a fitting sta
 | `POST /api/auth/logout` | Ends this sign-in |
 | `GET /api/auth/oidc/start?return=/path` | Off to the identity provider (Authentik…) |
 | `GET /api/auth/oidc/callback` | And back |
-| `POST /api/auth/app/code` | (cookie only) `AppCodeRequest` → `AppCodeResponse`: the web page hands the app a one-time code |
+| `POST /api/auth/app/code` | (cookie only) `AppCodeRequest` → `AppCodeResponse`: the web page hands the app a one-time code. 403 while that browser must still choose a new password or set up two-factor first (the app's sign-in would skip those steps) |
 | `POST /api/auth/app/token` | `AppTokenRequest` → `SignedIn` with the app's token |
 | `POST /api/auth/orchestrator` | `OrchestratorSignIn` `{ticket, deviceName}` → `SignedIn` with the app's token. 404 when no orchestrator is set up; 401 when the ticket or the account isn't accepted |
 | `GET /api/me` | `Me`: also `showDisclaimer` (show the first-run notice) and `twoFactorSetupRequired` |
@@ -987,7 +987,9 @@ What's read, per connection: `Patient` (only to check it's the person's own; on 
 the practice's name), lab `Observation`s (`category=laboratory`; those with a plain number are also
 saved as `LabResult`s with `source` = the organization and `ref` = `record:{connection}:{id}`, so
 they chart in Labs, are never added twice and change when the record does; `ref` is never taken from
-`POST /api/labs`), vital-sign `Observation`s, `MedicationRequest`s (with `medication` ready for "Add
+`POST /api/labs`). Like the rest of the record, those labs are the person's own: `GET /api/labs` and
+`GET /api/hormones` through a share leave them out, and so do connector links, the assistant, Today's
+insights and the weekly digest (only when labs were last taken counts there, for when they're next due), vital-sign `Observation`s, `MedicationRequest`s (with `medication` ready for "Add
 to my medications"), problem-list `Condition`s, `AllergyIntolerance`s, `Immunization`s and
 `Procedure`s, each searched with `patient=` and following `next` pages on the same server. Anything
 about another patient, or entered in error, is left out. A kind the portal doesn't offer or allow

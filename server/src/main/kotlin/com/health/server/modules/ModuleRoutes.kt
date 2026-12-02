@@ -128,12 +128,13 @@ fun Route.moduleRoutes(services: Services) {
         get {
             val user = call.requireUser(services)
             val labs = m.meds.labs(user.id, call.days(3650))
-            // Through a share: all of them with Medications shared, only the hormone ones with Hormones alone.
+            // Through a share: all of them with Medications shared, only the hormone ones with Hormones alone,
+            // and never one from a medical record (records are never shared).
             val scope = call.viewScope
             call.respond(
                 if (scope == null) labs else {
                     val targets = runCatching { services.hormones.settings(user.id).targets.map { it.name } }.getOrDefault(emptyList())
-                    labs.filter { SharedView.showsLab(it.name, scope.modules, targets) }
+                    labs.filter { !it.fromRecord && SharedView.showsLab(it.name, scope.modules, targets) }
                 },
             )
         }

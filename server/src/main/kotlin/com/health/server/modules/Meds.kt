@@ -234,6 +234,13 @@ class MedsService(
             .map { it.value.copy(id = it.id, date = it.date.toString()) }.reversed()
     }
 
+    /**
+     * [labs] without the ones from a connected medical record: those are the person's own to see,
+     * and never go through a share, to a connector link or the assistant, or out in an email
+     * (PRIVACY.md: what comes from a portal is never shared or offered to AI).
+     */
+    suspend fun ownLabs(userId: String, count: Int): List<LabResult> = labs(userId, count).filterNot { it.fromRecord }
+
     suspend fun saveLab(userId: String, lab: LabResult): LabResult {
         if (lab.name.isBlank() || !lab.value.isFinite()) throw ApiError.badRequest("A lab result needs a name and a value")
         // `ref` is the server's own mark for a lab from a medical record (records/), never set from outside.
@@ -331,3 +338,6 @@ object Schedules {
 
     private fun startOf(schedule: MedSchedule) = schedule.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 }
+
+/** A lab result brought in from a connected medical record (records/), marked by its `ref`; `POST /api/labs` never sets one. */
+val LabResult.fromRecord: Boolean get() = ref?.startsWith(com.health.server.records.RecordsService.REF_PREFIX) == true

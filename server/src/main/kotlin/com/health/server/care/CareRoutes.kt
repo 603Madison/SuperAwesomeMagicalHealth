@@ -34,7 +34,11 @@ fun Route.careRoutes(services: Services) {
     val appointments = services.appointments
 
     route("/api/hormones") {
-        get { call.respond(hormones.overview(call.requireUser(services).id)) }
+        // Through a share, without a medical record's results (they're never shared).
+        get {
+            val user = call.requireUser(services)
+            call.respond(hormones.overview(user.id, records = call.viewScope == null))
+        }
         put("/settings") { call.respond(hormones.saveSettings(call.requireUser(services).id, call.receive<HormoneSettings>())) }
         post("/changes") { call.respond(hormones.addChange(call.requireUser(services).id, call.receive<DoseChange>())) }
         delete("/changes/{id}") { hormones.deleteChange(call.requireUser(services).id, call.id()); call.respond(ok) }

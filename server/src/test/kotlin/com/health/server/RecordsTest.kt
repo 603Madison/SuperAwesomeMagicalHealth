@@ -666,6 +666,25 @@ class RecordsTest {
             val r = sam.get(path) { header(SharedView.HEADER, meId) }
             assertEquals(path, HttpStatusCode.Forbidden, r.status)
         }
+        // Nor do the labs it brought into Labs: not through the share, to connector links or the
+        // assistant, or in a digest (PRIVACY.md), though the person sees them as their own.
+        s.profiles.put(meId, s.profiles.get(meId).copy(modules = s.profiles.get(meId).modules + setOf(com.health.api.Module.MEDICATIONS, com.health.api.Module.HORMONES)))
+        me.postJson("/api/labs", """{"name":"Testosterone","value":30,"unit":"ng/dL","at":$now}""")
+        assertTrue(me.get("/api/labs").json().jsonArray.any { it.jsonObject["ref"] != null })
+        val sharedLabs = sam.get("/api/labs") { header(SharedView.HEADER, meId) }
+        assertEquals(HttpStatusCode.OK, sharedLabs.status)
+        assertEquals(listOf("Testosterone"), sharedLabs.json().jsonArray.map { it.jsonObject.str("name") })
+        assertTrue(me.get("/api/hormones").bodyAsText().contains("Estradiol"))
+        val sharedHormones = sam.get("/api/hormones") { header(SharedView.HEADER, meId) }
+        assertEquals(HttpStatusCode.OK, sharedHormones.status)
+        assertFalse(sharedHormones.bodyAsText().contains("Estradiol"))
+        assertTrue(sharedHormones.bodyAsText().contains("Testosterone"))
+        val admin = s.users.byId(meId)!!
+        val forAi = com.health.server.care.CareText.hormones(s, admin)
+        assertFalse(forAi, forAi.contains("Estradiol"))
+        assertTrue(s.modules.meds.ownLabs(meId, 36500).none { it.ref != null })
+        val digest = s.hormones.digest(meId, s.profiles.get(meId), java.time.LocalDate.of(2000, 1, 1), java.time.LocalDate.of(2100, 1, 1)).toString()
+        assertFalse(digest, digest.contains("Estradiol"))
         // Without signing in, only the portal's way back answers.
         val nobody = noRedirects()
         assertEquals(HttpStatusCode.Unauthorized, nobody.get("/api/records").status)

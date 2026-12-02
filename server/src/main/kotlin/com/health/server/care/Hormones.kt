@@ -9,6 +9,7 @@ import com.health.api.HormoneSettings
 import com.health.api.HormonesToday
 import com.health.api.Insight
 import com.health.api.LabResult
+import com.health.server.modules.fromRecord
 import com.health.api.LabSeries
 import com.health.api.LabTarget
 import com.health.api.Medication
@@ -111,11 +112,15 @@ class HormonesService(
 
     // ---- The overview ----
 
-    suspend fun overview(userId: String): HormoneOverview {
+    /**
+     * [records]: with the labs from a connected medical record. Only for the person themself: never
+     * through a share, to a connector link or the assistant, or in an email.
+     */
+    suspend fun overview(userId: String, records: Boolean = true): HormoneOverview {
         val settings = settings(userId)
         val list = meds.list(userId, all = true).filter { it.hormone }.sortedByDescending { it.active }
         val changes = changes(userId)
-        val labs = meds.labs(userId, 36500)
+        val labs = if (records) meds.labs(userId, 36500) else meds.ownLabs(userId, 36500)
         val doseDays = if (list.any { it.startedOn == null }) firstDoses(userId, list) else emptyMap()
         val hormoneMeds = list.map { m ->
             val mine = changes.filter { it.medicationId == m.id }
@@ -144,7 +149,9 @@ class HormonesService(
         val settings = settings(userId)
         val labs = meds.labs(userId, 36500)
         if (list.isEmpty() && labs.isEmpty()) return null to emptyList()
-        val series = series(labs, settings.targets)
+        // Today is shared and read by connector links: a medical record's results never say themselves
+        // there (only when labs were last taken counts, for when they're next due).
+        val series = series(labs.filterNot { it.fromRecord }, settings.targets)
         val out = outOfRange(series)
         val due = nextLabsDue(labs, settings, date)
         val insights = mutableListOf<Pair<Int, Insight>>()
@@ -170,7 +177,8 @@ class HormonesService(
     // ---- Hooks ----
 
     override suspend fun digest(userId: String, profile: Profile, from: LocalDate, to: LocalDate): DigestSection? {
-        val o = overview(userId)
+        // A digest goes out by email: a medical record's results stay on the server.
+        val o = overview(userId, records = false)
         if (o.medications.isEmpty()) return null
         val days = Days(Days.zoneOf(profile.timezone))
         val lines = mutableListOf<String>()

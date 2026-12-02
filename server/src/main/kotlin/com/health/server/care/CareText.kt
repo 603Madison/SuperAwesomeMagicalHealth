@@ -11,7 +11,8 @@ object CareText {
     private fun time(days: Days, ms: Long) = Instant.ofEpochMilli(ms).atZone(days.zone).let { "%s %02d:%02d".format(it.toLocalDate(), it.hour, it.minute) }
 
     suspend fun hormones(services: Services, user: User): String = buildString {
-        val o = services.hormones.overview(user.id)
+        // For connector links and the assistant: never a medical record's results.
+        val o = services.hormones.overview(user.id, records = false)
         if (o.medications.isEmpty() && o.labs.isEmpty()) {
             append("No hormone medications or lab results yet. (Medications are marked as part of hormone therapy in the Medications page.)")
             return@buildString

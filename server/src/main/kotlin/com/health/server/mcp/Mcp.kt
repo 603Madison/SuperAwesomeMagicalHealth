@@ -1583,7 +1583,8 @@ class McpServer(private val services: Services) {
         day.extra.forEach { e -> appendLine("  extra: ${list.firstOrNull { it.id == e.medicationId }?.name ?: "?"} at ${formatTime(days, e.at)}") }
         day.adherence7d?.let { appendLine("Taken $it% of scheduled doses over the last 7 days.") }
         day.lowStock.forEach { appendLine("Running low: ${it.name} (${it.stock} left)") }
-        val labs = meds.labs(user.id, 3650)
+        // Never a medical record's results: they aren't offered to connector links or the assistant.
+        val labs = meds.ownLabs(user.id, 3650)
         if (labs.isNotEmpty()) {
             appendLine("Lab results:")
             labs.groupBy { it.name }.forEach { (name, results) ->
