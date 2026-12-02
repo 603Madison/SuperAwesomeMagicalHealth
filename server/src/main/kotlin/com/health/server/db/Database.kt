@@ -72,6 +72,33 @@ class Database private constructor(private val connection: Connection, onDisk: B
         }
     }
 
+    /**
+     * [vacuumInto], with [before] read in the same turn on the connection: nothing can be written
+     * between them, so what it reads (the change log's last number) matches the copy exactly.
+     */
+    suspend fun <T> vacuumIntoAfter(target: String, before: Tx.() -> T): T = withContext(dispatcher) {
+        synchronized(connection) {
+            val read = blockingTx(before)
+            connection.createStatement().use { it.execute("VACUUM INTO '${target.replace("'", "''")}'") }
+            read
+        }
+    }
+
+    /**
+     * Runs [block] in a transaction with the database at [uri] attached as [alias] (attaching can't
+     * happen inside a transaction), detached again afterwards: for a standby taking its main's copy.
+     */
+    suspend fun <T> withAttached(uri: String, alias: String, block: Tx.() -> T): T = withContext(dispatcher) {
+        synchronized(connection) {
+            connection.prepareStatement("ATTACH DATABASE ? AS $alias").use { it.setString(1, uri); it.execute() }
+            try {
+                blockingTx(block)
+            } finally {
+                connection.createStatement().use { it.execute("DETACH DATABASE $alias") }
+            }
+        }
+    }
+
     override fun close() = connection.close()
 
     companion object {

@@ -178,7 +178,10 @@ class KeyMigration(private val services: Services) {
                 for ((name, part) in listOf(file to "image", thumb to "thumb")) {
                     val target = File(folder, name)
                     val result = withContext(Dispatchers.IO) { resealFile(userId, target, "photo:$userId:$id:$part", toPersonal, personal) }
-                    if (result == null) stuck++ else if (result) changed++
+                    if (result == null) stuck++ else if (result) {
+                        changed++
+                        services.ha.fileChanged(listOf(services.photos.pathOf(userId, name)))
+                    }
                 }
             }
             afterBatch()

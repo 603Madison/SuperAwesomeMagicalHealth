@@ -26,6 +26,7 @@ class PrivacyStore(private val settings: UserSettingsStore) {
 
     suspend fun set(userId: String, path: DataPath, paused: Boolean) {
         if (path == DataPath.SIGN_IN) throw ApiError.badRequest("Signing in can't be paused: it's how you get in")
+        if (path == DataPath.OTHER_SERVER) throw ApiError.badRequest("Your other server can't be paused for one person: it's this server's own copy, kept by its admin")
         val now = paused(userId).let { if (paused) it + path else it - path }
         if (now.isEmpty()) settings.delete(userId, KEY) else settings.put(userId, KEY, now.map { it.name }.sorted(), ListSerializer(serializer<String>()))
     }
@@ -175,6 +176,17 @@ class PrivacyService(private val services: Services) {
                 whenSent = "Each time Home Assistant checks in",
                 state = state(DataPath.HOME_ASSISTANT, integrationKeys > 0), count = integrationKeys, setUp = "settings.integrations",
             ),
+            // High availability: the owner's own second server holds a copy of everything, kept the same way.
+            services.ha.local.takeIf { it.role != com.health.api.HaRole.ALONE }?.let { ha ->
+                val other = if (ha.role == com.health.api.HaRole.MAIN) "standby" else "main"
+                DataDestination(
+                    DataPath.OTHER_SERVER, "Your other server ($other)", "This server's own $other, run by the same admin",
+                    hosts = listOfNotNull(ha.peerUrl?.let(::hostOf)),
+                    what = "Everything, kept the same way: sealed parts stay sealed (with your own key where you have one), and its copy is encrypted on its disk with the same key as this one. Only these two servers ever hold it.",
+                    whenSent = "Within seconds of each change, so it can take over if this server stops",
+                    state = DataPathState.ON, pausable = false,
+                )
+            },
             server.oidc.takeIf { it.enabled && user.oidc }?.let { oidc ->
                 DataDestination(
                     DataPath.SIGN_IN, "Signing in", "The sign-in service this server uses",
@@ -189,6 +201,7 @@ class PrivacyService(private val services: Services) {
         // list kept here sends nothing, and signing in sends nothing about the person. A paused one
         // stays listed whatever it is, so it can be turned back on.
         val staysHere = setOfNotNull(DataPath.SHARES, DataPath.SIGN_IN, DataPath.USDA_FOODS.takeIf { usdaHere })
+        // Listed though it's the owner's own (it can't be paused per person, which it says).
         val out = destinations.filter { it.state == DataPathState.PAUSED || (it.state == DataPathState.ON && it.path !in staysHere) }
         return DataMap(out, NOTE, ADMINS)
     }

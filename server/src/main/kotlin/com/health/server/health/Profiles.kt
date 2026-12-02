@@ -23,6 +23,11 @@ class ProfileStore(private val db: Database, private val clock: () -> Long = Sys
         decode(one("SELECT data FROM profiles WHERE user_id = ?", userId) { it.string("data") }).also { kept[userId] = it }
     }
 
+    /** Read again next time: changed underneath (a standby copying its main); null: everyone's. */
+    fun forget(userId: String? = null) {
+        if (userId == null) kept.clear() else kept.remove(userId)
+    }
+
     suspend fun put(userId: String, profile: Profile): Profile {
         val clean = validated(profile)
         val data = ApiJson.encodeToString(Profile.serializer(), clean)

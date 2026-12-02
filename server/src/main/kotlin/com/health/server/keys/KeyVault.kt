@@ -63,6 +63,16 @@ class KeyVault(private val db: Database, private val clock: () -> Long, val cach
         if (row == null) rows.remove(userId) else rows[userId] = row
     }
 
+    /**
+     * Reads every row again: the table was replaced underneath (a standby taking its main's copy).
+     * A row that went is dropped only after the new ones are in, so nobody is ever without theirs.
+     */
+    suspend fun reloadAll() {
+        val fresh = db.tx { query("SELECT * FROM user_keys") { toRow(it) } }.associateBy { it.userId }
+        rows.putAll(fresh)
+        rows.keys.filter { it !in fresh }.forEach { rows.remove(it) }
+    }
+
     // ---- The data key in memory, for background work ----
 
     private class Cached(val dek: ByteArray, @Volatile var lastUsed: Long)

@@ -68,8 +68,11 @@ private fun serve(config: ServerConfig) {
     services.usdaLocal.start()
     // Shreds the unencrypted copy of the database from before encryption, once it's due.
     services.atRest.start()
+    // High availability: a standby copies its main; a main checks on its standby.
+    services.ha.start()
     Runtime.getRuntime().addShutdownHook(
         Thread {
+            services.ha.stop()
             services.platform.scheduler.stop()
             services.autoBackups.stop()
             services.usdaLocal.stop()

@@ -36,6 +36,11 @@ class Scheduler(private val services: Services) {
     var lastSent: Int = 0
         private set
 
+    /** When a round last found this server a standby, and ran nothing. */
+    @Volatile
+    var skippedAt: Long? = null
+        private set
+
     /** Webhook calls go out in the background (they retry); tests wait for them instead. */
     var webhooksInBackground = true
 
@@ -64,6 +69,12 @@ class Scheduler(private val services: Services) {
 
     /** One round, as of [now]: returns how many reminders went out. */
     suspend fun tick(now: Long): Int {
+        // Only the main runs scheduled jobs (a standby would send everything twice); a standby only lets keys in memory go when due.
+        if (!services.ha.runsJobs) {
+            step("Keys in memory") { services.keys.tick() }
+            skippedAt = now
+            return 0
+        }
         var sent = 0
         for (user in services.users.list()) {
             if (user.disabled) continue

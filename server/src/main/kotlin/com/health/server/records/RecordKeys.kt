@@ -66,6 +66,11 @@ class RecordKeys(
             .onFailure { log.warn("The medical records keys couldn't be opened: a new key will be made") }.getOrNull()
     }.orEmpty().also { cached = it }
 
+    /** Read again next time (a standby copying its main). */
+    fun forget() {
+        cached = null
+    }
+
     private suspend fun save(keys: List<Key>) {
         db.tx { update("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", setting, box.seal(StoredJson.encodeToString(Stored.serializer(), Stored(keys)), setting)) }
         cached = keys

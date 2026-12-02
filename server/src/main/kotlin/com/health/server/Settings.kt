@@ -145,14 +145,23 @@ class SettingsStore(private val db: Database, private val secrets: SecretBox) {
     @Volatile
     private var cached: ServerSettings? = null
 
-    suspend fun get(): ServerSettings = cached ?: load().also { cached = it }
+    suspend fun get(): ServerSettings = overlay(cached ?: load().also { cached = it })
+
+    /** A paired server's own address over the one copied from the other (ha/HaService.kt). */
+    @Volatile
+    var overlay: (ServerSettings) -> ServerSettings = { it }
+
+    /** Read again next time: the row was changed underneath (a standby copying its main). */
+    fun forget() {
+        cached = null
+    }
 
     private suspend fun load(): ServerSettings = db.tx {
         one("SELECT value FROM settings WHERE key = 'server'") { it.string("value") }
     }?.let { runCatching { SettingsJson.decodeFromString<ServerSettings>(it) }.getOrNull() } ?: ServerSettings()
 
     suspend fun update(transform: (ServerSettings) -> ServerSettings): ServerSettings {
-        val next = transform(get())
+        val next = transform(cached ?: load())
         db.tx { update("INSERT OR REPLACE INTO settings (key, value) VALUES ('server', ?)", SettingsJson.encodeToString(next)) }
         cached = next
         return next

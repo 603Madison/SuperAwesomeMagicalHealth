@@ -3,7 +3,7 @@ package com.health.server
 import io.ktor.http.HttpStatusCode
 
 /** An error to show the person: [message] is safe to send to them as it is. */
-class ApiError(val status: HttpStatusCode, message: String) : Exception(message) {
+class ApiError(val status: HttpStatusCode, message: String, val code: String? = null) : Exception(message) {
     companion object {
         fun badRequest(message: String) = ApiError(HttpStatusCode.BadRequest, message)
         fun unauthorized(message: String = "Sign in first") = ApiError(HttpStatusCode.Unauthorized, message)

@@ -96,6 +96,17 @@ class Backups(
             db.vacuumInto(DatabaseCipher.uri(file, key))
             val schema = withContext(Dispatchers.IO) {
                 DatabaseCipher.connectChecked(file.path, key).use { copy ->
+                    // A pairing (high availability) belongs to the running server, not to a backup: a restored
+                    // copy starts on its own, and is paired again by hand if wanted.
+                    copy.createStatement().use { s ->
+                        val triggers = s.executeQuery("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'repl\\_%' ESCAPE '\\'").use { r ->
+                            buildList { while (r.next()) add(r.getString(1)) }
+                        }
+                        triggers.forEach { s.execute("DROP TRIGGER IF EXISTS \"${it.replace("\"", "\"\"")}\"") }
+                        for (table in listOf("repl_log", "repl_state", "repl_files")) {
+                            if (s.executeQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '$table'").use { it.next() }) s.execute("DELETE FROM $table")
+                        }
+                    }
                     val check = copy.createStatement().use { s -> s.executeQuery("PRAGMA quick_check").use { r -> r.next(); r.getString(1) } }
                     if (check != "ok") throw ApiError.conflict("The database's copy didn't pass SQLite's check, so no backup was made")
                     copy.createStatement().use { s -> s.executeQuery("PRAGMA user_version").use { r -> r.next(); r.getLong(1) } }

@@ -217,7 +217,11 @@ class DayService(
     val cacheHits = java.util.concurrent.atomic.AtomicLong()
     val cacheMisses = java.util.concurrent.atomic.AtomicLong()
 
-    private fun generation(userId: String): Long = generations[userId] ?: 0L
+    private fun generation(userId: String): Long = (generations[userId] ?: 0L) + (everyone shl 32)
+
+    /** Raised when everyone's days are worked out again (a standby taking its main's whole copy). */
+    @Volatile
+    private var everyone = 0L
 
     private fun bump(userId: String) {
         generations.merge(userId, 1L, Long::plus)
@@ -243,6 +247,12 @@ class DayService(
     suspend fun changedAll(userId: String) = db.tx {
         bump(userId)
         update("DELETE FROM day_cache WHERE user_id = ?", userId)
+    }
+
+    /** Everyone's days are worked out again (high availability: the data was replaced underneath). */
+    suspend fun changedEveryone() = db.tx {
+        everyone++
+        update("DELETE FROM day_cache")
     }
 
     // ---- Stats ----

@@ -37,6 +37,12 @@ class PhotoService(
     private val records: Records,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** Names changed files in the change log of the transaction (a main of a pair: ha/HaService.journal). */
+    var journal: (com.health.server.db.Tx, List<String>) -> Unit = { _, _ -> }
+
+    /** A file's path in the data folder, as the change log names it. */
+    fun pathOf(userId: String, name: String) = "photos/${safe(userId)}/$name"
+
     /** Set once transition exists, for how long someone had been on hormones when a photo was taken. */
     var transition: TransitionService? = null
 
@@ -67,6 +73,7 @@ class PhotoService(
                     id, userId, date.toString(), clean.at, file, thumb, processed.jpeg.size.toLong(),
                     box.seal(userId, ApiJson.encodeToString(Photo.serializer(), stored), context(userId, id, "meta")), clock(),
                 )
+                journal(this, listOf(pathOf(userId, file), pathOf(userId, thumb)))
             }
         } catch (e: Exception) {
             File(dir, file).delete()
@@ -117,7 +124,10 @@ class PhotoService(
     suspend fun delete(userId: String, id: String) {
         val row = db.tx {
             val r = one("SELECT file, thumb FROM photos WHERE id = ? AND user_id = ?", id, userId) { it.string("file") to it.string("thumb") }
-            if (r != null) update("DELETE FROM photos WHERE id = ? AND user_id = ?", id, userId)
+            if (r != null) {
+                update("DELETE FROM photos WHERE id = ? AND user_id = ?", id, userId)
+                journal(this, listOf(pathOf(userId, r.first), pathOf(userId, r.second)))
+            }
             r
         } ?: throw ApiError.notFound("No such photo")
         withContext(Dispatchers.IO) {
@@ -127,8 +137,9 @@ class PhotoService(
     }
 
     /** When an account is deleted: its photos' files (the rows go with the account). */
-    fun deleteAll(userId: String) {
-        folder(userId).deleteRecursively()
+    suspend fun deleteAll(userId: String) {
+        withContext(Dispatchers.IO) { folder(userId).deleteRecursively() }
+        db.tx { journal(this, listOf("photos/${safe(userId)}/")) }
     }
 
     private suspend fun rows(userId: String, from: String): List<Photo> {

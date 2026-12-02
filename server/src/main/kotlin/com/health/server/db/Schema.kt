@@ -523,7 +523,32 @@ object Schema {
         );
         CREATE INDEX key_requests_user ON key_requests(user_id, kind);
         """,
+        // High availability (ha/): each server's own, never copied. The main's change log (filled by
+        // triggers made at start for every replicated table, only while this server is a main), what
+        // this server is in the pairing, and the photo files a standby has fetched from its main.
+        """
+        CREATE TABLE repl_log (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            tbl TEXT NOT NULL,
+            pk TEXT NOT NULL,
+            op TEXT NOT NULL,
+            row TEXT,
+            at INTEGER NOT NULL
+        );
+        CREATE TABLE repl_state (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        CREATE TABLE repl_files (
+            path TEXT PRIMARY KEY,
+            size INTEGER NOT NULL,
+            mtime INTEGER NOT NULL
+        );
+        """,
     )
+
+    /** The schema version this server's migrations make. */
+    val version: Int get() = migrations.size
 
     fun migrate(db: Database) = db.blockingTx {
         val current = long("PRAGMA user_version").toInt()

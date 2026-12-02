@@ -8,6 +8,8 @@ import com.health.server.auth.authRoutes
 import com.health.server.auth.onHttps
 import io.ktor.server.application.call
 import com.health.server.keys.keyRoutes
+import com.health.server.ha.haGuard
+import com.health.server.ha.haRoutes
 import com.health.server.auth.resolvedPrincipal
 import com.health.server.food.foodRoutes
 import com.health.server.food.usdaLocalRoutes
@@ -73,6 +75,8 @@ fun bodyLimitFor(path: String): Long = when {
     path == "/api/photos" || path == "/api/ai/food-photo" -> com.health.server.photos.Images.MAX_BYTES + 1024L * 1024
     path == "/api/ai/portion" -> 2L * com.health.server.photos.Images.MAX_BYTES + 1024L * 1024
     path == "/api/ingest" -> 32L * 1024 * 1024
+    // An old main's changes from while it was cut off, sent in batches.
+    path == "/api/replication/reconcile" -> 256L * 1024 * 1024
     else -> 4L * 1024 * 1024
 }
 
@@ -169,6 +173,8 @@ fun Application.module(services: Services) {
     if (services.config.trustProxy) install(XForwardedHeaders)
     // HTTPS only (noted, or sent to HTTPS and refused once it's on), before anything else reads the request (security/Transport.kt).
     httpsOnly(services)
+    // High availability: role and term on every answer; a standby refuses changes (409 "standby").
+    haGuard(services)
     install(DefaultHeaders) {
         SECURITY_HEADERS.forEach { (name, value) -> header(name, value) }
     }
@@ -204,7 +210,7 @@ fun Application.module(services: Services) {
         filter { call -> call.request.path().startsWith("/api/") && call.request.path() != "/api/health" }
     }
     install(StatusPages) {
-        exception<ApiError> { call, error -> call.respond(error.status, ErrorBody(error.message ?: "Error")) }
+        exception<ApiError> { call, error -> call.respond(error.status, ErrorBody(error.message ?: "Error", error.code)) }
         // Sealed data whose owner's own key isn't in hand: this sign-in isn't approved yet, or a viewer has no key for it.
         exception<com.health.server.keys.KeyLocked> { call, error ->
             val viewer = call.request.headers[com.health.server.care.SharedView.HEADER] != null &&
@@ -254,6 +260,7 @@ fun Application.module(services: Services) {
         claimsRoutes(services)
         securityRoutes(services)
         keyRoutes(services)
+        haRoutes(services)
         route("/api/{...}") {
             handle { call.respond(HttpStatusCode.NotFound, ErrorBody("No such API")) }
         }

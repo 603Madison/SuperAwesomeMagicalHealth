@@ -26,6 +26,11 @@ class AiStore(private val db: Database, private val box: SecretBox, private val 
         one("SELECT value FROM settings WHERE key = 'ai'") { it.string("value") }
     }?.let { runCatching { ApiJson.decodeFromString(AiSettings.serializer(), it) }.getOrNull() }.let { it ?: AiSettings() }.also { cached = it }
 
+    /** Read again next time (a standby copying its main). */
+    fun forget() {
+        cached = null
+    }
+
     suspend fun saveSettings(settings: AiSettings): AiSettings {
         val stored = settings.copy(hasKey = false)
         db.tx { update("INSERT OR REPLACE INTO settings (key, value) VALUES ('ai', ?)", ApiJson.encodeToString(AiSettings.serializer(), stored)) }

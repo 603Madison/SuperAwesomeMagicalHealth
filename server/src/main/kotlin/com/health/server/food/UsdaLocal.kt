@@ -370,6 +370,9 @@ class UsdaLocal(
 
     // ---- The monthly check
 
+    /** Whether this server runs scheduled jobs (not a standby: ha/HaService.kt). */
+    var active: () -> Boolean = { true }
+
     /** Runs [tick] each hour, from start-up. */
     fun start(): Job = scope.launch {
         tmp.deleteRecursively()
@@ -394,6 +397,7 @@ class UsdaLocal(
      * Returns whether a newer release was swapped in.
      */
     suspend fun tick(now: Long): Boolean {
+        if (!active()) return false
         val choice = settings.get().usdaLocal
         if (!choice.use || !settings.get().usdaFoods) return false
         val saved = saved()

@@ -85,6 +85,12 @@ class Services(
         s.onRevoked = { userId -> vault.forget(userId) }
     }
     val settings = SettingsStore(db, box)
+
+    /**
+     * High availability (ha/): this server's part in a main and standby pair, if it's in one. Made
+     * early: on a main it makes the change log's triggers, before anything writes.
+     */
+    val ha = com.health.server.ha.HaService(this)
     val oidc = OidcClient(http, clock)
     val pending = PendingLogins(clock)
     /**
@@ -135,7 +141,7 @@ class Services(
         config.dataDir, db, settings, http, clock, usdaDownloadsUrl,
         loopback = { config.outboundLoopback },
         freeSpace = usdaFreeSpace ?: { config.dataDir.usableSpace },
-    )
+    ).also { it.active = { ha.runsJobs } }
     /** Searches and barcodes: USDA, and Open Food Facts as the fallback where it's switched on. */
     val foodFinder = com.health.server.food.FoodFinder(this)
     val foods = FoodStore(db, clock)
@@ -181,7 +187,11 @@ class Services(
     // Autism & ADHD, transition and progress photos (neuro/, transition/, photos/).
     val neuro = com.health.server.neuro.NeuroService(entries, userSettings, profiles, days, modules.cycle, clock, energyShown = { conditions.shows(it, com.health.api.Fields.NEURO_ENERGY) }, meds = modules.meds, foods = foods, records = records)
     val transition = com.health.server.transition.TransitionService(entries, userSettings, profiles, hormones, records, clock)
-    val photos = com.health.server.photos.PhotoService(db, personal, config.dataDir, profiles, records, clock).also { it.transition = transition }
+    val photos = com.health.server.photos.PhotoService(db, personal, config.dataDir, profiles, records, clock).also {
+        it.transition = transition
+        // A main names each photo file that changed in its change log, for the standby to fetch.
+        it.journal = ha::journal
+    }
     init {
         days.parts += com.health.server.neuro.NeuroTransitionDay(neuro, transition)
     }
@@ -269,6 +279,7 @@ class Services(
     val autoBackups: com.health.server.db.AutoBackups by lazy { com.health.server.db.AutoBackups(config.dataDir, db, backups, version, clock) }
 
     override fun close() {
+        ha.stop()
         // Every data key in memory is wiped.
         keys.close()
         usdaLocal.local.close()

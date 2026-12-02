@@ -185,6 +185,11 @@ class PushService(
     @Volatile
     private var cachedKeys: KeyPair? = null
 
+    /** Read again next time (a standby copying its main). */
+    fun forgetKeys() {
+        cachedKeys = null
+    }
+
     /** The server's VAPID keys: made the first time they're needed, then kept (the private one sealed). */
     suspend fun keys(): KeyPair = cachedKeys ?: db.tx {
         val public = one("SELECT value FROM settings WHERE key = 'vapid.public'") { it.string("value") }
