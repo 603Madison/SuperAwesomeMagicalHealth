@@ -152,4 +152,9 @@ class Row(private val results: ResultSet) {
     fun bool(column: String): Boolean = results.getInt(column) != 0
     fun double(column: String): Double = results.getDouble(column)
     fun doubleOrNull(column: String): Double? = results.getDouble(column).takeUnless { results.wasNull() }
+
+    // By position (1 is the first column): for queries that read many rows, where finding each column by name adds up.
+    fun string(position: Int): String = results.getString(position)
+    fun longOrNull(position: Int): Long? = results.getLong(position).takeUnless { results.wasNull() }
+    fun double(position: Int): Double = results.getDouble(position)
 }

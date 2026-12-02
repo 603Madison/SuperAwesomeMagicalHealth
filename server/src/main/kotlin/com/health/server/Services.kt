@@ -90,7 +90,7 @@ class Services(
     )
     val profiles = ProfileStore(db, clock)
     val devices = DeviceStore(db, clock)
-    val records = Records(db, clock)
+    val records = Records(db, clock, samplesChanged = devices::samplesChanged)
     val recent = com.health.server.health.RecentService(records, devices, clock)
     val compare = com.health.server.health.CompareService(records, devices, profiles, clock)
     val checkIns = CheckInStore(db)

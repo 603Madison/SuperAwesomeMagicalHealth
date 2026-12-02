@@ -595,7 +595,7 @@ class DayService(
 
     /** A metric's readings over [from, to), thinned to about [points] for a chart. */
     suspend fun series(userId: String, metric: Metric, from: Long, to: Long, points: Int = 400): List<Point> {
-        val raw = records.samples(userId, from, to, listOf(metric)).map { Point(it.start, it.value) }
+        val raw = records.points(userId, metric, from, to)
         if (raw.size <= points) return raw
         val width = ((to - from) / points).coerceAtLeast(60_000)
         return if (metric.aggregation == Aggregation.SUM) {
@@ -660,6 +660,15 @@ class DayService(
                 out += StressWindow(from, hr, avg(Metric.HRV), device)
             }
             return out
+        }
+
+        /**
+         * [sessions]' summaries, each from its own heart rate and HRV among the readings that start in
+         * [from, to): read night by night, not every reading over the weeks between them.
+         */
+        suspend fun nights(records: Records, userId: String, sessions: List<SleepSession>, from: Long, to: Long): List<SleepSummary> {
+            val readings = records.samplesDuring(userId, sessions.map { maxOf(it.start, from)..minOf(it.end, to - 1) }, listOf(Metric.HEART_RATE, Metric.HRV))
+            return sessions.mapIndexed { i, s -> summarize(s, readings[i]) }
         }
 
         /** Active calories on recent days with any, for estimating what's burned. */

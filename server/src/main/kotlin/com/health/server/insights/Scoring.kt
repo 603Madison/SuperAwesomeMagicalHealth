@@ -272,7 +272,8 @@ object Scoring {
 
     fun median(values: List<Double>): Double? {
         if (values.isEmpty()) return null
-        val sorted = values.sorted()
+        // Sorted as plain doubles (the same order as sorting the list, without boxing): trends take hundreds of these.
+        val sorted = values.toDoubleArray().also { it.sort() }
         val mid = sorted.size / 2
         return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2
     }

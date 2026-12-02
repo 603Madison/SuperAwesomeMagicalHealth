@@ -51,7 +51,9 @@ class VitalsService(
             }
         }
         // Samples (from Health Connect, or entered as measurements): systolic and diastolic at the same moment.
-        val samples = records.samples(userId, from, to, listOf(Metric.BLOOD_PRESSURE_SYSTOLIC, Metric.BLOOD_PRESSURE_DIASTOLIC, Metric.HEART_RATE))
+        // The pulse is a heart rate at the very moment of a systolic reading: only those are read, not every heart rate in the span.
+        val pressures = records.samples(userId, from, to, listOf(Metric.BLOOD_PRESSURE_SYSTOLIC, Metric.BLOOD_PRESSURE_DIASTOLIC))
+        val samples = pressures + records.samplesAt(userId, Metric.HEART_RATE, pressures.filter { it.metric == Metric.BLOOD_PRESSURE_SYSTOLIC }.map { it.start })
         val paired = samples.filter { it.metric == Metric.BLOOD_PRESSURE_SYSTOLIC }.mapNotNull { sys ->
             val dia = samples.firstOrNull { it.metric == Metric.BLOOD_PRESSURE_DIASTOLIC && it.deviceId == sys.deviceId && kotlin.math.abs(it.start - sys.start) <= 60_000 }
                 ?: return@mapNotNull null

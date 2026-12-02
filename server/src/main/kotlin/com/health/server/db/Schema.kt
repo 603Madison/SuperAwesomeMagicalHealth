@@ -460,6 +460,11 @@ object Schema {
         CREATE INDEX access_events_user ON access_events(user_id, at);
         CREATE UNIQUE INDEX access_events_day ON access_events(user_id, day_key) WHERE day_key IS NOT NULL;
         """,
+        // Performance (docs/performance.md): a day's readings of every kind, found by when they were
+        // taken. Without it, working out a day read every reading the person ever had.
+        """
+        CREATE INDEX samples_user_start ON samples(user_id, start);
+        """,
     )
 
     fun migrate(db: Database) = db.blockingTx {
