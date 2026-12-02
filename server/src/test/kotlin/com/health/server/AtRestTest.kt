@@ -432,6 +432,42 @@ class AtRestTest {
         val wrong = assertThrows(StartupError::class.java) { Backups.restore(config(other), zip) }
         assertTrue(wrong.message!!, wrong.message!!.contains("different key"))
         assertFalse(File(other, "samh.db").exists())
+
+        // A crafted backup can't write outside photos/, nor more than a backup would hold (a zip bomb):
+        // nothing is left behind, so a real one can still be restored after.
+        fun crafted(name: String, extra: String, bytes: Long): File = File(dir(), name).also { out ->
+            java.util.zip.ZipOutputStream(out.outputStream()).use { zout ->
+                ZipFile(zip).use { z ->
+                    z.entries().asSequence().forEach { e ->
+                        zout.putNextEntry(java.util.zip.ZipEntry(e.name))
+                        z.getInputStream(e).use { it.copyTo(zout) }
+                        zout.closeEntry()
+                    }
+                }
+                zout.putNextEntry(java.util.zip.ZipEntry(extra))
+                val chunk = ByteArray(1 shl 20)
+                var left = bytes
+                while (left > 0) {
+                    val n = minOf(left, chunk.size.toLong()).toInt()
+                    zout.write(chunk, 0, n)
+                    left -= n
+                }
+                zout.closeEntry()
+            }
+        }
+        for ((name, extra, bytes) in listOf(
+            Triple("slip.zip", "photos/../../escaped.sealed", 10L),
+            Triple("bomb.zip", "photos/abc/huge.sealed", 65L * 1024 * 1024),
+        )) {
+            val target = dir()
+            File(dir, "secret.key").copyTo(File(target, "secret.key"))
+            val refused = assertThrows(StartupError::class.java) { Backups.restore(config(target), crafted(name, extra, bytes)) }
+            assertTrue(refused.message!!, refused.message!!.contains("Nothing was changed"))
+            assertFalse(File(target, "samh.db").exists())
+            assertFalse(File(target, "photos").walkTopDown().any { it.isFile })
+            assertFalse(File(target.parentFile, "escaped.sealed").exists())
+            assertTrue(Backups.restore(config(target), zip).contains("2 photos"))
+        }
     }
 
     @Test

@@ -119,6 +119,13 @@ class Backups(
         const val DATABASE = "samh.db"
         private val PHOTO = Regex("photos/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+")
 
+        /** What a restore leaves free in the data folder, at least. */
+        private const val SPARE_BYTES = 64L * 1024 * 1024
+
+        /** A sealed photo is a picture of at most 20 MB: far more than that isn't one. */
+        private const val MAX_PHOTO_BYTES = 64L * 1024 * 1024
+        private const val MAX_PHOTOS = 1_000_000
+
         /** Which key a backup needs, without telling anything about the key. */
         fun keyId(box: SecretBox): String = box.derive("samh backup key id").copyOf(8).hex()
 
@@ -151,11 +158,34 @@ class Backups(
                 photoEntries.firstOrNull { !PHOTO.matches(it.name) || ".." in it.name }?.let {
                     throw StartupError("${zip.name} has an unexpected file in it (${it.name}). Nothing was changed.")
                 }
+                if (photoEntries.size > MAX_PHOTOS) throw StartupError("${zip.name} has more files in it than a backup would. Nothing was changed.")
+                // However big the zip says its files are: what's written is counted, so a crafted one
+                // can't fill the disk (what was written is taken away again).
+                var room = dataDir.usableSpace - SPARE_BYTES
+                fun copy(from: java.util.zip.ZipEntry, to: File, max: Long) {
+                    z.getInputStream(from).use { input ->
+                        to.outputStream().use { out ->
+                            val buffer = ByteArray(1 shl 16)
+                            var written = 0L
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                written += n
+                                room -= n
+                                if (room < 0) throw StartupError("${zip.name} holds more than there's room for in ${dataDir.path} (${from.name}). Nothing was changed.")
+                                if (written > max) throw StartupError("${zip.name} holds more than a backup would (${from.name}). Nothing was changed.")
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                }
                 val restoring = File(dataDir, "samh.db.restoring")
+                val restored = mutableListOf<File>()
+                var done = false
                 restoring.delete()
                 Shred.createPrivate(restoring)
                 try {
-                    z.getInputStream(entry).use { input -> restoring.outputStream().use { input.copyTo(it, 1 shl 16) } }
+                    copy(entry, restoring, Long.MAX_VALUE)
                     Shred.sync(restoring)
                     DatabaseCipher.connectChecked(restoring.path, keys.databaseKey).use { copy ->
                         val check = copy.createStatement().use { s -> s.executeQuery("PRAGMA integrity_check").use { r -> r.next(); r.getString(1) } }
@@ -164,17 +194,24 @@ class Backups(
                     // The photo files are sealed already: they go back as they are.
                     photoEntries.forEach { photo ->
                         val target = File(dataDir, photo.name)
+                        // Only ever inside the data folder's photos/ (the names were checked above, too).
+                        if (!target.canonicalPath.startsWith(photosDir.canonicalPath + File.separator)) {
+                            throw StartupError("${zip.name} has an unexpected file in it (${photo.name}). Nothing was changed.")
+                        }
                         target.parentFile.mkdirs()
-                        z.getInputStream(photo).use { input -> target.outputStream().use { input.copyTo(it) } }
+                        restored += target
+                        copy(photo, target, MAX_PHOTO_BYTES)
                     }
                     val photos = photoEntries.size
                     for (sidecar in files.sidecars(restoring)) sidecar.delete()
                     Files.move(restoring.toPath(), files.db.toPath(), StandardCopyOption.ATOMIC_MOVE)
                     Shred.syncFolder(dataDir)
                     log.info("Restored a backup from {} ({} photos)", Instant.ofEpochMilli(manifest.createdAt), photos)
+                    done = true
                     return "Restored the backup from ${Instant.ofEpochMilli(manifest.createdAt)} (made by server ${manifest.server}, with $photos photos) into ${dataDir.path}. Start the server."
                 } finally {
                     restoring.delete()
+                    if (!done) restored.forEach { it.delete() }
                 }
             }
         }
