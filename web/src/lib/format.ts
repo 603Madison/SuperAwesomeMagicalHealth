@@ -32,15 +32,6 @@ export function distance(m: number | undefined | null, units: Units): string {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10_000 ? 2 : 1)} km`;
 }
 
-export function height(cm: number | undefined | null, units: Units): string {
-  if (cm == null) return "–";
-  if (units === "IMPERIAL") {
-    const inches = Math.round(cm / 2.54);
-    return `${Math.floor(inches / 12)}′ ${inches % 12}″`;
-  }
-  return `${Math.round(cm)} cm`;
-}
-
 export const num = (n: number | undefined | null, digits = 0) =>
   n == null || Number.isNaN(n) ? "–" : n.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
@@ -171,14 +162,6 @@ export function when(ms: number): string {
   if (seconds < 2 * 86_400) return "yesterday";
   if (seconds < 7 * 86_400) return `${Math.floor(seconds / 86_400)} days ago`;
   return `on ${new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: seconds > 300 * 86_400 ? "numeric" : undefined })}`;
-}
-
-/** A score's word, as on the server. */
-export function scoreLabel(score: number): string {
-  if (score >= 85) return "Optimal";
-  if (score >= 70) return "Good";
-  if (score >= 60) return "Fair";
-  return "Pay attention";
 }
 
 export const WORKOUT_TYPES: { id: string; label: string }[] = [

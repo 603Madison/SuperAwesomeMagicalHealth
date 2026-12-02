@@ -12,7 +12,7 @@ import { useReadOnly } from "../lib/viewing";
 import { LineChart } from "../components/charts";
 import { MeasurementsCard } from "../components/Measurements";
 import { PitchMeter, type PitchResult } from "../components/PitchMeter";
-import { Button, Card, CardAction, DateTimeInput, Empty, ErrorNotice, Field, Modal, PageHeader, Spinner, Stat, errorToast, toast, useLoad } from "../components/ui";
+import { Button, Card, CardAction, DateTimeInput, ErrorNotice, Field, Modal, PageHeader, Spinner, Stat, errorToast, toast, useLoad } from "../components/ui";
 import { ChipPicker, OneOf, ScaleRow } from "../components/FieldKit";
 import { useArrange, type Section } from "../components/Arrange";
 import { layoutKey } from "../lib/types";
@@ -379,8 +379,4 @@ function HairDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       <Field label="When"><DateTimeInput value={h.at} onChange={(at) => setH({ ...h, at })} /></Field>
     </Modal>
   );
-}
-
-export function EmptyTransition() {
-  return <Empty icon={<Sparkles size={32} />} title="Transition">Turn on Transition in You › What you track to keep milestones, changes and moments here.</Empty>;
 }

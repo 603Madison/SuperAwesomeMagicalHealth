@@ -130,8 +130,6 @@ class SecretBox(private val key: ByteArray) {
     /** A keyed hash, for signing URLs the server hands out. */
     fun sign(text: String): String = hmac(signingKey, text.toByteArray()).copyOf(16).base64Url()
 
-    fun verifySignature(text: String, signature: String): Boolean = secureEquals(sign(text), signature)
-
     /** A separate 32-byte key for [purpose] (the database's own key), derived from the main one. */
     fun derive(purpose: String): ByteArray = hmac(key, purpose.toByteArray())
 

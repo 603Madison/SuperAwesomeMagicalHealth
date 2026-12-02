@@ -29,12 +29,12 @@ data class ServerConfig(
     val encryptDatabase: Boolean = true,
     /**
      * Take plain HTTP from anywhere (`SAMH_ALLOW_HTTP`): for development and tests only, with a
-     * warning at start. Otherwise only HTTPS is taken (security/Transport.kt), but from this machine itself.
+     * warning at start. Otherwise plain HTTP follows Admin's HTTPS only (security/Transport.kt: noted
+     * by default, refused once it's on), and is always taken from this machine itself.
      */
     val allowHttp: Boolean = false,
 ) {
     val databaseFile: File get() = File(dataDir, "samh.db")
-    val secretKeyFile: File get() = File(dataDir, "secret.key")
 
     companion object {
         fun fromEnvironment(env: Map<String, String> = System.getenv()): ServerConfig = ServerConfig(

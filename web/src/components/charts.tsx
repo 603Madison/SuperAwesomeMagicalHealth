@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { SleepStage, StageSpan } from "../lib/types";
 import { clock, hm } from "../lib/format";
 
@@ -54,37 +54,6 @@ function Tooltip({ x, y, width, children }: { x: number; y: number; width: numbe
 }
 
 // ---- Score ring ----
-
-export function ScoreRing({ score, label, color, size = 128, onClick, sub }: { score?: number; label: string; color: string; size?: number; onClick?: () => void; sub?: string }) {
-  const stroke = Math.max(8, size * 0.085);
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const [shown, setShown] = useState(0);
-  // The ring fills in when the score arrives.
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setShown(score ?? 0));
-    return () => cancelAnimationFrame(id);
-  }, [score]);
-  const body = (
-    <>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={score == null ? `${label}: not enough data yet` : `${label}: ${score}`}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ring-track)" strokeWidth={stroke} />
-        {score != null && (
-          <circle
-            cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
-            strokeDasharray={`${(c * shown) / 100} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} className="ring-arc"
-          />
-        )}
-        <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" className="ring-number" style={{ fontSize: size * 0.3 }}>
-          {score ?? "–"}
-        </text>
-      </svg>
-      <span className="ring-label"><span className="ring-key" style={{ background: color }} />{label}</span>
-      {sub && <span className="ring-sub">{sub}</span>}
-    </>
-  );
-  return onClick ? <button className="ring" onClick={onClick}>{body}</button> : <div className="ring">{body}</div>;
-}
 
 /** A score chart's floor: close enough below the lowest score that the line has room to move. */
 export function scoreFloor(values: (number | null | undefined)[]): number {
@@ -605,35 +574,6 @@ export function StageLegend({ deep, rem, light, awake }: { deep: number; rem: nu
 }
 
 // ---- Sparkline and meters ----
-
-/** A small line of recent values, the latest marked. */
-export function Sparkline({ values, color = "var(--c1)", height = 36, label }: { values: (number | null)[]; color?: string; height?: number; label: string }) {
-  const [ref, width] = useWidth();
-  const known = values.filter((v): v is number => v != null);
-  if (known.length < 2) return <div ref={ref} style={{ height }} />;
-  const lo = Math.min(...known);
-  const hi = Math.max(...known);
-  const sx = (i: number) => 4 + (i / Math.max(1, values.length - 1)) * (width - 8);
-  const sy = (v: number) => 4 + (height - 8) * (hi === lo ? 0.5 : 1 - (v - lo) / (hi - lo));
-  let d = "";
-  let pen = false;
-  values.forEach((v, i) => {
-    if (v == null) { pen = false; return; }
-    d += `${pen ? "L" : "M"}${sx(i).toFixed(1)},${sy(v).toFixed(1)}`;
-    pen = true;
-  });
-  const lastIndex = values.map((v, i) => (v != null ? i : -1)).filter((i) => i >= 0).pop()!;
-  return (
-    <div ref={ref} style={{ height }} className="sparkline">
-      {width > 0 && (
-        <svg width={width} height={height} role="img" aria-label={label}>
-          <path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx={sx(lastIndex)} cy={sy(values[lastIndex]!)} r={4} fill={color} stroke="var(--chart-surface)" strokeWidth={2} />
-        </svg>
-      )}
-    </div>
-  );
-}
 
 /** How far towards a target: a rounded bar, its track a quieter step of the same colour. */
 export function Meter({ value, max, color = "var(--c1)", label, over = false }: { value: number; max: number; color?: string; label: string; over?: boolean }) {

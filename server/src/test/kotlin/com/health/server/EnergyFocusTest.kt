@@ -71,7 +71,7 @@ class EnergyFocusTest {
     fun `best hours, the medication's curve, and what goes with better energy and focus`() {
         val r = EnergyPatterns.analyse(weeks())
         assertTrue(r.enough)
-        assertEquals(9 to 12, r.bestFocus!!.from to r.bestFocus!!.to)
+        assertEquals(9 to 12, r.bestFocus!!.from to r.bestFocus.to)
         assertEquals("Your focus is usually best 9 AM – noon: a good time for whatever needs it most.", r.summary.first())
         assertTrue(r.summary.toString(), r.summary.any { it == "Your energy tends to dip 3 – 6 PM." })
         // Hours since the first dose: best soon after, lower later.

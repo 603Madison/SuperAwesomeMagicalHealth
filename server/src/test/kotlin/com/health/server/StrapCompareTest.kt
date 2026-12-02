@@ -67,7 +67,7 @@ class StrapCompareTest {
         assertTrue(line.drop(6).all { it.v == 60.0 })
         val heart = Combine.heart(ringHeart + strapHeart, devices, null)
         assertEquals(63.0, heart.avg!!, 1e-9)
-        assertTrue(heart.combined!!.how, heart.combined!!.how.contains("the strap where it measured"))
+        assertTrue(heart.combined!!.how, heart.combined.how.contains("the strap where it measured"))
         // Without a strap, the plain average as before.
         assertTrue(Combine.line(ringHeart + strapHeart).take(6).all { it.v == 63.0 })
     }

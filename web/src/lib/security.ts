@@ -205,11 +205,6 @@ export function historySpans(keptDays: number): { value: number; label: string }
 
 // ---- Sign out automatically ----
 
-/** The minutes each choice means (IdleSignOut.minutes); null for Off. */
-export const IDLE_MINUTES: Record<IdleSignOut, number | null> = {
-  OFF: null, MINUTES_15: 15, HOUR_1: 60, HOURS_8: 480, DAY_1: 1440, WEEK_1: 10_080,
-};
-
 /** "15 minutes", "1 hour", "8 hours", "1 day", "1 week", or "2 hours 30 minutes". */
 export function minutesText(minutes: number): string {
   if (minutes % 10_080 === 0) return `${minutes / 10_080} ${minutes === 10_080 ? "week" : "weeks"}`;

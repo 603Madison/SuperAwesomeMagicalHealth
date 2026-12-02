@@ -404,7 +404,7 @@ class ContinenceWearTest {
     // ---- The reminder ----
 
     @Test
-    fun `a change reminder comes when due, says only "Time for a check", and waits out the night`() = runBlocking {
+    fun `a change reminder comes when due, says only Time for a check, and waits out the night`() = runBlocking {
         val s = services()
         val me = s.admin()
         val c = s.modules.continence

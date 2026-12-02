@@ -3075,15 +3075,6 @@ export type TodaySection =
   | "VITALS" | "DRINKS" | "SYMPTOMS" | "HABITS" | "HORMONES" | "LIFE_STAGE" | "APPOINTMENTS" | "ACTIVITY" | "SLEEP"
   | "HEART" | "STRESS" | "FOOD" | "WATER" | "WORKOUTS" | "BODY" | "ALSO" | "DAY";
 
-/** Today's sections' names, for Arrange (TodaySection.label). */
-export const TODAY_SECTION_LABELS: Record<TodaySection, string> = {
-  SCORES: "Readiness, sleep and activity scores", UP_NEXT: "Up next", INSIGHTS: "For you", QUICK: "Quick log", MEDS: "Medications",
-  MIND: "Mind", CYCLE: "Cycle", CONTINENCE: "Bladder & bowel", SUPPLIES: "Supplies running low", NEURO: "Autism & ADHD", TRANSITION: "Transition",
-  VITALS: "Blood pressure & glucose", DRINKS: "Drinks", SYMPTOMS: "Symptoms", HABITS: "Habits", HORMONES: "Hormone therapy", LIFE_STAGE: "Life stage",
-  APPOINTMENTS: "Appointments", ACTIVITY: "Activity", SLEEP: "Sleep", HEART: "Heart", STRESS: "Stress", FOOD: "Food", WATER: "Water",
-  WORKOUTS: "Workouts", BODY: "Body", ALSO: "Also today", DAY: "Your day",
-};
-
 export type QuickAction =
   | "FOOD" | "WATER" | "MOOD" | "PERIOD" | "BLADDER" | "DOSE" | "WEIGHT" | "COFFEE" | "DRINK" | "WORKOUT" | "SLEEP"
   | "CHECK_IN" | "SYMPTOM" | "BLOOD_PRESSURE" | "GLUCOSE" | "HABIT" | "ENERGY" | "OVERLOAD" | "CALM" | "MOMENT"
@@ -3219,17 +3210,6 @@ export type AlertLevel = "URGENT" | "DOCTOR" | "WATCH";
 
 export type AlertKind =
   | "HIGH_HEART_RATE" | "LOW_HEART_RATE" | "IRREGULAR_RHYTHM" | "LOW_OXYGEN" | "OXYGEN_DIPS" | "GETTING_SICK" | "RESTING_HEART_RISE";
-
-/** Each kind's name (AlertKind.label). */
-export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
-  HIGH_HEART_RATE: "High heart rate at rest",
-  LOW_HEART_RATE: "Low heart rate",
-  IRREGULAR_RHYTHM: "Irregular heart rhythm",
-  LOW_OXYGEN: "Low blood oxygen",
-  OXYGEN_DIPS: "Blood oxygen dips at night",
-  GETTING_SICK: "Signs you may be getting ill",
-  RESTING_HEART_RISE: "Resting heart rate has stayed up",
-};
 
 /** What the person said about an alert when putting it away. */
 export type AlertFeedback = "ACTIVE" | "EXPECTED" | "DEVICE" | "DOCTOR" | "OTHER";
@@ -3402,8 +3382,6 @@ export interface DayFeed {
 /** The health record systems this server can read from; ANTHEM is an insurer (claims, not a record). */
 export type RecordProvider = "EPIC" | "ATHENA" | "ANTHEM";
 export const RECORD_PROVIDERS: Record<RecordProvider, string> = { EPIC: "Epic", ATHENA: "athenahealth", ANTHEM: "Anthem" };
-/** The providers that are insurers (RecordProvider.insurer): they bring claims (/api/claims), not a record. */
-export const INSURER_PROVIDERS: ReadonlySet<RecordProvider> = new Set<RecordProvider>(["ANTHEM"]);
 
 /** Somewhere to connect: an organization on Epic, or athenahealth's practices. */
 export interface RecordOrganization {
@@ -3481,7 +3459,6 @@ export const CLAIM_TYPES: Record<ClaimType, string> = {
 
 /** Where a claim stands. */
 export type ClaimStatus = "PAID" | "PARTLY_PAID" | "DENIED" | "PENDING";
-export const CLAIM_STATUSES: Record<ClaimStatus, string> = { PAID: "Paid", PARTLY_PAID: "Partly paid", DENIED: "Denied", PENDING: "Pending" };
 
 /** One service or item on a claim. Amounts in whole cents (US dollars). */
 export interface ClaimLine {
