@@ -1,0 +1,54 @@
+# Two SuperAwesomeMagicalHealth servers, a main and a standby (README › Two servers): to try high
+# availability on one machine. For real use, run each on its own machine (and disk) with
+# compose.yaml, and the same steps.
+#
+# 1. Start the main once, so it makes its key:   podman compose -f compose.ha.yaml up -d health-main
+# 2. Give the standby the SAME key, before its first start (never send it anywhere else):
+#      mkdir -p data-standby && cp data-main/secret.key data-standby/ && chmod 600 data-standby/secret.key
+#      podman unshare chown -R 1000:1000 data-standby     (or: sudo chown -R 1000:1000 data-standby)
+#    With SAMH_KEY_FILE, copy secret.key.sealed instead and give both the same key file.
+# 3. Start the standby:                           podman compose -f compose.ha.yaml up -d health-standby
+# 4. Put each behind HTTPS at its own address (the two only talk over HTTPS), e.g. with Caddy:
+#      health.example.com  { reverse_proxy 127.0.0.1:8090 }
+#      health2.example.com { reverse_proxy 127.0.0.1:8091 }
+# 5. Main: Admin › Server › High availability › Make this the main (a code for 10 minutes).
+#    Standby: Admin › Server › High availability › Pair as standby, with https://health.example.com
+#    and the code. Everything on the standby is replaced by the main's copy.
+services:
+  health-main:
+    image: ghcr.io/603madison/superawesomemagicalhealth:latest
+    container_name: health-main
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - ./data-main:/data:Z
+    environment:
+      SAMH_PUBLIC_URL: https://health.example.com
+      SAMH_TRUST_PROXY: "true"
+      # Both clocks must be right (NTP): requests between the servers expire after two minutes.
+      TZ: America/New_York
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 300s
+
+  health-standby:
+    image: ghcr.io/603madison/superawesomemagicalhealth:latest
+    container_name: health-standby
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8091:8080"
+    volumes:
+      # Holds only secret.key (the main's) before its first start.
+      - ./data-standby:/data:Z
+    environment:
+      SAMH_PUBLIC_URL: https://health2.example.com
+      SAMH_TRUST_PROXY: "true"
+      TZ: America/New_York
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 300s

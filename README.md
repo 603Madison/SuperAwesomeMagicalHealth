@@ -436,6 +436,69 @@ Data locked with someone's own key (Security › Lock my data with my own key) i
 it is: restored, it opens again only with one of their signed-in devices (their sign-ins are in the
 backup) or their recovery key, never with the server's key alone.
 
+### Two servers: a main and a standby (high availability)
+
+Run a second server, and it keeps a copy of everything within seconds and takes over if the first
+one stops. Nothing goes anywhere but your two servers.
+
+- **The main** takes every change. **The standby** copies each one within a few seconds, shows
+  everything (the web app says it's the standby, with a link to the main), and refuses changes:
+  the phone app makes them on the main, or keeps them until it can.
+- **If the main stops,** the standby waits (10 minutes by default; Admin › Server › High
+  availability) and then becomes the main by itself. Phones carry on with the same sign-in, and
+  everyone's own key works there too.
+- **When the old main comes back,** it hears there's a newer main (from the other server, or from a
+  phone that has seen it) and becomes the standby. If it took changes while the two couldn't reach
+  each other, those are merged into the new main first: anything missing is added, and where both
+  changed the same thing, the later change is kept. Admin › High availability lists each such
+  conflict (which table and when, nothing of anyone's).
+- **By hand,** either way: **Promote to main** on the standby, or **Make this the standby** on the
+  main (the main hands over cleanly, so nothing is left behind), **Pause**, and **Unpair**.
+- **After losing one completely,** install a fresh server with the same key and pair it as the
+  standby of the one that's left: it copies everything back (photos too). Then promote it, if you
+  want it to be the main again.
+
+**Setting it up.**
+
+1. Both servers need **the same key**, so the database, sealed data, photos and backups open on
+   either. Before the standby's first start, copy the main's `secret.key` into its empty data
+   folder (readable only by the server's user: `chmod 600`, owned by uid 1000 in the image); or,
+   if you lock the key with `SAMH_KEY_FILE`, copy `secret.key.sealed` and use the same key file.
+   The key is never sent between the servers; pairing checks they match and says what to do if
+   they don't.
+2. Put **both behind HTTPS**, each at its own address (the root of it, not a path), like
+   `https://health.example.com` and `https://health2.example.com`, and set each one's
+   `SAMH_PUBLIC_URL`. The servers only talk to each other over HTTPS. Keep both clocks right (NTP):
+   their requests to each other expire after two minutes, and merging goes by when things happened.
+3. On the main, Admin › Server › High availability › **Make this the main** shows a pairing code
+   (10 minutes, once). On the standby, **Pair as standby** with the main's address and the code.
+   **Everything on the standby is replaced by the main's.** It copies the whole database and the
+   photos (it can pick up where it left off), then keeps up.
+4. If people sign in with single sign-on, register the standby's address with your identity
+   provider too (its redirect URI is in its Admin › Server), so sign-in works after a failover.
+
+`deploy/compose.ha.yaml` runs two on one machine to try it; for real use, put them on different
+machines (and disks).
+
+**What to expect.**
+
+- Changes reach the standby within a few seconds, not instantly: if the main stops suddenly, the
+  last few seconds of changes are on it alone until it's back (then they're merged).
+- The standby only reads. Signing in works there, but changes, the AI connector and anything that
+  sends reminders wait for the main. Scheduled jobs (reminders, the weekly digest, records syncs,
+  automatic backups, USDA updates) run only on the main.
+- If both servers are running but can't reach each other for longer than the wait, both take
+  changes until they can again; then the old main's are merged as above. A change both made to the
+  same thing keeps the later one, so the other is lost (and listed). Set the wait longer, or turn
+  automatic failover off, if your network between them drops often.
+- Both must run the same version. Update the standby first: copying waits (and says so) until
+  the main is updated too, then goes on by itself.
+- USDA's food list kept on the server (`usda-foods.db`) isn't copied: download it on the standby
+  when it becomes the main (Admin › Food search). Each server keeps its own backups folder.
+- Settings › Where your data goes lists "Your other server" for everyone: it holds everything,
+  kept the same way (sealed parts stay sealed, and it's encrypted on its disk). It can't be paused
+  for one person, because it's the server's own copy.
+
 ### Lost the admin password?
 
 ```bash

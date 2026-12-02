@@ -1208,6 +1208,9 @@ Assistant's state) answers that it "is paused in Settings › Where your data go
 (with access): its `hosts` are the insurer's API, and its `setUp` is `records`. Medical records'
 `HEALTH_RECORDS` counts portals alone.
 
+`OTHER_SERVER` ("Your other server") is listed while the server is paired for high availability
+(below): everything goes to it, kept the same way; it can't be paused (`pausable: false`, 400).
+
 The `note` also says that the guided meditations' voices were recorded once, ahead of time, and
 are played from this server: no voice service is ever contacted (see Meditation).
 
@@ -1362,3 +1365,98 @@ followed only to the same host over https. Each month (while `use` is on) the se
 newer release; with `autoUpdate` it downloads it too, the same way, and a failure waits for the
 next check. The copy keeps each food's name, brand, barcode, data type, serving and nutrients per
 serving, with an FTS5 index (a LIKE search where SQLite has no FTS5).
+
+## High availability
+
+Two of the owner's own servers: a **main**, which takes every change, and a **standby**, which
+copies each one within seconds and takes over when the main has been gone for the failover wait.
+Nothing goes anywhere but those two servers. Models in `shared/…/Ha.kt` (`HaRole`, `HaInfo`,
+`HaStatus`, …); the server side is `server/…/ha/`.
+
+**For the apps.**
+
+| | |
+|---|---|
+| `GET /api/ha` | No sign-in. `HaInfo` `{role: ALONE\|MAIN\|STANDBY, term, main?, servers[], readOnly}`: `servers` is both addresses (this one first), `main` where changes go. `{role: ALONE, term: 0, servers: []}` when not paired |
+
+Every `/api` (and `/mcp`) answer of a paired server carries `X-SAMH-Role` and `X-SAMH-Term`. The
+apps keep the highest term they've seen and send it back as `X-SAMH-Term` on every request: a
+main that hears of a higher term asks the other server (signed, at most every 5 seconds) and, if
+it's true, steps down at once (the request then answers 409 below). A request with a header that
+isn't confirmed is answered as usual.
+
+On a standby (and on a main for the few seconds it hands over), every change (anything but GET,
+HEAD, OPTIONS) answers **409** with `ErrorBody` `{error, code: "standby", main, term}`, except
+signing in and out (`/api/auth/login`, `login/code`, `logout`, `app/code`, `app/token`,
+`orchestrator`, `reset/check`: a sign-in made on a standby lasts there until its next whole copy,
+or for good once it's promoted), `/api/admin/ha*` and `/api/replication/*`. Reads work as on the main,
+with the same sign-ins (sessions, and each person's key wraps, are copied): a phone switches to
+`main` for changes, or keeps them in its outbox, and reads from either. MCP connector links work
+only on the main.
+
+**Admin › Server › High availability.** Admins only; each control is confirmed, and is in the
+events (with who did it) and the server's log. Nothing in it is anyone's data.
+
+| | |
+|---|---|
+| `GET /api/admin/ha` | `HaStatus`: `role`, `term`, `state` (`ALONE`, `MAIN`, `STANDBY_AWAY`, `COPYING`, `CATCHING_UP`, `IN_SYNC`, `MAIN_AWAY`, `PAUSED`, `VERSION_MISMATCH`, `RECONCILING`, `HANDING_OVER`, `PAIRING_LOST`), `problem` (plain words, when something needs the admin), `thisUrl`, `peerUrl`, `pairedAt`, `schema`, `version`, `keyId` (from the key, never the key: both servers show the same), `lastSeq` (the last change made on the main), `appliedSeq` (the last the standby has), `lagChanges`, `lagSeconds`, `lastContactAt` (the other server's last word), `logChanges` (changes kept on this server), `failoverWaitMinutes`, `autoFailover`, `failoverAt` (when this standby takes over if the main stays silent), `paused`, `copy` (`{bytes, total}` while a whole copy comes over), `filesPending`, `allowHttp`, `reports` (`HaReconcileReport`s), `events` (`HaEvent` `{at, kind, detail, by?}`) |
+| `POST /api/admin/ha/pairing-code` | On the server to be the main → `HaPairingCode` `{code, expiresAt, mainUrl}`: shown once, 10 minutes, used once (five wrong tries end it). Not on a standby (409). On a main, pairing again replaces its standby |
+| `POST /api/admin/ha/pair` | On the server to be the standby: `HaPairRequest` `{mainUrl, code, thisUrl?, confirm: true}` → `HaStatus`. **Everything on this server is replaced by the main's** (400 without `confirm`; 409 if it's paired already). `thisUrl` (how the main reaches it) defaults to its public address. 409 `key_mismatch` (different `secret.key`, with the steps), `version`, `bad_code`, `expired`, `no_code`; 502 if the main can't be reached |
+| `POST /api/admin/ha/promote` | On a standby: `HaConfirm` `{confirm: true, force?}`. The main is asked to hand over (it stops taking changes, this server copies the last of them, becomes the main with term + 1, and the old main becomes its standby, nothing to merge). If the main doesn't answer: 409 `main_unreachable`, unless `force` (then what the main took that hadn't arrived is merged when it's back). 409 until the standby has had its first whole copy |
+| `POST /api/admin/ha/make-standby` | On a main: `{confirm: true}`: the standby takes over cleanly (as promote, asked from this side); 409 if it can't be reached |
+| `POST /api/admin/ha/pause` | `HaPause` `{paused}`: on a standby, copying stops and it never takes over while paused; on a main, it hands out no changes (but stays in touch, so the standby doesn't take over) |
+| `POST /api/admin/ha/unpair` | `{confirm: true}`: both servers (the other is told) go back to being on their own, each with everything it has; the change log goes. Nothing is deleted |
+| `PUT /api/admin/ha/settings` | `HaSettingsChange` `{failoverWaitMinutes? (2–1440, 10 by default), autoFailover?}` → `HaStatus`; the other server is told, and the main's settings win |
+
+**How copying works.** On a main, a trigger on every table (made at each start and each change of
+role, from the tables as they are) writes each committed change into `repl_log` (`seq`, table,
+primary key, `I`/`U`/`D`, the row as JSON, when) in the same transaction. Tables that stay on each
+server: `repl_log`, `repl_state`, `repl_files`, `day_cache` (each server works days out itself;
+a standby clears a person's kept days as their changes arrive), and the `settings` rows
+`usda.local` and `transport.plainHttp`. The standby pulls with a long poll (`GET
+/api/replication/changes?after=<seq>&wait=…`, up to 2,000 changes or 8 MB a time), applies each
+batch in one transaction with how far it got (upsert or delete by primary key: applying twice is
+harmless), and fetches the photo files the batch names. A new standby, or one that fell behind
+what's kept, first takes a whole copy: the database `VACUUM INTO` a file encrypted with the
+shared key (as backups are), as of a change number, in resumable chunks, checked (`quick_check`,
+schema), swapped in in one transaction; then every photo file. The main keeps changes until the
+standby has them, and at most 7 days. Each server's address while paired is its own (`thisUrl`
+overrides `publicUrl`).
+
+**Between the servers** (`/api/replication/*`, not for the apps). Every request is signed with
+the pair's own key (made at pairing, kept sealed on both, never shown): HMAC-SHA256 over the
+method, path and query, time, a random nonce and the body's hash (`X-SAMH-Pair`, `X-SAMH-Time`,
+`X-SAMH-Nonce`, `X-SAMH-Signature`). More than two minutes off (`clock`), a nonce seen before
+(`replay`), a wrong signature (`bad_signature`) or an unknown pairing (`unpaired`) answer 401.
+Every body, both ways, is also sealed (AES-256-GCM) with a key derived from the pair's key and the
+shared `secret.key` and bound to the request's nonce, so a proxy that ends TLS in between reads
+nothing. Pairing sends the code and a proof derived from `secret.key`; the main answers with the
+pair's key sealed under the code and `secret.key`. `secret.key` itself is never sent. Only
+`https://` addresses, unless `SAMH_ALLOW_HTTP` (development) is on. Endpoints: `hello` (key id,
+schema, version, role), `pair`, `changes`, `heartbeat` (both ways: each says its role, term and
+where it is), `copy` / `copy/{id}` / `copy/{id}/done`, `files` / `file`, `handover`, `step-down`,
+`take-over`, `reconcile`, `settings`, `unpaired`.
+
+**Failover.** Each server keeps a role and a term. A standby that has had its whole copy and hasn't
+heard from its main (no answer to its polls, and no heartbeat from the main, which sends one every
+30 seconds) for the failover wait becomes the main by itself: term + 1, its change log starting
+after the last change it copied. A main hears of a higher term from the other server's heartbeat
+(either way) or from a phone (above), and steps down: if it took no changes after the new term
+began, it simply copies on from there; if it did, those changes go to the new main to merge
+(`reconcile`), and it takes a fresh whole copy. Only the main (or a server on its own) runs
+scheduled jobs: reminders, digests, records syncs, backups, the air pressure round, USDA updates.
+
+**Merging what an old main took.** Each row's last change from the old main, in order: a row
+missing here goes in; a row only the old main changed takes its change; a row both changed (or one
+changed and the other deleted) keeps the later change by when each was made (last writer wins), and
+is a conflict in the report. Rows are matched by their primary key, or by their natural (unique) key
+where that finds one (a ring both servers registered, under different random ids; readings, whose
+row numbers mean different rows on each): ids found that way are swapped for this server's in the
+rows that follow. Rows that can't go in (their account was deleted here meanwhile) are counted as
+`skipped`. The report (`HaReconcileReport` `{at, fromTerm, changes, inserted, updated, deleted,
+unchanged, conflicts, skipped, items: [{table, theirsAt, oursAt, kept, change}]}`) has tables and
+times only.
+
+**Where your data goes.** While paired, `GET /api/privacy` lists `OTHER_SERVER` ("Your other
+server (standby)" or "(main)"): everything, kept the same way, within seconds of each change. It
+can't be paused per person (`pausable: false`; a PUT answers 400): it's the server's own copy.

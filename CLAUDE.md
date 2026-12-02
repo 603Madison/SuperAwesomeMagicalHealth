@@ -59,6 +59,16 @@
   runs in `services.keys.background(userId, job)`; a new sign-in or key goes through
   `SessionStore.create` (so it's wrapped). What isn't sealed today (device measurements, food,
   vitals, habits, check-ins, `day_cache`) isn't covered yet (phase 2).
+- High availability (`ha/`, docs/API.md "High availability"): a main and a standby. On a main,
+  triggers made at start from the live schema log every committed change to `repl_log`, so **every
+  new table is replicated** unless it's listed in `ReplTables.LOCAL` (or its rows in
+  `LOCAL_SETTINGS`); every table needs a primary key, and a row known across servers by a UNIQUE
+  key where its id is SQLite's row number. **All writes go through `Database.tx`** (one
+  connection). A new file in the data folder that matters is named in the change log
+  (`ha.journal`/`fileChanged`, as photos do). Something kept in memory from a table must be
+  refreshed in `HaService.afterChanges`/`afterWholeCopy` (a standby's rows change underneath).
+  **Scheduled jobs check `services.ha.runsJobs`** (the scheduler does, for everything in its
+  round). Between the servers: signed, sealed, HTTPS only; `secret.key` is never sent.
 - Admins manage accounts and never read anyone's data: no cross-account reads anywhere (no
   every-account connector link, no "view as"). An admin never chooses a local account's password or
   turns its two-factor off (`security/PasswordResets.kt`): a new account (`POST /api/admin/users`,
