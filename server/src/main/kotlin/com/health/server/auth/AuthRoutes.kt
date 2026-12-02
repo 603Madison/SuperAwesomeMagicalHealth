@@ -192,6 +192,10 @@ fun Route.authRoutes(services: Services) {
         post("/app/code") {
             val principal = call.principal(services) ?: throw ApiError.unauthorized()
             if (!principal.viaCookie) throw ApiError.forbidden("Approve the app from a browser")
+            // A browser that must still choose a password or set up two-factor can't hand the app a
+            // sign-in that skips those steps (the app's sign-in would be a full one).
+            if (principal.user.mustChangePassword) throw ApiError.forbidden(CHOOSE_PASSWORD)
+            if (twoFactorSetupRequired(services, principal)) throw ApiError.forbidden(SET_UP_TWO_FACTOR)
             val challenge = call.receive<AppCodeRequest>().challenge
             if (!challenge.matches(Regex("[A-Za-z0-9_-]{43}"))) throw ApiError.badRequest("That isn't a PKCE challenge")
             call.respond(AppCodeResponse(services.pending.issueAppCode(principal.user.id, challenge)))

@@ -316,6 +316,11 @@ class SignInSecurityTest {
             val refused = maddie.get("/api/day/today")
             assertEquals(HttpStatusCode.Forbidden, refused.status)
             assertTrue(refused.bodyAsText().contains("Set up two-factor sign-in first"))
+            // Nor can the browser hand the phone app a full sign-in that skips the setup.
+            val challenge = "a".repeat(43)
+            val appCode = maddie.postJson("/api/auth/app/code", """{"challenge":"$challenge"}""")
+            assertEquals(HttpStatusCode.Forbidden, appCode.status)
+            assertTrue(appCode.bodyAsText().contains("Set up two-factor sign-in first"))
             assertEquals("true", maddie.get("/api/me").obj().str("twoFactorSetupRequired"))
             assertEquals("true", maddie.get("/api/security/two-factor").obj().str("required"))
             val (secret, _) = enable(maddie, clock.get())
