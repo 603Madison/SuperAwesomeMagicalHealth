@@ -116,7 +116,14 @@ async function markDose(message, status) {
 }
 
 async function openPage(url) {
-  const target = new URL(url || "/", self.location.origin).href;
+  // Only a page of this server's: a notification never opens another site.
+  let target = new URL("/", self.location.origin).href;
+  try {
+    const asked = new URL(url || "/", self.location.origin);
+    if (asked.origin === self.location.origin) target = asked.href;
+  } catch {
+    /* not an address: the app's home */
+  }
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   for (const client of windows) {
     if (new URL(client.url).origin === self.location.origin) {

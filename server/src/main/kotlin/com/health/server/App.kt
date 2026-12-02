@@ -72,6 +72,41 @@ fun bodyLimitFor(path: String): Long = when {
     else -> 4L * 1024 * 1024
 }
 
+/**
+ * What every answer carries, so a browser keeps the web app to itself: nothing but this server's
+ * own files run or load (no inline script or style, no other site, no plugins), no other site can
+ * frame it or read its answers, it opens in its own window group, and only the camera (food and
+ * progress photos) and the microphone (the voice trainer) can be asked for, by this server's pages.
+ */
+val SECURITY_HEADERS: List<Pair<String, String>> = listOf(
+    "Content-Security-Policy" to listOf(
+        "default-src 'self'",
+        "script-src 'self'",
+        // React sets styles through the DOM, which CSP allows; no inline <style> or style="…" markup.
+        "style-src 'self'",
+        "img-src 'self' data: blob:",
+        "font-src 'self'",
+        "media-src 'self' blob:",
+        "connect-src 'self'",
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "frame-src 'none'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    ).joinToString("; "),
+    "X-Content-Type-Options" to "nosniff",
+    "Referrer-Policy" to "same-origin",
+    "X-Frame-Options" to "DENY",
+    "Cross-Origin-Opener-Policy" to "same-origin",
+    "Cross-Origin-Resource-Policy" to "same-origin",
+    "Permissions-Policy" to listOf(
+        "camera=(self)", "microphone=(self)", "geolocation=()", "payment=()", "usb=()", "serial=()", "hid=()", "midi=()",
+        "display-capture=()", "accelerometer=()", "gyroscope=()", "magnetometer=()", "browsing-topics=()",
+    ).joinToString(", "),
+)
+
 /** The server's web app: the API under /api, and the web pages everywhere else. */
 fun Application.module(services: Services) {
     install(ContentNegotiation) { json(ApiJson) }
@@ -91,15 +126,7 @@ fun Application.module(services: Services) {
     // Only HTTPS, before anything else reads the request (security/Transport.kt).
     httpsOnly(services)
     install(DefaultHeaders) {
-        header("X-Content-Type-Options", "nosniff")
-        header("Referrer-Policy", "same-origin")
-        header("X-Frame-Options", "DENY")
-        header(
-            "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
-                "script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; " +
-                "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
-        )
+        SECURITY_HEADERS.forEach { (name, value) -> header(name, value) }
     }
     // On HTTPS, browsers keep to it for a year (they ignore this header over plain http).
     install(

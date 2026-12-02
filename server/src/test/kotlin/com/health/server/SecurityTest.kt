@@ -29,6 +29,31 @@ import java.util.zip.GZIPOutputStream
 /** The fixes from the security review: what reaches whom, and what the server won't do. */
 class SecurityTest {
     @Test
+    fun `every answer keeps the web app to itself - a strict content policy and the other browser headers`() = serverTest {
+        for (path in listOf("/", "/api/health", "/api/me")) {
+            val headers = browser().get(path).headers
+            val csp = headers["Content-Security-Policy"].orEmpty()
+            val directives = csp.split(';').map { it.trim() }.associate { it.substringBefore(' ') to it.substringAfter(' ', "") }
+            assertEquals(path, "'self'", directives["default-src"])
+            assertEquals("'self'", directives["script-src"])
+            assertEquals("'self'", directives["style-src"])
+            assertEquals("'self'", directives["connect-src"])
+            assertEquals("'none'", directives["object-src"])
+            assertEquals("'none'", directives["frame-ancestors"])
+            assertEquals("'self'", directives["base-uri"])
+            // Nothing inline or evaluated, ever.
+            assertTrue(csp, "unsafe" !in csp && "*" !in csp && "http:" !in csp && "https:" !in csp)
+            assertEquals("nosniff", headers["X-Content-Type-Options"])
+            assertEquals("same-origin", headers["Referrer-Policy"])
+            assertEquals("DENY", headers["X-Frame-Options"])
+            assertEquals("same-origin", headers["Cross-Origin-Opener-Policy"])
+            assertEquals("same-origin", headers["Cross-Origin-Resource-Policy"])
+            val permissions = headers["Permissions-Policy"].orEmpty()
+            assertTrue(permissions, "camera=(self)" in permissions && "microphone=(self)" in permissions && "geolocation=()" in permissions)
+        }
+    }
+
+    @Test
     fun `a compressed request isn't unpacked, and a request bigger than the server takes is refused`() = serverTest {
         // A gzip body could unpack to gigabytes: it's taken as it is, so it's simply not JSON.
         val zipped = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(" ".repeat(5_000_000).toByteArray()) } }.toByteArray()
