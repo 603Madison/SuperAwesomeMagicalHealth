@@ -84,7 +84,7 @@ class Prefs(private val context: Context) {
 
     suspend fun signIn(server: String, token: String, user: User, serverName: String) = context.store.edit {
         it[SERVER] = server
-        it[TOKEN] = token
+        it[TOKEN] = TokenSeal.seal(token)
         it[USER] = ApiJson.encodeToString(User.serializer(), user)
         it[SERVER_NAME] = serverName
         it.remove(SIGNED_OUT_ON_PURPOSE)
@@ -101,6 +101,12 @@ class Prefs(private val context: Context) {
         it.remove(TOKEN)
         it.remove(USER)
         if (onPurpose) it[SIGNED_OUT_ON_PURPOSE] = true
+    }
+
+    /** A token kept before it was sealed ([TokenSeal]) is sealed now; a no-op once it is, or where the keystore can't be used. */
+    suspend fun sealToken() = context.store.edit { prefs ->
+        val stored = prefs[TOKEN] ?: return@edit
+        if (!TokenSeal.isSealed(stored)) prefs[TOKEN] = TokenSeal.seal(stored)
     }
 
     /** Puts the "update your server" notice away for this pair of versions. */
@@ -120,7 +126,7 @@ class Prefs(private val context: Context) {
 
     private fun read(prefs: Preferences) = Settings(
         server = prefs[SERVER].orEmpty(),
-        token = prefs[TOKEN],
+        token = prefs[TOKEN]?.let(TokenSeal::open),
         user = prefs[USER]?.let { attempt { ApiJson.decodeFromString(User.serializer(), it) }.getOrNull() },
         serverName = prefs[SERVER_NAME].orEmpty(),
         themeMode = ThemeMode.entries.firstOrNull { it.name == prefs[THEME_MODE] } ?: ThemeMode.SYSTEM,

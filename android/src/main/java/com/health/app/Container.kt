@@ -79,6 +79,11 @@ class Container(val context: Context) {
     /** The settings, kept current (read once at start so the first requests know the server). */
     val settings: StateFlow<Settings> = prefs.settings.stateIn(scope, SharingStarted.Eagerly, runBlocking { prefs.current() })
 
+    init {
+        // A sign-in kept before tokens were sealed with the phone's keystore is sealed now (data/TokenSeal.kt).
+        scope.launch { attempt { prefs.sealToken() }.onFailure { Log.w(TAG, "Couldn't seal the sign-in: ${it.javaClass.simpleName}") } }
+    }
+
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)

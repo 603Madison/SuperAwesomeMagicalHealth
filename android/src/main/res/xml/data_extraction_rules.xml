@@ -7,6 +7,10 @@
         <exclude domain="database" />
         <exclude domain="sharedpref" />
         <exclude domain="external" />
+        <exclude domain="device_root" />
+        <exclude domain="device_file" />
+        <exclude domain="device_database" />
+        <exclude domain="device_sharedpref" />
         <!-- Voice trainer: recordings and its copies stay on this phone only. -->
         <exclude domain="root" path="no_backup/voice-recordings/" />
         <exclude domain="root" path="no_backup/voice/" />
@@ -17,6 +21,10 @@
         <exclude domain="database" />
         <exclude domain="sharedpref" />
         <exclude domain="external" />
+        <exclude domain="device_root" />
+        <exclude domain="device_file" />
+        <exclude domain="device_database" />
+        <exclude domain="device_sharedpref" />
         <!-- Voice trainer: recordings and its copies stay on this phone only. -->
         <exclude domain="root" path="no_backup/voice-recordings/" />
         <exclude domain="root" path="no_backup/voice/" />
