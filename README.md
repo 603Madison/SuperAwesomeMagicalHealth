@@ -457,6 +457,9 @@ and isn't HIPAA compliant: see [above](#before-you-start-hipaa-and-what-you-put-
   the access history as such).
   **Admin › Require two-factor for everyone with a password** (`SAMH_REQUIRE_TWO_FACTOR`, off by
   default) asks people without it to set it up at their next sign-in.
+- **New accounts**: **Admin › People › Add a person** takes no password. It gives a link to pass on
+  (and emails it, if mail is set up and you give an address), and the person chooses their own
+  password with it. It works once, for three days.
 - **Password resets**: admins never set or see anyone's password, and can't turn anyone's two-factor
   off. **Admin › People › Start a password reset** makes a link that works once, for a day (emailed
   to the person too if mail is set up and they've given an address), to pass on in person; the person

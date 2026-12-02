@@ -302,18 +302,27 @@ data class SecurityOverview(
 // ---- Password resets ----
 
 /**
- * An admin can't choose anyone's password: they start a reset (`POST /api/admin/users/{id}/reset`),
- * which makes a single-use link that lasts [HOURS] hours, and the person chooses their own at
- * [PAGE]. Two-factor stays asked for unless the admin said they've lost it too.
+ * An admin never chooses anyone's password. A new local account comes with a set-up link
+ * ([PasswordResetPurpose.SET_UP], [SET_UP_HOURS] hours), and a reset (`POST
+ * /api/admin/users/{id}/reset`) makes a single-use link that lasts [HOURS] hours; either way the
+ * person chooses their own at [PAGE]. A reset still asks for two-factor unless the admin said
+ * they've lost it too.
  */
 object PasswordResets {
     const val HOURS = 24
-    /** The reset page: the token goes after `#`, so it never reaches a server's log or another site. */
+    const val SET_UP_HOURS = 72
+    /** The page: the token goes after `#`, so it never reaches a server's log or another site. */
     const val PAGE = "/reset"
+
+    fun hours(purpose: PasswordResetPurpose) = if (purpose == PasswordResetPurpose.SET_UP) SET_UP_HOURS else HOURS
 }
 
 @Serializable
 enum class PasswordResetState { STARTED, COMPLETED, EXPIRED }
+
+/** What a link is for: a new account's first password, or a reset of one it has. */
+@Serializable
+enum class PasswordResetPurpose { RESET, SET_UP }
 
 /** Where the latest reset an admin started stands, as Admin › People shows it: never the link, never a password. */
 @Serializable
@@ -326,13 +335,17 @@ data class PasswordResetStatus(
     val lostTwoFactor: Boolean = false,
     /** The link was emailed to them too. */
     val emailed: Boolean = false,
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
 )
 
 /** `POST /api/admin/users/{id}/reset`. */
 @Serializable
 data class PasswordResetStart(val lostTwoFactor: Boolean = false)
 
-/** The link, shown to the admin this once to pass on in person (and emailed to the person where that's possible). */
+/**
+ * The link, shown to the admin this once to pass on in person (and emailed to the person where
+ * that's possible): a reset's, or a new account's set-up link (`POST /api/admin/users` answers one).
+ */
 @Serializable
 data class PasswordResetLink(
     val url: String,
@@ -340,6 +353,7 @@ data class PasswordResetLink(
     val emailed: Boolean,
     val lostTwoFactor: Boolean,
     val user: User,
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
 )
 
 /** `POST /api/auth/reset/check`: the token from the link. */
@@ -356,6 +370,8 @@ data class ResetCheck(
     val needsCode: Boolean,
     /** Two-factor is turned off with the reset, to be set up again at the next sign-in. */
     val lostTwoFactor: Boolean,
+    /** [PasswordResetPurpose.SET_UP]: a new account choosing its first password ("Choose your password"). */
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
 )
 
 /** `POST /api/auth/reset`: the new password, and the code where [ResetCheck.needsCode]. */
@@ -367,6 +383,7 @@ data class ResetDone(
     val username: String,
     /** They sign in next and set up two-factor before anything else. */
     val twoFactorSetupNext: Boolean = false,
+    val purpose: PasswordResetPurpose = PasswordResetPurpose.RESET,
 )
 
 /** For the person: an admin started a reset for them that hasn't been used or run out yet. */

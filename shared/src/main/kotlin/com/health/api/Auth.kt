@@ -28,9 +28,9 @@ data class User(
     val createdAt: Long,
     val lastLoginAt: Long? = null,
     /**
-     * An admin chose this password when they made the account (or, before resets, set it): until the
-     * person chooses their own, only that (and signing out) works. Admins can't set anyone's password
-     * any more; they start a reset the person finishes themselves ([reset]).
+     * An admin chose this password (accounts made, or reset, before set-up and reset links): until
+     * the person chooses their own, only that (and signing out) works. Admins can't choose anyone's
+     * password any more: a new account gets a set-up link, and a reset is finished by the person ([reset]).
      */
     val mustChangePassword: Boolean = false,
     /** When an admin last chose the password (a new account's, or an old-style reset), so the person can notice. */

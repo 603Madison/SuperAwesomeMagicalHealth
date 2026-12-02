@@ -471,7 +471,7 @@ class AtRestTest {
     }
 
     @Test
-    fun `admins download backups and see the status, others can't`() = serverTest {
+    fun `admins download backups and see the status, others can't`() = serverTest { services ->
         val admin = adminBrowser()
         assertEquals("Database in memory (a test server)", admin.get("/api/admin/security").obj().str("line"))
         val backup = admin.get("/api/admin/backup")
@@ -481,7 +481,7 @@ class AtRestTest {
         val file = File.createTempFile("samh-backup", ".zip").apply { writeBytes(bytes); deleteOnExit() }
         ZipFile(file).use { assertNotNull(it.getEntry("samh.db")) }
 
-        admin.postJson("/api/admin/users", """{"username":"pat","password":"a-long-password-3"}""")
+        services.users.create("pat", password = "a-long-password-3")
         val pat = browser().also { it.postJson("/api/auth/login", """{"username":"pat","password":"a-long-password-3"}""") }
         assertEquals(HttpStatusCode.Forbidden, pat.get("/api/admin/backup").status)
         assertEquals(HttpStatusCode.Forbidden, pat.get("/api/admin/security").status)

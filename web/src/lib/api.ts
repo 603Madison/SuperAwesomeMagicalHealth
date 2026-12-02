@@ -544,8 +544,9 @@ export const api = {
   },
 
   users: () => get<User[]>("/api/admin/users"),
-  createUser: (username: string, displayName: string, password: string, role: string) =>
-    post<User>("/api/admin/users", { username, displayName, password, role }),
+  /** A new account, with no password: its set-up link (shown this once; emailed to [email] too where mail is set up). */
+  createUser: (username: string, displayName: string, role: string, email?: string) =>
+    post<PasswordResetLink>("/api/admin/users", { username, displayName, role, ...(email ? { email } : {}) }),
   updateUser: (id: string, change: { displayName?: string; role?: string; disabled?: boolean }) => patch<User>(`/api/admin/users/${q(id)}`, change),
   deleteUser: (id: string) => del<unknown>(`/api/admin/users/${q(id)}`),
   /** Starts a password reset the person finishes themselves: the link, shown this once. [lostTwoFactor]: the reset lets them set two-factor up again. */

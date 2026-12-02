@@ -7,8 +7,8 @@ import type { ResetCheck, ResetDone } from "../lib/types";
 import { Button, Field, Spinner } from "../components/ui";
 
 /**
- * The reset page (/reset#<token>): an admin started a password reset, and the person chooses their
- * new password here, twice. Where two-factor is on and the admin didn't say it was lost, a current
+ * The set-up and reset page (/reset#<token>): a new account's set-up link ("Choose your password"),
+ * or a reset an admin started, and the person chooses their password here, twice. Where two-factor is on and the admin didn't say it was lost, a current
  * code or a recovery code is asked too, so holding the link alone gets nobody in. The token comes
  * from after the #, and the address is tidied at once so it doesn't stay in the browser's history.
  */
@@ -29,7 +29,7 @@ export function ResetPassword() {
     <div className="login-page">
       <div className="login-card">
         <span className="connect-icon" aria-hidden="true"><KeyRound size={36} /></span>
-        <h1>Choose a new password</h1>
+        <h1>{check?.purpose === "SET_UP" ? "Choose your password" : "Choose a new password"}</h1>
         {problem && (
           <>
             <div className="notice notice-error" role="alert">{problem}</div>
@@ -53,6 +53,7 @@ function ResetForm({ token, check, onDone }: { token: string; check: ResetCheck;
   const passwordProblem = newPasswordProblem(password, again);
   const ready = passwordProblem == null && (!check.needsCode || codeReady(code, recovery));
   const until = new Date(check.expiresAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const setUp = check.purpose === "SET_UP";
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,14 +71,16 @@ function ResetForm({ token, check, onDone }: { token: string; check: ResetCheck;
 
   return (
     <>
-      <p className="login-sub">For {check.displayName} ({check.username}). This link works once, until {until}.</p>
+      <p className="login-sub">
+        {setUp ? `Welcome, ${check.displayName}. Your username is ${check.username}.` : `For ${check.displayName} (${check.username}).`} This link works once, until {until}.
+      </p>
       {check.lostTwoFactor && (
         <div className="notice">Two-factor sign-in is turned off with this reset, since you've lost it. When you next sign in, you'll set it up again before anything else.</div>
       )}
       {error && <div className="notice notice-error" role="alert">{error}</div>}
       <form onSubmit={submit} className="login-form">
         <input type="text" autoComplete="username" value={check.username} readOnly hidden />
-        <Field label="New password" help="At least 8 characters. Only you will know it.">
+        <Field label={setUp ? "Password" : "New password"} help="At least 8 characters. Only you will know it.">
           <input type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
         </Field>
         <Field label="The same again" help={password.length >= 8 && again.length > 0 && passwordProblem ? passwordProblem : undefined}>
@@ -96,14 +99,14 @@ function ResetForm({ token, check, onDone }: { token: string; check: ResetCheck;
             </Field>
           )
         )}
-        <Button variant="primary" className="wide" busy={busy} disabled={!ready} type="submit"><ShieldCheck size={18} /> Save my new password</Button>
+        <Button variant="primary" className="wide" busy={busy} disabled={!ready} type="submit"><ShieldCheck size={18} /> {setUp ? "Save my password" : "Save my new password"}</Button>
       </form>
       {check.needsCode && (
         <button type="button" className="link-btn" onClick={() => { setRecovery(!recovery); setCode(""); }}>
           {recovery ? "Use a code from your app instead" : "Use a recovery code instead"}
         </button>
       )}
-      <p className="login-hint">Saving it signs you out everywhere, so only your new password works from now on.</p>
+      {!setUp && <p className="login-hint">Saving it signs you out everywhere, so only your new password works from now on.</p>}
     </>
   );
 }
@@ -113,11 +116,20 @@ function Finished({ done }: { done: ResetDone }) {
     <div className="login-page">
       <div className="login-card">
         <span className="connect-icon" aria-hidden="true"><CircleCheck size={36} /></span>
-        <h1>Your password is changed</h1>
-        <p className="login-sub">
-          You've been signed out everywhere. Sign in as {done.username} with your new password
-          {done.twoFactorSetupNext ? ", then set up two-factor sign-in again." : "."}
-        </p>
+        {done.purpose === "SET_UP" ? (
+          <>
+            <h1>Your password is set</h1>
+            <p className="login-sub">You're all set. Sign in as {done.username} with it.</p>
+          </>
+        ) : (
+          <>
+            <h1>Your password is changed</h1>
+            <p className="login-sub">
+              You've been signed out everywhere. Sign in as {done.username} with your new password
+              {done.twoFactorSetupNext ? ", then set up two-factor sign-in again." : "."}
+            </p>
+          </>
+        )}
         <Button variant="primary" className="wide" onClick={() => window.location.assign("/login")}><LogIn size={18} /> Sign in</Button>
       </div>
     </div>

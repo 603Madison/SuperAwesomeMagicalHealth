@@ -37,17 +37,28 @@ export function pendingText(p: PasswordResetPending, zone?: string): string {
 /** Admin › People: where someone's latest reset stands, never the link. Null when there's nothing to say. */
 export function resetStateLine(status: PasswordResetStatus | undefined, now: number, zone?: string): string | null {
   if (!status) return null;
+  const setUp = status.purpose === "SET_UP";
   switch (status.state) {
-    case "STARTED": return now < status.expiresAt ? `Reset started · link works until ${timeOf(status.expiresAt, zone)}` : "Reset link ran out";
-    case "COMPLETED": return `Reset done ${dateOf(status.completedAt ?? status.startedAt, zone)}`;
-    case "EXPIRED": return now - status.expiresAt < 7 * 24 * 60 * 60 * 1000 ? "Reset link ran out, unused" : null;
+    case "STARTED":
+      if (now >= status.expiresAt) return setUp ? "Set-up link ran out" : "Reset link ran out";
+      return `${setUp ? "Set-up link made" : "Reset started"} · works until ${timeOf(status.expiresAt, zone)}`;
+    case "COMPLETED": return setUp ? `Set up ${dateOf(status.completedAt ?? status.startedAt, zone)}` : `Reset done ${dateOf(status.completedAt ?? status.startedAt, zone)}`;
+    case "EXPIRED":
+      // A set-up link that ran out stays said: the account can't be used until there's a new one.
+      if (setUp) return "Set-up link ran out, unused";
+      return now - status.expiresAt < 7 * 24 * 60 * 60 * 1000 ? "Reset link ran out, unused" : null;
     default: return null;
   }
 }
 
-/** Whether an admin can start a reset for [user] here: anyone with a password (single sign-on resets it there). */
+/** Whether an admin can start a reset (or a new set-up link) for [user] here: any local account (single sign-on resets it there). */
 export function resettable(user: Pick<User, "oidc" | "hasPassword">): boolean {
   return !user.oidc || user.hasPassword;
+}
+
+/** A local account that hasn't chosen its password yet: "Start a password reset" makes a new set-up link. */
+export function notSetUp(user: Pick<User, "oidc" | "hasPassword">): boolean {
+  return !user.oidc && !user.hasPassword;
 }
 
 /** Whether the two new passwords can be sent: long enough, and the same twice. Null when they can; else what to say. */

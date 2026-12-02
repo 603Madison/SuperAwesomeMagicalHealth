@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RESET_SHOWN_MS, newPasswordProblem, pendingText, resetStateLine, resetText, resetToken, resettable } from "../src/lib/reset.ts";
+import { RESET_SHOWN_MS, newPasswordProblem, notSetUp, pendingText, resetStateLine, resetText, resetToken, resettable } from "../src/lib/reset.ts";
 
 const zone = "America/New_York";
 const at = Date.UTC(2026, 11, 2, 17, 0);
@@ -33,7 +33,7 @@ test("a reset still to use says until when, and that nothing's changed yet", () 
 
 test("admins see where a reset stands, never the link", () => {
   const started = { state: "STARTED" as const, startedAt: at, expiresAt: at + 86_400_000 };
-  assert.equal(resetStateLine(started, at, zone), "Reset started · link works until Dec 3, 12:00 PM");
+  assert.equal(resetStateLine(started, at, zone), "Reset started · works until Dec 3, 12:00 PM");
   assert.equal(resetStateLine(started, at + 86_400_000, zone), "Reset link ran out");
   assert.equal(resetStateLine({ ...started, state: "COMPLETED", completedAt: at + 60_000 }, at, zone), "Reset done December 2, 2026");
   assert.equal(resetStateLine({ ...started, state: "EXPIRED" }, at + 2 * 86_400_000, zone), "Reset link ran out, unused");
@@ -41,10 +41,21 @@ test("admins see where a reset stands, never the link", () => {
   assert.equal(resetStateLine(undefined, at, zone), null);
 });
 
+test("a new account's set-up link says so, and one that ran out stays said", () => {
+  const setUp = { state: "STARTED" as const, startedAt: at, expiresAt: at + 3 * 86_400_000, purpose: "SET_UP" as const };
+  assert.equal(resetStateLine(setUp, at, zone), "Set-up link made · works until Dec 5, 12:00 PM");
+  assert.equal(resetStateLine({ ...setUp, state: "COMPLETED", completedAt: at }, at, zone), "Set up December 2, 2026");
+  assert.equal(resetStateLine({ ...setUp, state: "EXPIRED" }, at + 60 * 86_400_000, zone), "Set-up link ran out, unused");
+});
+
 test("single sign-on accounts reset their password there", () => {
   assert.equal(resettable({ oidc: true, hasPassword: false }), false);
   assert.equal(resettable({ oidc: false, hasPassword: true }), true);
   assert.equal(resettable({ oidc: true, hasPassword: true }), true);
+  assert.equal(resettable({ oidc: false, hasPassword: false }), true);
+  assert.equal(notSetUp({ oidc: false, hasPassword: false }), true);
+  assert.equal(notSetUp({ oidc: true, hasPassword: false }), false);
+  assert.equal(notSetUp({ oidc: false, hasPassword: true }), false);
 });
 
 test("the new password, twice", () => {

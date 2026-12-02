@@ -320,4 +320,85 @@ class PasswordResetTest {
             assertEquals(HttpStatusCode.NotFound, admin.startReset("nobody").status)
         }
     }
+
+    @Test
+    fun `a new account comes with a set-up link, never a password from the admin`() {
+        val clock = AtomicLong(start)
+        serverTest(testServices(clock = clock::get)) { services ->
+            val sent = mutableListOf<Pair<String, String>>()
+            services.platform.mailer = Mailer { to, subject, text, _ -> sent += to to "$subject\n$text" }
+            val admin = adminBrowser()
+            // Asked of sign-ins from now on (the admin's own was made before).
+            services.settings.update { it.copy(smtp = SmtpSettings(enabled = true, host = "smtp.example.com", from = "health@example.com"), requireTwoFactor = true) }
+
+            assertEquals(HttpStatusCode.BadRequest, admin.postJson("/api/admin/users", """{"username":"maddie","email":"not an address"}""").status)
+            val made = admin.postJson("/api/admin/users", """{"username":"maddie","displayName":"Maddie","email":"maddie@example.com"}""")
+            assertEquals(HttpStatusCode.OK, made.status)
+            val link = made.obj()
+            assertEquals("SET_UP", link.str("purpose"))
+            assertEquals(start + 3 * day, link.str("expiresAt").toLong())
+            assertEquals("true", link.str("emailed"))
+            assertTrue(link.str("url").startsWith("http://localhost/reset#"))
+            assertEquals("maddie@example.com", sent.single().first)
+            assertTrue(sent.single().second.startsWith("Choose your password for "))
+            assertTrue(sent.single().second.contains(link.str("url")))
+            val id = link["user"]!!.jsonObject.str("id")
+            val user = services.users.byId(id)!!
+            assertFalse(user.hasPassword)
+            assertFalse(user.mustChangePassword)
+            assertNull(user.passwordSetByAdminAt)
+            // The address was for the email only: nothing of theirs keeps it.
+            assertNull(services.profiles.get(id).digest.email)
+            val status = admin.resetOf(id)!!
+            assertEquals("SET_UP", status.str("purpose"))
+            assertEquals("STARTED", status.str("state"))
+
+            val token = tokenOf(link)
+            clock.addAndGet(3 * day - 1)
+            val checked = check(token).obj()
+            assertEquals("SET_UP", checked.str("purpose"))
+            assertEquals("false", checked.str("needsCode"))
+            val done = finish(token, "maddies-own-1")
+            assertEquals(HttpStatusCode.OK, done.status)
+            assertEquals("SET_UP", done.obj().str("purpose"))
+            assertEquals(HttpStatusCode.Gone, finish(token, "someone-elses-2").status)
+            val after = services.users.byId(id)!!
+            assertTrue(after.hasPassword)
+            assertFalse(after.mustChangePassword)
+            // Choosing a first password isn't a reset: nothing says it was reset.
+            assertNull(after.passwordResetAt)
+
+            // The first sign-in follows the server's two-factor rule, as any other.
+            val maddie = browser()
+            val signIn = maddie.post("/api/auth/login") { json(login("maddies-own-1")) }
+            assertEquals(HttpStatusCode.OK, signIn.status)
+            assertEquals("true", signIn.obj().str("twoFactorSetupRequired"))
+            assertEquals(HttpStatusCode.Forbidden, maddie.get("/api/day/today").status)
+            enable(maddie, clock.get())
+            assertTrue(maddie.history().any { it.str("what") == "You chose your password with the set-up link" })
+            assertTrue(maddie.rightNow().isEmpty())
+            assertEquals("COMPLETED", admin.resetOf(id)!!.str("state"))
+        }
+    }
+
+    @Test
+    fun `a set-up link runs out after three days, and the admin can make another`() {
+        val clock = AtomicLong(start)
+        serverTest(testServices(clock = clock::get)) { services ->
+            val admin = adminBrowser()
+            val link = admin.postJson("/api/admin/users", """{"username":"maddie"}""").obj()
+            assertEquals("false", link.str("emailed"))
+            val id = link["user"]!!.jsonObject.str("id")
+            clock.addAndGet(3 * day)
+            assertEquals(HttpStatusCode.Gone, check(tokenOf(link)).status)
+            val fresh = adminBrowser()
+            assertEquals("EXPIRED", fresh.resetOf(id)!!.str("state"))
+            // "Start a password reset" on an account that never chose one makes a new set-up link.
+            val again = fresh.startReset(id).obj()
+            assertEquals("SET_UP", again.str("purpose"))
+            assertEquals(HttpStatusCode.OK, finish(tokenOf(again), "maddies-own-1").status)
+            assertEquals(HttpStatusCode.OK, browser().post("/api/auth/login") { json(login("maddies-own-1")) }.status)
+            assertTrue(services.users.byId(id)!!.hasPassword)
+        }
+    }
 }

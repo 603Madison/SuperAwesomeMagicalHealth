@@ -27,9 +27,9 @@ Errors come back as `{"error": "A message meant for people"}` with a fitting sta
 | `POST /api/auth/orchestrator` | `OrchestratorSignIn` `{ticket, deviceName}` → `SignedIn` with the app's token. 404 when no orchestrator is set up; 401 when the ticket or the account isn't accepted |
 | `GET /api/me` | `Me`: also `showDisclaimer` (show the first-run notice) and `twoFactorSetupRequired` |
 | `PATCH /api/me` | `{displayName}` → `User` |
-| `POST /api/me/password` | `{current, new}`. A password an admin chose for a new account (`User.mustChangePassword`) must be changed here first: until then every other route but `/api/auth/…` and `GET /api/me` answers 403 "Choose a new password first" |
-| `POST /api/auth/reset/check` | `ResetToken` `{token}` (from a reset link, after `#`) → `ResetCheck` `{username, displayName, expiresAt, needsCode, lostTwoFactor}`. 410 when the link has run out, was used, or another reset replaced it |
-| `POST /api/auth/reset` | `ResetRequest` `{token, password, code?}` → `ResetDone` `{username, twoFactorSetupNext}`. With two-factor on (and not lost), `code` is a current authenticator code or a recovery code: 400 without or wrong, counted like sign-in's codes (429). Used once; signs out every sign-in; in the person's access history; `User.passwordResetAt` then says when. 410 as above |
+| `POST /api/me/password` | `{current, new}`. A password an admin chose (`User.mustChangePassword`: accounts made or reset before set-up and reset links) must be changed here first: until then every other route but `/api/auth/…` and `GET /api/me` answers 403 "Choose a new password first" |
+| `POST /api/auth/reset/check` | `ResetToken` `{token}` (from a set-up or reset link, after `#`) → `ResetCheck` `{username, displayName, expiresAt, needsCode, lostTwoFactor, purpose}` (`SET_UP`: "Choose your password"; `RESET`). 410 when the link has run out, was used, or another reset replaced it |
+| `POST /api/auth/reset` | `ResetRequest` `{token, password, code?}` → `ResetDone` `{username, twoFactorSetupNext, purpose}`. A set-up link only takes the password. For a reset with two-factor on (and not lost), `code` is a current authenticator code or a recovery code: 400 without or wrong, counted like sign-in's codes (429). Used once; signs out every sign-in; in the person's access history; `User.passwordResetAt` then says when. 410 as above |
 | `GET /api/me/sessions` · `DELETE /api/me/sessions/{id}` | Signed-in browsers, apps, upload keys and connector links |
 | `POST /api/me/connectors` | `ConnectorRequest` → `ConnectorLink`: an AI connector (MCP) link, shown once |
 
@@ -53,7 +53,7 @@ or the address the request came to), app, dates, and that it hasn't been used be
 3. Otherwise 401.
 
 Refusals are logged with the reason and count against the address like wrong passwords. The session
-is named after the ticket's device. A password an admin set still has to be changed first.
+is named after the ticket's device. A password an admin chose (an old account still flagged) still has to be changed first.
 
 ## Security
 
@@ -126,8 +126,9 @@ password sign-in by someone without it answers `SignedIn.twoFactorSetupRequired:
 `Me.twoFactorSetupRequired`), and until it's set up every other route answers 403 "Set up
 two-factor sign-in first…", except `/api/auth/…`, `GET /api/me`, `GET /api/security`,
 `/api/security/two-factor`, `…/setup`, `…/confirm` and `/api/security/disclaimer`. Sign-ins made
-before it was asked for keep working (the app's background sync). A password an admin chose for a
-new account is changed first. The same applies, whatever the server asks, at the first password
+before it was asked for keep working (the app's background sync); it's asked at a new account's first
+sign-in too, after its set-up link. A password an admin chose (an old account still flagged) is
+changed first. The same applies, whatever the server asks, at the first password
 sign-in after a reset that turned a lost two-factor off (`User.twoFactorSetupDue`), with 403 "Set up
 two-factor sign-in again first…".
 
@@ -1182,6 +1183,14 @@ may read (and, for `MCP_WRITE`, log to). `tools/list` describes each tool.
 `keyId` is derived from the server's key and tells nothing about it; `samh-server restore-backup
 <file>` checks it before restoring (README › Backups).
 
+**New accounts.** `POST /api/admin/users` takes `NewUser` `{username, displayName, role, email?}`
+(a `password` is refused with 400: admins never choose one) and answers a `PasswordResetLink` with
+`purpose: SET_UP`: the account has no password until the person opens the link (`/reset#<token>`,
+"Choose your password"), which works once for 72 hours and is emailed to `email` where mail is set
+up (the address is used for that once, not kept; 400 if it doesn't look like one). `User.hasPassword`
+is false until then; `User.reset` says where the link stands, and starting a reset for an account
+that hasn't chosen a password makes a new set-up link. Single sign-on accounts are made by signing in.
+
 **Password resets.** Admins never set a local account's password or turn its two-factor off.
 `POST /api/admin/users/{id}/reset` takes `PasswordResetStart` `{lostTwoFactor}` and answers
 `PasswordResetLink` `{url, expiresAt, emailed, lostTwoFactor, user}`: `url` is
@@ -1197,7 +1206,7 @@ started a password reset") and Today's Right now (`NowKind.ACCOUNT`, action `sec
 used or runs out; the phone notifies after a sync from `SecurityOverview.resetPending`); finishing is in
 their history, and Right now says "Your password was reset on …" for a week (`SecurityOverview.passwordResetAt`).
 `GET /api/admin/users` adds `User.reset` (`PasswordResetStatus`: `state` `STARTED`/`COMPLETED`/`EXPIRED`,
-`startedAt`, `expiresAt`, `completedAt`, `lostTwoFactor`, `emailed`), never the link. 400 for an
+`startedAt`, `expiresAt`, `completedAt`, `lostTwoFactor`, `emailed`, `purpose`), never the link. 400 for an
 account that signs in through single sign-on (its provider resets passwords) or is turned off. The old
 `POST /api/admin/users/{id}/password` answers 410. `User.twoFactor`
 says whether it's on; an admin never sees a secret or anyone's history. Security settings in

@@ -50,7 +50,7 @@ class UserStore(
         breakGlass: Boolean = false,
         oidcIssuer: String? = null,
         oidcSubject: String? = null,
-        /** An admin chose the password for a new account: it's temporary, and the person chooses their own first. */
+        /** The password is temporary and the person chooses their own first (how admins made accounts before set-up links). */
         byAdmin: Boolean = false,
     ): User {
         val name = validUsername(username)

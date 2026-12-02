@@ -460,14 +460,16 @@ object Schema {
         CREATE INDEX access_events_user ON access_events(user_id, at);
         CREATE UNIQUE INDEX access_events_day ON access_events(user_id, day_key) WHERE day_key IS NOT NULL;
         """,
-        // Password resets an admin starts and the person finishes (security/PasswordResets.kt): the
-        // latest one per person, its link only as a hash. When the person last reset it, and whether
-        // their next sign-in sets up two-factor again (they'd lost it). Accounts an admin gave a
-        // temporary password keep must_change_password, so they're still asked to choose their own.
+        // Set-up and reset links an admin starts and the person finishes (security/PasswordResets.kt):
+        // the latest one per person, its link only as a hash, and what it's for (a new account's first
+        // password, or a reset). When the person last reset it, and whether their next sign-in sets up
+        // two-factor again (they'd lost it). Accounts an admin gave a temporary password keep
+        // must_change_password, so they're still asked to choose their own.
         """
         CREATE TABLE password_resets (
             user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
             token_hash TEXT NOT NULL UNIQUE,
+            purpose TEXT NOT NULL DEFAULT 'RESET',
             lost_two_factor INTEGER NOT NULL DEFAULT 0,
             emailed INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL,

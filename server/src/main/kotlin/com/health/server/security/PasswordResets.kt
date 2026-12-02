@@ -8,6 +8,7 @@ import com.health.api.NowItem
 import com.health.api.NowKind
 import com.health.api.PasswordResetLink
 import com.health.api.PasswordResetPending
+import com.health.api.PasswordResetPurpose
 import com.health.api.PasswordResetStart
 import com.health.api.PasswordResetState
 import com.health.api.PasswordResetStatus
@@ -45,15 +46,16 @@ import java.util.Locale
 private val log = LoggerFactory.getLogger("samh.reset")
 
 /**
- * Password resets for local (password) accounts. Admins manage accounts and never read anyone's
- * data, so an admin can't choose someone's password or turn their two-factor off: they start a
- * reset, which makes a single-use link (a random 256-bit token, kept only as a hash, for
- * [PasswordResets.HOURS] hours; a new one replaces the one before), emailed to the person where
- * mail is set up and they've given an address, and shown to the admin once to pass on in person.
- * The person chooses their new password at `/reset`, with a current two-factor code or recovery
- * code where two-factor is on, unless the admin said they've lost it too: then it's turned off with
- * the reset and set up again before anything else at the next sign-in. Finishing signs out every
- * sign-in. Both ends are in the person's access history, and Today says so ([now]).
+ * Set-up and reset links for local (password) accounts. Admins manage accounts and never read
+ * anyone's data, so an admin never chooses someone's password or turns their two-factor off. A new
+ * account comes with a set-up link ([setUp], [PasswordResetPurpose.SET_UP]); a reset an admin starts
+ * makes a reset link ([start]). Either is single-use (a random 256-bit token, kept only as a hash,
+ * for [PasswordResets.hours]; a new one replaces the one before), emailed to the person where mail
+ * is set up and there's an address, and shown to the admin once to pass on in person. The person
+ * chooses their password at `/reset`: for a reset, with a current two-factor code or recovery code
+ * where two-factor is on, unless the admin said they've lost it too (then it's turned off with the
+ * reset and set up again before anything else at the next sign-in). Finishing a reset signs out
+ * every sign-in. Both ends are in the person's access history, and Today says so ([now]).
  *
  * Accounts that sign in through single sign-on reset their password there. The break-glass admin's
  * password can also be reset on the server's command line (`samh-server reset-admin-password`):
@@ -66,6 +68,7 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
     private class Saved(
         val userId: String,
         val tokenHash: String,
+        val purpose: PasswordResetPurpose,
         val lostTwoFactor: Boolean,
         val emailed: Boolean,
         val createdAt: Long,
@@ -78,18 +81,21 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
             else -> PasswordResetState.STARTED
         }
 
-        fun status(now: Long) = PasswordResetStatus(state(now), createdAt, expiresAt, completedAt, lostTwoFactor, emailed)
+        fun status(now: Long) = PasswordResetStatus(state(now), createdAt, expiresAt, completedAt, lostTwoFactor, emailed, purpose)
+
+        val isReset get() = purpose == PasswordResetPurpose.RESET
     }
 
     private fun saved(row: Row) = Saved(
-        row.string("user_id"), row.string("token_hash"), row.bool("lost_two_factor"), row.bool("emailed"),
-        row.long("created_at"), row.long("expires_at"), row.longOrNull("completed_at"),
+        row.string("user_id"), row.string("token_hash"),
+        PasswordResetPurpose.entries.firstOrNull { it.name == row.stringOrNull("purpose") } ?: PasswordResetPurpose.RESET,
+        row.bool("lost_two_factor"), row.bool("emailed"), row.long("created_at"), row.long("expires_at"), row.longOrNull("completed_at"),
     )
 
     private suspend fun savedFor(userId: String): Saved? =
         services.db.tx { one("SELECT * FROM password_resets WHERE user_id = ?", userId, map = ::saved) }
 
-    /** Where [userId]'s latest reset stands (Admin › People), or null if an admin never started one. */
+    /** Where [userId]'s latest set-up or reset link stands (Admin › People), or null if there's never been one. */
     suspend fun status(userId: String): PasswordResetStatus? = savedFor(userId)?.status(services.clock())
 
     /** Everyone's, for Admin › People. */
@@ -100,69 +106,92 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
 
     /** A reset started for the person that can still be used (their own Security, and Today). */
     suspend fun pending(userId: String): PasswordResetPending? =
-        savedFor(userId)?.takeIf { it.state(services.clock()) == PasswordResetState.STARTED }?.let { PasswordResetPending(it.createdAt, it.expiresAt, it.emailed) }
+        savedFor(userId)?.takeIf { it.isReset && it.state(services.clock()) == PasswordResetState.STARTED }
+            ?.let { PasswordResetPending(it.createdAt, it.expiresAt, it.emailed) }
 
-    /** Admin › People's list: each account with where its latest reset stands. */
+    /** Admin › People's list: each account with where its latest link stands. */
     suspend fun withStatus(users: List<User>): List<User> {
         val all = statuses()
         return users.map { u -> all[u.id]?.let { u.copy(reset = it) } ?: u }
     }
 
     /**
+     * A new local account's set-up link (`POST /api/admin/users`): the person chooses their first
+     * password with it. [email]: where to send it too, given by the admin (used for this once, not kept).
+     */
+    suspend fun setUp(admin: User, user: User, email: String?, base: String): PasswordResetLink =
+        issue(admin, user, PasswordResetPurpose.SET_UP, lostTwoFactor = false, base, email)
+
+    /**
      * An admin starts a reset for [user] (see the class): the link, for the admin to pass on. [base]:
-     * this server's public address. Replaces any reset started before (its link stops working).
+     * this server's public address. Replaces any link made before (it stops working). An account
+     * that never chose a password gets a new set-up link instead.
      */
     suspend fun start(admin: User, user: User, request: PasswordResetStart, base: String): PasswordResetLink {
         if (user.oidc && !user.hasPassword) {
             throw ApiError.badRequest("${user.username} signs in through single sign-on: their password is reset there, not here")
         }
         if (user.disabled) throw ApiError.badRequest("${user.username}'s account is turned off. Turn it on first.")
+        if (!user.hasPassword) return issue(admin, user, PasswordResetPurpose.SET_UP, lostTwoFactor = false, base, null)
+        // Only where two-factor is on: there's nothing to lose otherwise.
+        return issue(admin, user, PasswordResetPurpose.RESET, request.lostTwoFactor && user.twoFactor, base, null)
+    }
+
+    private suspend fun issue(admin: User, user: User, purpose: PasswordResetPurpose, lostTwoFactor: Boolean, base: String, emailTo: String?): PasswordResetLink {
         val token = Random.token(TOKEN_BYTES)
         val now = services.clock()
-        val expiresAt = now + PasswordResets.HOURS * HOUR_MS
-        // Only where two-factor is on: there's nothing to lose otherwise.
-        val lostTwoFactor = request.lostTwoFactor && user.twoFactor
+        val hours = PasswordResets.hours(purpose)
+        val expiresAt = now + hours * HOUR_MS
         services.db.tx {
             update(
-                """INSERT OR REPLACE INTO password_resets (user_id, token_hash, lost_two_factor, emailed, created_at, expires_at, completed_at)
-                   VALUES (?, ?, ?, 0, ?, ?, NULL)""",
-                user.id, hash(token), lostTwoFactor, now, expiresAt,
+                """INSERT OR REPLACE INTO password_resets (user_id, token_hash, purpose, lost_two_factor, emailed, created_at, expires_at, completed_at)
+                   VALUES (?, ?, ?, ?, 0, ?, ?, NULL)""",
+                user.id, hash(token), purpose, lostTwoFactor, now, expiresAt,
             )
         }
         val url = "${base.trimEnd('/')}${PasswordResets.PAGE}#$token"
-        val emailed = email(user, url)
+        val emailed = email(user, url, purpose, emailTo)
         if (emailed) services.db.tx { update("UPDATE password_resets SET emailed = 1 WHERE user_id = ?", user.id) }
-        log.info("{} started a password reset for {}{}", admin.username, user.username, if (lostTwoFactor) " (they've lost their two-factor too)" else "")
-        services.access.record(
-            user.id, AccessKind.PASSWORD_CHANGED,
-            "An admin started a password reset" + (if (lostTwoFactor) ", saying you'd lost your two-factor too" else "") +
-                ". The link works once, for ${PasswordResets.HOURS} hours" + (if (emailed) ", and was emailed to you" else "") +
-                ". Your password stays as it is unless it's used.",
-            attention = true,
-        )
-        return PasswordResetLink(url, expiresAt, emailed, lostTwoFactor, user)
+        val sent = if (emailed) ", and was emailed to you" else ""
+        if (purpose == PasswordResetPurpose.SET_UP) {
+            log.info("{} made a set-up link for {}", admin.username, user.username)
+            services.access.record(user.id, AccessKind.PASSWORD_CHANGED, "An admin made a link to set up your account. It works once, for $hours hours$sent.")
+        } else {
+            log.info("{} started a password reset for {}{}", admin.username, user.username, if (lostTwoFactor) " (they've lost their two-factor too)" else "")
+            services.access.record(
+                user.id, AccessKind.PASSWORD_CHANGED,
+                "An admin started a password reset" + (if (lostTwoFactor) ", saying you'd lost your two-factor too" else "") +
+                    ". The link works once, for $hours hours$sent. Your password stays as it is unless it's used.",
+                attention = true,
+            )
+        }
+        return PasswordResetLink(url, expiresAt, emailed, lostTwoFactor, user, purpose)
     }
 
-    /** Emails [url] to [user], where mail is set up, they've given an address and haven't paused email. Never fails the reset. */
-    private suspend fun email(user: User, url: String): Boolean {
+    /**
+     * Emails [url] to [user], where mail is set up, there's an address ([to], else the one they gave
+     * for the weekly email) and they haven't paused email. Never fails the link.
+     */
+    private suspend fun email(user: User, url: String, purpose: PasswordResetPurpose, to: String?): Boolean {
         val settings = services.settings.get()
         if (!settings.smtp.ready) return false
-        val to = services.profiles.get(user.id).digest.email?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val address = to?.trim()?.takeIf { it.isNotEmpty() }
+            ?: services.profiles.get(user.id).digest.email?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         if (!services.privacy.allows(user.id, DataPath.EMAIL)) return false
-        val (subject, text, html) = emailContent(settings.serverName, user.displayName, url)
+        val (subject, text, html) = emailContent(settings.serverName, user.displayName, url, purpose)
         return try {
-            services.platform.mailer.send(to, subject, text, html)
+            services.platform.mailer.send(address, subject, text, html)
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Never the link, never the address.
-            log.warn("The reset email for {} couldn't be sent: {}", user.username, e.javaClass.simpleName)
+            log.warn("The {} email for {} couldn't be sent: {}", if (purpose == PasswordResetPurpose.SET_UP) "set-up" else "reset", user.username, e.javaClass.simpleName)
             false
         }
     }
 
-    /** The reset [token] is for, if it can still be used; otherwise 410 with what to do. */
+    /** The link [token] is for, if it can still be used; otherwise 410 with what to do. */
     private suspend fun usable(token: String): Pair<Saved, User> {
         val trimmed = token.trim()
         if (trimmed.isEmpty() || trimmed.length > 200) throw gone()
@@ -174,20 +203,24 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
         return saved to user
     }
 
-    /** What the reset page shows before anything's typed. */
+    /** What the page shows before anything's typed. */
     suspend fun check(token: String): ResetCheck {
         val (saved, user) = usable(token)
-        return ResetCheck(user.username, user.displayName, saved.expiresAt, needsCode = user.twoFactor && !saved.lostTwoFactor, lostTwoFactor = saved.lostTwoFactor)
+        return ResetCheck(
+            user.username, user.displayName, saved.expiresAt,
+            needsCode = saved.isReset && user.twoFactor && !saved.lostTwoFactor, lostTwoFactor = saved.lostTwoFactor, purpose = saved.purpose,
+        )
     }
 
     /**
-     * The person finishes the reset: their new password (and a code where two-factor stays on). Used
-     * once; every sign-in is signed out; it's in their history, and they're told when they next sign in.
+     * The person finishes it: their password (and, for a reset, a code where two-factor stays on).
+     * Used once; every sign-in is signed out; it's in their history, and after a reset they're told
+     * when they next sign in.
      */
     suspend fun complete(call: ApplicationCall, request: ResetRequest): ResetDone {
         val (saved, user) = usable(request.token)
         UserStore.validPassword(request.password)
-        val codeNeeded = user.twoFactor && !saved.lostTwoFactor
+        val codeNeeded = saved.isReset && user.twoFactor && !saved.lostTwoFactor
         var method: SignInMethod? = null
         if (codeNeeded) {
             val code = request.code?.trim().orEmpty()
@@ -202,13 +235,18 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
             )
         }
         if (claimed != 1) throw gone()
-        services.users.setPassword(user.id, request.password, reset = true)
+        services.users.setPassword(user.id, request.password, reset = saved.isReset)
         val lost = saved.lostTwoFactor
         if (lost) {
             services.twoFactor.clear(user.id)
             services.users.setTwoFactorDue(user.id, true)
         }
         services.sessions.revokeAll(user.id)
+        if (!saved.isReset) {
+            log.info("{} chose their password with the set-up link", user.username)
+            services.access.record(user.id, AccessKind.PASSWORD_CHANGED, "You chose your password with the set-up link", call.where(services))
+            return ResetDone(user.username, purpose = saved.purpose)
+        }
         log.info("{} reset their password with the link an admin started{}", user.username, if (lost) ", and will set up two-factor again" else "")
         val left = if (method == SignInMethod.RECOVERY_CODE) services.twoFactor.recoveryLeft(user.id) else null
         services.access.record(
@@ -219,7 +257,7 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
                 ". That signed you out everywhere.",
             call.where(services), method, attention = true,
         )
-        return ResetDone(user.username, twoFactorSetupNext = lost)
+        return ResetDone(user.username, twoFactorSetupNext = lost, purpose = saved.purpose)
     }
 
     // ---- Today: the person's own Right now ----
@@ -228,7 +266,7 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
         val zone = Days.zoneOf(profile.timezone)
         val saved = savedFor(userId)
         val items = mutableListOf<NowItem>()
-        if (saved != null && saved.state(at) == PasswordResetState.STARTED) {
+        if (saved != null && saved.isReset && saved.state(at) == PasswordResetState.STARTED) {
             items += NowItem(
                 id = "reset:${saved.createdAt}", kind = NowKind.ACCOUNT, title = STARTED_TITLE,
                 detail = "If you didn't ask for one, tell them. The link works until ${TIME.format(Instant.ofEpochMilli(saved.expiresAt).atZone(zone))}.",
@@ -256,7 +294,7 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
         const val PRIORITY = 55
         const val STARTED_TITLE = "An admin started a password reset for you"
         const val CODE_NEEDED = "Enter a code from your authenticator app, or a recovery code, as well."
-        const val GONE = "This reset link has run out or was already used. Ask your admin for a new one."
+        const val GONE = "This link has run out or was already used. Ask your admin for a new one."
 
         private val TIME = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.ENGLISH)
         private val DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
@@ -271,7 +309,26 @@ class PasswordResetService(private val services: Services) : FeatureHooks {
         private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
         /** The email: what happened, the link, and what to do if they didn't ask. Nothing about their health. */
-        fun emailContent(serverName: String, name: String, url: String): Triple<String, String, String> {
+        fun emailContent(serverName: String, name: String, url: String, purpose: PasswordResetPurpose = PasswordResetPurpose.RESET): Triple<String, String, String> {
+            if (purpose == PasswordResetPurpose.SET_UP) {
+                val hours = PasswordResets.SET_UP_HOURS
+                val text = """
+                    |Hi $name,
+                    |
+                    |An admin on $serverName made an account for you. To choose your password, open this link within $hours hours. It works once:
+                    |
+                    |$url
+                    |
+                    |If you weren't expecting this, tell your admin.
+                    |""".trimMargin()
+                val html = """
+                    |<p>Hi ${escape(name)},</p>
+                    |<p>An admin on ${escape(serverName)} made an account for you. To choose your password, open this link within $hours hours. It works once:</p>
+                    |<p><a href="${escape(url)}">Choose your password</a></p>
+                    |<p>If you weren't expecting this, tell your admin.</p>
+                    |""".trimMargin()
+                return Triple("Choose your password for $serverName", text, html)
+            }
             val subject = "Choose a new password for $serverName"
             val text = """
                 |Hi $name,

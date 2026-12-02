@@ -34,6 +34,9 @@ export interface User {
 
 export type PasswordResetState = "STARTED" | "COMPLETED" | "EXPIRED";
 
+/** What a link is for: a new account's first password (72 hours), or a reset (24 hours). */
+export type PasswordResetPurpose = "RESET" | "SET_UP";
+
 /** Where the latest reset an admin started stands, as Admin › People shows it. */
 export interface PasswordResetStatus {
   state: PasswordResetState;
@@ -42,15 +45,17 @@ export interface PasswordResetStatus {
   completedAt?: number;
   lostTwoFactor?: boolean;
   emailed?: boolean;
+  purpose?: PasswordResetPurpose;
 }
 
-/** POST /api/admin/users/{id}/reset → PasswordResetLink: shown to the admin this once. */
+/** POST /api/admin/users/{id}/reset, and POST /api/admin/users (a new account's set-up link) → PasswordResetLink: shown to the admin this once. */
 export interface PasswordResetLink {
   url: string;
   expiresAt: number;
   emailed: boolean;
   lostTwoFactor: boolean;
   user: User;
+  purpose?: PasswordResetPurpose;
 }
 
 /** POST /api/auth/reset/check {token}. */
@@ -62,12 +67,15 @@ export interface ResetCheck {
   needsCode: boolean;
   /** Two-factor is turned off with the reset, to be set up again at the next sign-in. */
   lostTwoFactor: boolean;
+  /** SET_UP: a new account choosing its first password. */
+  purpose?: PasswordResetPurpose;
 }
 
 /** POST /api/auth/reset {token, password, code?}. */
 export interface ResetDone {
   username: string;
   twoFactorSetupNext?: boolean;
+  purpose?: PasswordResetPurpose;
 }
 
 /** A reset an admin started for this person, not used or run out yet. */

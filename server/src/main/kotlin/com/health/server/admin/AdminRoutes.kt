@@ -23,8 +23,19 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.health.api.AccessKind
 import com.health.server.auth.onHttps
 
+/**
+ * A new local account. The admin never chooses its password: it comes with a set-up link (shown to
+ * the admin once, and emailed to [email] too where mail is set up). [password] is refused.
+ */
 @Serializable
-data class NewUser(val username: String, val displayName: String = "", val password: String, val role: Role = Role.USER)
+data class NewUser(
+    val username: String,
+    val displayName: String = "",
+    val role: Role = Role.USER,
+    /** Where to email the set-up link too (used for that once, not kept). */
+    val email: String? = null,
+    val password: String? = null,
+)
 
 @Serializable
 data class UserChange(val displayName: String? = null, val role: Role? = null, val disabled: Boolean? = null)
@@ -91,9 +102,14 @@ fun Route.adminRoutes(services: Services) {
                 call.respond(services.resets.withStatus(services.users.list()))
             }
             post {
-                call.requireAdmin(services)
+                val admin = call.requireAdmin(services)
                 val request = call.receive<NewUser>()
-                call.respond(services.users.create(request.username, request.displayName, request.role, request.password, byAdmin = true))
+                if (request.password != null) throw ApiError.badRequest(NO_PASSWORD_FROM_ADMIN)
+                val email = request.email?.trim()?.takeIf { it.isNotEmpty() }
+                if (email != null && !com.health.server.platform.SmtpMailer.validAddress(email)) throw ApiError.badRequest("That email address doesn't look right")
+                // No password: they choose their own with the set-up link.
+                val user = services.users.create(request.username, request.displayName, request.role)
+                call.respond(services.resets.setUp(admin, user, email, com.health.server.auth.publicBase(services, call)))
             }
             route("/{id}") {
                 patch {
@@ -264,3 +280,6 @@ private fun validated(settings: ServerSettings): ServerSettings {
         ),
     )
 }
+
+/** Said when a new account comes with a password: admins never choose one. */
+const val NO_PASSWORD_FROM_ADMIN = "Admins don't choose passwords: the new account gets a link to choose its own."
