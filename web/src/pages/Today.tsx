@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  Bell, CalendarClock, ChevronDown, ChevronRight, CircleDot, HeartPulse, KeyRound, Layers, Mic, MoonStar, Phone, Pill, Receipt, RefreshCw, Salad, Sparkles, Thermometer, Timer, Watch, Wind,
+  Bell, CalendarClock, ChevronDown, ChevronRight, CircleDot, HeartPulse, KeyRound, Layers, LockKeyhole, Mic, MoonStar, Phone, Pill, Receipt, RefreshCw, Salad, Sparkles, Thermometer, Timer, Watch, Wind,
   type LucideIcon,
 } from "lucide-react";
 import { useModules } from "../App";
@@ -12,6 +12,7 @@ import { useAlertBadge } from "../lib/alertBadge";
 import { F, useFields } from "../lib/fields";
 import { dayLabel, dayOf, dayZone, hm, num, today as todayDate, useDayPicker } from "../lib/format";
 import { NAMES, playPath } from "../lib/nav";
+import { LOCKED_NOW_ID } from "../lib/ownKey";
 import { useSession } from "../lib/session";
 import {
   actionIds, clockTime, dotOf, fightingSomething, forYou, knownAction, leadAlert, leadFromFeed, nextTrip, nowLine, rightNow, scoreSentence, trainingMinutes,
@@ -27,6 +28,7 @@ import { ArrangeButton, ArrangePanel, type Section } from "../components/Arrange
 import { InsightRow, pagePath, usePageOpens } from "../components/Insights";
 import { useLogged } from "../components/logStore";
 import { Optional, lazyPage } from "../components/LazyPage";
+import { KeyRequestDialog } from "../components/OwnKey";
 
 // What Today opens only now and then (the first-run prompt, a change, a check, a workout) loads when it's opened.
 const FirstRunPrompt = lazyPage(() => import("./Conditions"), "FirstRunPrompt");
@@ -84,6 +86,8 @@ export function Today() {
   const [workout, setWorkout] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [approving, setApproving] = useState<string | null>(null);
+  const locked = useSession((s) => s.locked);
 
   // Until something's picked in What you track: a gentle prompt, dismissed per browser.
   const [skipFirstRun, setSkipFirstRun] = useState(() => { try { return localStorage.getItem("samh.firstRun.skip") === "1"; } catch { return false; } });
@@ -109,7 +113,9 @@ export function Today() {
     const next = nextTrip(settings.bladderTraining, date, times, at, dayZone());
     return next == null ? null : { at: next, every: trainingMinutes(settings.bladderTraining, date) };
   })();
-  const nowList = isToday && feed.data ? rightNow(feed.data.now, trip ? [tripItem(trip, at, say)] : [], lead?.id) : [];
+  // While this sign-in waits for the key, the banner above every page says so: not again here.
+  const nowItems = feed.data ? feed.data.now.filter((i) => !(locked && i.id === LOCKED_NOW_ID)) : [];
+  const nowList = isToday && feed.data ? rightNow(nowItems, trip ? [tripItem(trip, at, say)] : [], lead?.id) : [];
 
   const act = async (item: NowItem) => {
     if (item.id === "trip") return run(item.id, async () => {
@@ -136,6 +142,8 @@ export function Today() {
       case "claim.open": navigate(ids.claimId ? `/claims/${encodeURIComponent(ids.claimId)}` : "/claims"); return;
       // A password reset an admin started, or one just done: the person's Security.
       case "security.open": navigate("/settings#security"); return;
+      // A new sign-in waiting for the person's own key: who it is, then Approve or Not me.
+      case "key.approve": if (ids.requestId) setApproving(ids.requestId); return;
       case "dose.take": {
         if (!ids.medicationId) return;
         const due = data?.modules.meds?.due.find((d) => d.medicationId === ids.medicationId && d.scheduledFor === ids.scheduledFor);
@@ -174,7 +182,7 @@ export function Today() {
       case "UP_NEXT": return { id, label, node: nowList.length > 0 && <RightNow items={nowList} readOnly={readOnly} busy={busy} onAct={act} /> };
       case "DAY": return {
         id, label, node: (
-          <YourDay items={feed.data?.items ?? null} error={feed.error} loading={feed.loading} onRetry={feed.reload} now={line} isToday={isToday} link={!readOnly && isToday}
+          <YourDay items={feed.data?.items ?? null} lockedNote={feed.data?.locked ? (viewing ? "What's locked with their own key is left out." : "What's locked with your key is left out until this device has it.") : null} error={feed.error} loading={feed.loading} onRetry={feed.reload} now={line} isToday={isToday} link={!readOnly && isToday}
             sleep={data?.sleepSummary} zone={zone} onOpen={open} canOpen={canOpen} />
         ),
       };
@@ -231,6 +239,7 @@ export function Today() {
       {score && <ScoreDialog title={score.title} score={score.score} onClose={() => setScore(null)} />}
       <Optional>
         {changing && <QuickChange onClose={() => setChanging(false)} onSaved={changed} />}
+        {approving && <KeyRequestDialog requestId={approving} onClose={() => setApproving(null)} onDone={changed} />}
         {checking && <QuickCheckDialog onClose={() => setChecking(false)} onSaved={changed} />}
         {editing && <WorkoutDialog workout={editing} onClose={() => setWorkout(null)} onSaved={changed} />}
       </Optional>
@@ -344,8 +353,8 @@ function RightNow({ items, readOnly, busy, onAct }: { items: NowItem[]; readOnly
 const DAY_FIRST = 8;
 
 /** Your day: one timeline card, newest first (the day's untimed things last), each row opening what it's about. */
-function YourDay({ items, error, loading, onRetry, now, isToday, link, sleep, zone, onOpen, canOpen }: {
-  items: TimelineItem[] | null; error: string | null; loading: boolean; onRetry: () => void; now: string | null; isToday: boolean; link: boolean;
+function YourDay({ items, lockedNote, error, loading, onRetry, now, isToday, link, sleep, zone, onOpen, canOpen }: {
+  items: TimelineItem[] | null; lockedNote: string | null; error: string | null; loading: boolean; onRetry: () => void; now: string | null; isToday: boolean; link: boolean;
   sleep?: DaySummary["sleepSummary"]; zone?: string; onOpen: (i: TimelineItem) => void; canOpen: (i: TimelineItem) => boolean;
 }) {
   const [all, setAll] = useState(false);
@@ -396,6 +405,7 @@ function YourDay({ items, error, loading, onRetry, now, isToday, link, sleep, zo
               </li>
             )}
             {list.map(row)}
+            {lockedNote && <li className="day-empty muted day-locked"><LockKeyhole size={14} aria-hidden="true" /> {lockedNote}</li>}
             {items.length === 0 && !now && (
               <li className="day-empty muted">{isToday ? "Nothing yet today. What you log, and what your devices record, shows here." : "Nothing logged or recorded that day."}</li>
             )}

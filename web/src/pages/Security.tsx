@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertTriangle, CircleCheck, KeyRound, LogIn, LogOut, Monitor, RefreshCw, ShieldCheck, ShieldOff, Smartphone, type LucideIcon,
+  AlertTriangle, CircleCheck, KeyRound, LockKeyhole, LockKeyholeOpen, LogIn, LogOut, Monitor, RefreshCw, ShieldCheck, ShieldOff, Smartphone, type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { clock, dayZone } from "../lib/format";
@@ -14,11 +14,12 @@ import {
 import { session, useSession } from "../lib/session";
 import { IDLE_SIGN_OUT_LABELS, layoutKey, type AccessEvent, type AccessKind, type IdleSettings, type IdleSignOut, type TwoFactorStatus } from "../lib/types";
 import { useArrange, type Section } from "../components/Arrange";
+import { OwnKeyPanel } from "../components/OwnKey";
 import { RecoveryCodesShown, TwoFactorSetupFlow } from "../components/TwoFactor";
 import { Button, ErrorNotice, Field, Modal, PageHeader, Segmented, Spinner, errorToast, toast, useLoad } from "../components/ui";
 
 /*
- * Settings › Security (/settings#security): two-factor sign-in, where the person is signed in now,
+ * Settings › Security (/settings#security): two-factor sign-in, their own key (components/OwnKey.tsx), where the person is signed in now,
  * their access history a day at a time (anything worth a look set apart, with "Was this you?"),
  * and how soon an unused browser signs out. Arranged under web.security. Only ever the person's
  * own: the server answers a share's view with 403, and admins can't read any of it.
@@ -30,6 +31,7 @@ export function SecuritySettings({ title, sub }: { title: string; sub: string })
   const section = (id: SecuritySection, node: React.ReactNode): Section => ({ id, label: SECURITY_NAMES[id], node });
   const sections: Section[] = [
     section("two-factor", o && <TwoFactorPanel status={o.twoFactor} onChanged={overview.reload} />),
+    section("own-key", <OwnKeyPanel title={SECURITY_NAMES["own-key"]} />),
     section("sessions", <SessionsPanel />),
     section("history", <HistoryPanel kept={o?.historyKeptDays ?? 400} />),
     section("idle", o && <IdlePanel initial={o.idle} />),
@@ -237,6 +239,7 @@ function SessionsPanel() {
 const KIND_ICONS: Partial<Record<AccessKind, LucideIcon>> = {
   SIGN_IN: LogIn, SIGN_IN_FAILED: AlertTriangle, SIGN_OUT: LogOut, TWO_FACTOR_ON: ShieldCheck, TWO_FACTOR_OFF: ShieldOff,
   RECOVERY_CODES_MADE: KeyRound, RECOVERY_CODE_USED: KeyRound, PASSWORD_CHANGED: KeyRound, KEY_MADE: KeyRound,
+  OWN_KEY_ON: LockKeyhole, OWN_KEY_OFF: LockKeyholeOpen, DEVICE_APPROVED: Smartphone, RECOVERY_KEY_USED: KeyRound, KEY_WRAPPED: KeyRound,
 };
 
 function HistoryPanel({ kept }: { kept: number }) {

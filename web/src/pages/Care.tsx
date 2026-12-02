@@ -10,6 +10,8 @@ import { F, useFields, useFoodNumbers } from "../lib/fields";
 import { clock, num, useToday } from "../lib/format";
 import { useScreenLayout } from "../lib/layout";
 import { NAMES } from "../lib/nav";
+import { lockHere, sealedArea } from "../lib/ownKey";
+import { useSession } from "../lib/session";
 
 import { dosesLater, dosesDue } from "../lib/today";
 import { LAYOUT_NAV, SENSITIVE, arrange, type DueDose, type Medication, type SupplyStatus } from "../lib/types";
@@ -17,7 +19,7 @@ import { useReadOnly, useViewing } from "../lib/viewing";
 import { FEATURES } from "../components/features";
 import { ArrangeButton, ArrangePanel } from "../components/Arrange";
 import { useLogged } from "../components/logStore";
-import { Button, Card, Empty, ErrorNotice, Spinner, errorToast, useLoad } from "../components/ui";
+import { Button, Card, Empty, ErrorNotice, LockedNotice, Spinner, errorToast, useLoad } from "../components/ui";
 import { markedToast } from "../components/doseUndo";
 import {
   cycleLine, foodLine, habitsLine, hormonesLine, lifeStageLine, lifeStageTitle, lineText, mindBudgetLine, mindLine, neuroLine, symptomsLine, transitionLine, vitalsLine,
@@ -46,6 +48,8 @@ export function Care() {
   const foodNumbers = useFoodNumbers();
   const navigate = useNavigate();
   const is = (m: string) => on.includes(m as never);
+  // Locked with the person's own key (this sign-in waits for it, or a share's viewer has none): those cards say so, never "nothing".
+  const lock = lockHere(useSession((s) => s.locked), viewing);
   const day = useLoad(() => api.day(date), [date, logged]);
   // What the cards say beyond the day's summary, for the areas that are on.
   const meds = useLoad(() => (is("MEDICATIONS") ? api.meds().catch(() => null) : Promise.resolve(null)), [is("MEDICATIONS"), logged]);
@@ -92,6 +96,7 @@ export function Care() {
     if (!d) return null;
     const m = d.modules;
     const props = { area: a, key: a.id };
+    if (lock && sealedArea(a)) return <AreaCard {...props}><LockedNotice kind={lock} compact /></AreaCard>;
     switch (a.id) {
       case "MEDICATIONS": {
         const list = m.meds?.due ?? [];

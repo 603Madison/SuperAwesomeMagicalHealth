@@ -79,7 +79,7 @@ export interface Say {
 /** The actions this version knows how to do; a newer server's others show no button. */
 export const NOW_ACTIONS: NowActionKey[] = [
   "continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open", "claim.open",
-  "security.open",
+  "security.open", "key.approve",
 ];
 
 /** An item's action, if this version knows it; null otherwise (no button). */
@@ -99,6 +99,8 @@ export interface ActionIds {
   appointmentId?: string;
   alertId?: string;
   meditationId?: string;
+  /** A sign-in waiting for the person's own key, to approve or turn away (key.approve). */
+  requestId?: string;
   /** A denied claim, to open (claim.open). */
   claimId?: string;
 }
@@ -119,6 +121,7 @@ export function actionIds(a: Pick<NowAction, "ids">): ActionIds {
     alertId: ids.alertId || ids.id || undefined,
     meditationId: ids.meditationId || undefined,
     claimId: ids.claimId || undefined,
+    requestId: ids.requestId || undefined,
   };
 }
 

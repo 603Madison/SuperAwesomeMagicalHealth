@@ -11,12 +11,14 @@ import { startViewing, useViewing } from "./lib/viewing";
 import { api } from "./lib/api";
 import { Button, Menu, Spinner, Toasts, useLoad } from "./components/ui";
 import { FirstNotice } from "./components/FirstNotice";
+import { LockedBanner, LockedPage, OwnKeyOffer, RecoveryKeyHost } from "./components/OwnKey";
 import { PageLoad, lazyPage } from "./components/LazyPage";
 // Today is where the app opens, so it comes with the first load; every other page is its own
 // chunk, fetched the first time it's opened (components/LazyPage.tsx).
 import { Today } from "./pages/Today";
 import { LogHost } from "./components/LogHost";
-import { MOVED, movedTo } from "./lib/nav";
+import { MOVED, NAMES, movedTo } from "./lib/nav";
+import { lockHere } from "./lib/ownKey";
 
 const Conditions = lazyPage(() => import("./pages/Conditions"), "Conditions");
 const Continence = lazyPage(() => import("./pages/Continence"), "Continence");
@@ -128,6 +130,7 @@ const DEFAULT_MODULES: Module[] = ["ACTIVITY", "SLEEP", "NUTRITION", "BODY"];
 function Shell() {
   const user = useSession((s) => s.user)!;
   const viewing = useViewing((s) => s.share);
+  const keyEpoch = useSession((s) => s.keyEpoch);
   const on = useModules();
   const pronouns = usePronouns(on.includes("TRANSITION") && !viewing);
   // A new day (at midnight, or when the tab comes back) draws every page again, so "today" moves on everywhere.
@@ -142,10 +145,13 @@ function Shell() {
         {viewing && <ViewingBanner />}
         {/* The first-run notice, once, until "Got it". */}
         <FirstNotice />
+        {/* Their own key: offered once after the notice; while this sign-in waits for it, a calm banner with the recovery key. */}
+        <OwnKeyOffer />
+        <LockedBanner />
         {/* A page not loaded yet: the sidebar and tabs stay, with a quiet spinner where the page goes. */}
         <PageLoad>
-        {/* A new key when whose data shows changes, so every page loads afresh for that person. */}
-        <Routes key={viewing?.ownerId ?? "mine"}>
+        {/* A new key when whose data shows changes, or this sign-in gets the person's own key, so every page loads afresh. */}
+        <Routes key={`${viewing?.ownerId ?? "mine"}:${keyEpoch}`}>
           <Route path="/" element={<Today />} />
           {/* What the devices measured: 24 hours (only ever the person's own), a week, a month or a year. */}
           <Route path="/body" element={<Body />} />
@@ -157,24 +163,24 @@ function Shell() {
           {/* Every feature's page is always reachable by its link (the profile may still be loading);
               while viewing someone's data, only the ones they shared. */}
           <Route path="/food" element={<Shared id="NUTRITION"><Food /></Shared>} />
-          <Route path="/mind" element={<Shared id="MIND"><Mind /></Shared>} />
-          <Route path="/cycle" element={<Shared id="CYCLE"><Cycle /></Shared>} />
-          <Route path="/bladder" element={<Shared id="CONTINENCE"><Continence /></Shared>} />
-          <Route path="/meds" element={<Shared id="MEDICATIONS"><Meds /></Shared>} />
+          <Route path="/mind" element={<Shared id="MIND"><Sealed title="Mind"><Mind /></Sealed></Shared>} />
+          <Route path="/cycle" element={<Shared id="CYCLE"><Sealed title="Cycle"><Cycle /></Sealed></Shared>} />
+          <Route path="/bladder" element={<Shared id="CONTINENCE"><Sealed title="Bladder & bowel"><Continence /></Sealed></Shared>} />
+          <Route path="/meds" element={<Shared id="MEDICATIONS"><Sealed title="Medications"><Meds /></Sealed></Shared>} />
           <Route path="/vitals" element={<Shared id="VITALS"><Vitals /></Shared>} />
           <Route path="/habits" element={<Shared id="HABITS"><Habits /></Shared>} />
-          <Route path="/symptoms" element={<Shared id="SYMPTOMS"><Symptoms /></Shared>} />
-          <Route path="/hormones" element={<Shared id="HORMONES"><Hormones /></Shared>} />
-          <Route path="/appointments" element={<Shared id="APPOINTMENTS"><Appointments /></Shared>} />
-          <Route path="/neuro" element={<Shared id="NEURO"><Neuro /></Shared>} />
-          <Route path="/transition" element={<Shared id="TRANSITION"><Transition /></Shared>} />
-          <Route path="/transition/voice" element={<Shared id="TRANSITION"><VoicePage /></Shared>} />
-          <Route path="/photos" element={<Shared id="PHOTOS"><Photos /></Shared>} />
-          <Route path="/supplies" element={<SharedAny ids={["CONTINENCE", "CYCLE"]}><Supplies /></SharedAny>} />
+          <Route path="/symptoms" element={<Shared id="SYMPTOMS"><Sealed title="Symptoms & pain"><Symptoms /></Sealed></Shared>} />
+          <Route path="/hormones" element={<Shared id="HORMONES"><Sealed title="Hormone therapy"><Hormones /></Sealed></Shared>} />
+          <Route path="/appointments" element={<Shared id="APPOINTMENTS"><Sealed title="Appointments"><Appointments /></Sealed></Shared>} />
+          <Route path="/neuro" element={<Shared id="NEURO"><Sealed title="Autism & ADHD"><Neuro /></Sealed></Shared>} />
+          <Route path="/transition" element={<Shared id="TRANSITION"><Sealed title="Transition"><Transition /></Sealed></Shared>} />
+          <Route path="/transition/voice" element={<Shared id="TRANSITION"><Sealed title="Voice training"><VoicePage /></Sealed></Shared>} />
+          <Route path="/photos" element={<Shared id="PHOTOS"><Sealed title="Progress photos"><Photos /></Sealed></Shared>} />
+          <Route path="/supplies" element={<SharedAny ids={["CONTINENCE", "CYCLE"]}><Sealed title="Supplies"><Supplies /></Sealed></SharedAny>} />
           {/* Guided meditation: everyone's; for someone viewing a share, part of Mind. */}
           <Route path="/meditation" element={<Shared id="MIND"><MeditationPage /></Shared>} />
-          {!viewing && <Route path="/bladder/settings" element={<ContinenceSettingsPage />} />}
-          {!viewing && <Route path="/cycle/settings" element={<CycleSettingsPage />} />}
+          {!viewing && <Route path="/bladder/settings" element={<Sealed title="Bladder & bowel settings"><ContinenceSettingsPage /></Sealed>} />}
+          {!viewing && <Route path="/cycle/settings" element={<Sealed title="Cycle settings"><CycleSettingsPage /></Sealed>} />}
           {/* Devices, records, where data goes and the settings: only ever the person's own. */}
           {!viewing && <Route path="/you" element={<You />} />}
           {!viewing && <Route path="/food/shopping" element={<Shopping />} />}
@@ -182,14 +188,14 @@ function Shell() {
           {!viewing && <Route path="/assistant" element={<Assistant />} />}
           {!viewing && <Route path="/assistant/sent" element={<AssistantSent />} />}
           {!viewing && <Route path="/reports" element={<Reports />} />}
-          {!viewing && <Route path="/digest" element={<DigestPage />} />}
+          {!viewing && <Route path="/digest" element={<Sealed title={NAMES.digest}><DigestPage /></Sealed>} />}
           {!viewing && <Route path="/devices" element={<Devices />} />}
-          {!viewing && <Route path="/records" element={<Records />} />}
+          {!viewing && <Route path="/records" element={<Sealed title={NAMES.records}><Records /></Sealed>} />}
           {/* Insurance claims: a card in Care once an insurer is connected; only ever the person's own. */}
-          {!viewing && <Route path="/claims" element={<Claims />} />}
-          {!viewing && <Route path="/claims/:id" element={<Claim />} />}
+          {!viewing && <Route path="/claims" element={<Sealed title={NAMES.claims}><Claims /></Sealed>} />}
+          {!viewing && <Route path="/claims/:id" element={<Sealed title={NAMES.claims}><Claim /></Sealed>} />}
           {/* Health alerts: only ever the person's own (the server never gives them to a share). */}
-          {!viewing && <Route path="/alerts" element={<Alerts />} />}
+          {!viewing && <Route path="/alerts" element={<Sealed title={NAMES.alerts}><Alerts /></Sealed>} />}
           {/* Two devices side by side: never someone's share either (the server says no to one). */}
           {!viewing && <Route path="/devices/compare" element={<Compare />} />}
           {!viewing && <Route path="/settings" element={<Settings />} />}
@@ -202,6 +208,7 @@ function Shell() {
       </main>
       <TabBar />
       <LogHost />
+      <RecoveryKeyHost />
     </div>
   );
 }
@@ -216,6 +223,19 @@ function Moved() {
 function Shared({ id, children }: { id: Module; children: ReactNode }) {
   const viewing = useViewing((s) => s.share);
   if (viewing && !viewing.modules.includes(id)) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+/**
+ * A page that's all sealed data: while it's locked here (this sign-in waits for the person's own
+ * key, or a share's viewer has no key for the owner's), "Locked" under its [title], never the page
+ * with empty lists as if nothing were there.
+ */
+function Sealed({ title, children }: { title: string; children: ReactNode }) {
+  const locked = useSession((s) => s.locked);
+  const viewing = useViewing((s) => s.share);
+  const lock = lockHere(locked, viewing);
+  if (lock) return <LockedPage title={title} kind={lock} />;
   return <>{children}</>;
 }
 

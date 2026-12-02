@@ -10,7 +10,7 @@ import { resetAllScreens, useLayoutStore, useScreenLayout } from "../lib/layout"
 import { PALETTES, usePrefs } from "../lib/prefs";
 import { session, useSession } from "../lib/session";
 import { LAYOUT_NAV, SENSITIVE, layoutKey, visible, type Goals, type Profile as ProfileModel } from "../lib/types";
-import { Button, Field, IconButton, NumberInput, PageHeader, Spinner, Toggle, errorToast, toast, useLoad } from "../components/ui";
+import { Button, ErrorNotice, Field, IconButton, NumberInput, PageHeader, Spinner, Toggle, errorToast, toast, useLoad } from "../components/ui";
 import { NAMES, SETTINGS_PAGES, type SettingsPage } from "../lib/nav";
 import { FEATURES } from "../components/features";
 import { adminSetText } from "../lib/privacy";
@@ -204,7 +204,7 @@ function AlertSettingsPanel() {
     <section className="panel" id="alerts">
       <h2>{NAMES.alerts}</h2>
       <p className="muted">A heads-up when your readings look out of the ordinary for you. <Link to="/alerts">See your alerts</Link>.</p>
-      {error && <p className="notice notice-error">{error}</p>}
+      {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && !error && <Spinner />}
       {data && <AlertSettingsForm initial={data.settings} onSaved={reload} />}
     </section>

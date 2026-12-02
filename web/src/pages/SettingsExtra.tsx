@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Bell, Clock, Copy, Eye, Home, Lock, LogOut, Mail, Pencil, Plus, Send, ShieldCheck, Trash2, UserPlus, Webhook as WebhookIcon } from "lucide-react";
 import { useModules } from "../App";
-import { api } from "../lib/api";
+import { api, unlessLocked } from "../lib/api";
 import { NOTHING_LEAVES, countText, pausedToast, setUpPage, setUpSection, stateText, switchable, withPaused } from "../lib/privacy";
 import { disablePush, enablePush, pushEnabledHere, pushPermission, pushSupported, thisBrowserPushId } from "../lib/push";
 import { session, useSession } from "../lib/session";
+import { shareKeyNote } from "../lib/ownKey";
 import { startViewing } from "../lib/viewing";
 import { when } from "../lib/format";
 import {
@@ -258,6 +259,7 @@ export function SharingSettings() {
               <div className="source-text">
                 <div className="source-name">{s.viewerName}</div>
                 <div className="source-sub">Sees {s.modules.map(featureName).join(", ")} · {s.lastViewedAt ? `last looked ${when(s.lastViewedAt)}` : "hasn't looked yet"}</div>
+                {shareKeyNote(s) && <div className="source-sub share-key-note"><Lock size={12} aria-hidden="true" />{shareKeyNote(s)}</div>}
               </div>
               <Menu label={`Sharing with ${s.viewerName}`} trigger={<Pencil size={18} />} items={[
                 { label: "Change what they see", icon: <Pencil size={18} />, onSelect: () => setEditing(s) },
@@ -285,6 +287,7 @@ export function SharingSettings() {
                 <div className="source-text">
                   <div className="source-name">{s.ownerName}</div>
                   <div className="source-sub">{s.modules.map(featureName).join(", ")}</div>
+                  {shareKeyNote(s) && <div className="source-sub share-key-note"><Lock size={12} aria-hidden="true" />{shareKeyNote(s)}</div>}
                 </div>
                 <Button onClick={() => { startViewing(s); navigate("/"); }}><Eye size={16} /> View</Button>
                 <IconButton label={`Stop seeing ${s.ownerName}'s health`} onClick={async () => { try { await api.deleteShare(s.id); reload(); } catch (e) { errorToast(e); } }}><Trash2 size={18} /></IconButton>
@@ -331,7 +334,7 @@ export const EVENT_LABEL = Object.fromEntries(EVENT_GROUPS.flatMap((g) => g.even
 
 export function IntegrationSettings() {
   const hooks = useLoad(() => api.webhooks(), []);
-  const deliveries = useLoad(() => api.webhookDeliveries().catch(() => []), []);
+  const deliveries = useLoad(() => api.webhookDeliveries().catch(unlessLocked([])), []);
   const [editing, setEditing] = useState<Webhook | "new" | null>(null);
   const [secret, setSecret] = useState<{ name: string; secret: string } | null>(null);
   const reload = () => { hooks.reload(); deliveries.reload(); };
@@ -339,7 +342,7 @@ export function IntegrationSettings() {
     <div className="form-stack">
       <h3><WebhookIcon size={16} style={{ verticalAlign: -2 }} /> Webhooks</h3>
       <p className="muted small">The server calls a web address when something happens: a dose is due, you woke up, a device's battery is low. Home Assistant's webhook trigger works as it is, and so do most automation tools.</p>
-      {hooks.error && <div className="notice notice-error">{hooks.error}</div>}
+      {hooks.error && <ErrorNotice message={hooks.error} onRetry={hooks.reload} />}
       {hooks.data && hooks.data.length > 0 && (
         <ul className="device-list">
           {hooks.data.map((w) => (

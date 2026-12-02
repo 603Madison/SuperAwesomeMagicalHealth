@@ -57,6 +57,8 @@ function Users() {
                 <td>
                   {u.oidc && !u.hasPassword ? "Single sign-on" : notSetUp(u) ? "Password, not chosen yet" : "Password"}
                   {u.hasPassword && <div className="source-sub">{u.twoFactor ? "Two-factor on" : "Two-factor off"}</div>}
+                  {/* Their own key: only that it's on, never anything about it. */}
+                  {u.ownKey && <div className="source-sub">Own key on</div>}
                   {!resettable(u) && <div className="source-sub">Reset at their sign-in provider</div>}
                   {resetStateLine(u.reset, Date.now(), dayZone()) && <div className="source-sub">{resetStateLine(u.reset, Date.now(), dayZone())}</div>}
                 </td>

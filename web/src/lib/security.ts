@@ -11,12 +11,13 @@ import type {
  */
 
 /** Settings › Security's sections (web.security): saved with the person's arrangement, so never rename one. */
-export const SECURITY_SECTIONS = ["two-factor", "sessions", "history", "idle"] as const;
+export const SECURITY_SECTIONS = ["two-factor", "own-key", "sessions", "history", "idle"] as const;
 export type SecuritySection = (typeof SECURITY_SECTIONS)[number];
 
 /** Each section's one name. */
 export const SECURITY_NAMES: Record<SecuritySection, string> = {
   "two-factor": "Two-factor sign-in",
+  "own-key": "Your own key",
   sessions: "Signed in now",
   history: "Access history",
   idle: "Sign out automatically",

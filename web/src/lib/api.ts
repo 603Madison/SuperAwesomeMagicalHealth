@@ -16,8 +16,9 @@ import type {
   AiChatReply, AiBreakdownReply, AiAuditEntry, LayoutPrefs, ScreenLayout, VoicePlan, VoiceProgram, VoiceProgress, DeviceChoices, FoodPhotoEstimate, PortionEstimate, PortionFood,
   NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback,
   AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
-  SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone,
+  SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone, OwnKeySetup, OwnKeyStatus,
 } from "./types";
+import { lockKindOf, lockedText, type LockKind } from "./ownKey";
 import { viewingOwner } from "./viewing";
 
 /** Secrets for PUT /api/admin/settings (the server's SettingsChange): never sent back, only set. */
@@ -32,6 +33,35 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
     super(message);
   }
+}
+
+/**
+ * A sealed area that didn't open (423): this sign-in doesn't have the person's own key yet
+ * ("locked"), or a viewer has no key for an owner's locked parts ("locked_share"). Its message is
+ * what to show in that area's place (lib/ownKey.ts), never an empty list as if it were real.
+ */
+export class LockedError extends ApiError {
+  constructor(public kind: LockKind, body?: unknown) {
+    super(423, lockedText(kind), body);
+  }
+}
+
+/** Whether [e] is a sealed area that didn't open, and which kind. */
+export const lockOf = (e: unknown): LockKind | null => (e instanceof LockedError ? e.kind : null);
+
+/**
+ * For a load that falls back to [fallback] when it fails: the fallback, except for a lock, which
+ * goes on to the page (it shows "Locked" there rather than nothing as if nothing were there).
+ */
+export const unlessLocked = <T>(fallback: T) => (e: unknown): T => {
+  if (e instanceof LockedError) throw e;
+  return fallback;
+};
+
+/** Told when the server says this sign-in is locked, so the app can say so (and offer the recovery key). */
+let onLocked: (() => void) | null = null;
+export function setLockedHandler(handler: () => void) {
+  onLocked = handler;
 }
 
 /** Told when the server says the sign-in is gone, so the app can show the sign-in page. */
@@ -102,6 +132,11 @@ async function request<T>(method: string, path: string, body?: unknown, whose: W
   const data = text ? safeJson(text) : null;
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("/api/auth/")) onSignedOut?.();
+    const lock = lockKindOf(response.status, data);
+    if (lock) {
+      if (lock === "locked") onLocked?.();
+      throw new LockedError(lock, data);
+    }
     const message = (data && typeof data === "object" && "error" in data && typeof data.error === "string") ? data.error : `The server answered ${response.status}`;
     throw new ApiError(response.status, message, data);
   }
@@ -126,6 +161,8 @@ async function download(path: string, name: string): Promise<void> {
   }
   if (!response.ok) {
     const data = safeJson(await response.text());
+    const lock = lockKindOf(response.status, data);
+    if (lock) throw new LockedError(lock, data);
     const message = (data && typeof data === "object" && "error" in data && typeof data.error === "string") ? data.error : `The server answered ${response.status}`;
     throw new ApiError(response.status, message);
   }
@@ -164,6 +201,15 @@ export const api = {
   appCode: (challenge: string) => post<{ code: string }>("/api/auth/app/code", { challenge }),
 
   me: () => get<Me>("/api/me"),
+  // Your own key (Security; docs/API.md "Your own key"): never through a share.
+  ownKey: () => get<OwnKeyStatus>("/api/keys"),
+  startOwnKey: () => post<OwnKeySetup>("/api/keys/start"),
+  confirmOwnKey: (setupId: string, groups: string[]) => post<OwnKeyStatus>("/api/keys/confirm", { setupId, groups }),
+  turnOffOwnKey: () => post<OwnKeyStatus>("/api/keys/off"),
+  unlockOwnKey: (recoveryKey: string) => post<OwnKeyStatus>("/api/keys/unlock", { recoveryKey }),
+  approveKeyDevice: (id: string) => post<OwnKeyStatus>(`/api/keys/devices/${q(id)}/approve`),
+  turnAwayKeyDevice: (id: string) => del<OwnKeyStatus>(`/api/keys/devices/${q(id)}`),
+  ownKeyOfferSeen: () => post<unknown>("/api/keys/offer"),
   updateName: (displayName: string) => patch<User>("/api/me", { displayName }),
   changePassword: (current: string, next: string) => post<unknown>("/api/me/password", { current, new: next }),
   sessions: () => get<SessionInfo[]>("/api/me/sessions"),

@@ -16,8 +16,8 @@ const now = Date.parse("2026-11-30T15:00:00-05:00");
 const at = (iso: string) => Date.parse(iso);
 
 test("the sections' ids and names", () => {
-  assert.deepEqual([...SECURITY_SECTIONS], ["two-factor", "sessions", "history", "idle"]);
-  assert.deepEqual(Object.values(SECURITY_NAMES), ["Two-factor sign-in", "Signed in now", "Access history", "Sign out automatically"]);
+  assert.deepEqual([...SECURITY_SECTIONS], ["two-factor", "own-key", "sessions", "history", "idle"]);
+  assert.deepEqual(Object.values(SECURITY_NAMES), ["Two-factor sign-in", "Your own key", "Signed in now", "Access history", "Sign out automatically"]);
 });
 
 test("a 401 with a second step is a code to ask for; anything else is a plain no", () => {

@@ -1,10 +1,13 @@
 import { Children, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, CirclePause, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, CirclePause, KeyRound, LockKeyhole, X } from "lucide-react";
 import { create } from "zustand";
+import { lockOf } from "../lib/api";
 import { localInput } from "../lib/format";
 import { backFor, badgeText } from "../lib/nav";
+import { LOCKED_SAVE_TEXT, lockKindOfMessage, lockedText, type LockKind } from "../lib/ownKey";
+import { session } from "../lib/session";
 
 // ---- Buttons ----
 
@@ -266,6 +269,8 @@ function dismissToast(id: number) {
 }
 
 export function errorToast(e: unknown) {
+  // Saving something locked with the person's own key, from a sign-in that doesn't have it yet: say why, and the way on.
+  if (lockOf(e) === "locked") return toast(LOCKED_SAVE_TEXT, "error", { label: "Recovery key", run: () => session.askForKey() });
   toast(e instanceof Error ? e.message : String(e), "error");
 }
 
@@ -366,23 +371,38 @@ export function MenuGroup({ title, children }: { title?: string; children: React
   );
 }
 
-/** Runs [load] when [deps] change; gives the result, any error, and a way to run it again. */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | undefined; error: string | null; loading: boolean; reload: () => void; setData: (d: T) => void } {
+/**
+ * Runs [load] when [deps] change; gives the result, any error, and a way to run it again. A sealed
+ * area that didn't open (423) is [locked], with its text as [error] ([ErrorNotice] shows it as
+ * "Locked"), and no data: never an empty list as if it were real.
+ */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): {
+  data: T | undefined; error: string | null; locked: LockKind | null; loading: boolean; reload: () => void; setData: (d: T) => void;
+} {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState<LockKind | null>(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     load().then(
-      (d) => { if (!cancelled) { setData(d); setError(null); setLoading(false); } },
-      (e) => { if (!cancelled) { setError(e instanceof Error ? e.message : String(e)); setLoading(false); } },
+      (d) => { if (!cancelled) { setData(d); setError(null); setLocked(null); setLoading(false); } },
+      (e) => {
+        if (cancelled) return;
+        const lock = lockOf(e);
+        // What was there before belonged to a sign-in with the key: none of it stays on show.
+        if (lock) setData(undefined);
+        setLocked(lock);
+        setError(e instanceof Error ? e.message : String(e));
+        setLoading(false);
+      },
     );
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
-  return { data, error, loading, reload: () => setTick((t) => t + 1), setData };
+  return { data, error, locked, loading, reload: () => setTick((t) => t + 1), setData };
 }
 
 // ---- Health pieces ----
@@ -482,10 +502,30 @@ export function Stat({ label, value, unit, sub, icon }: { label: string; value: 
 }
 
 export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  // A sealed area that didn't open: "Locked", calmly, with the way to open it (not an error to try again).
+  const lock = lockKindOfMessage(message);
+  if (lock) return <LockedNotice kind={lock} />;
   return (
     <div className="notice notice-error notice-row" role="alert">
       <span>{message}</span>
       {onRetry && <Button variant="ghost" onClick={onRetry}>Try again</Button>}
+    </div>
+  );
+}
+
+/**
+ * What shows in place of something locked with the person's own key: "Locked: approve from your
+ * phone or enter your recovery key", with the recovery key a tap away; or, for someone viewing a
+ * share, that it's locked with the owner's key.
+ */
+export function LockedNotice({ kind = "locked", compact }: { kind?: LockKind; compact?: boolean }) {
+  return (
+    <div className={`locked-notice ${compact ? "is-compact" : ""}`} role="status">
+      <span className="locked-notice-icon" aria-hidden="true"><LockKeyhole size={compact ? 16 : 18} /></span>
+      <span className="locked-notice-text">{lockedText(kind)}</span>
+      {kind === "locked" && !compact && (
+        <Button variant="ghost" className="locked-notice-btn" onClick={() => session.askForKey()}><KeyRound size={16} /> Recovery key</Button>
+      )}
     </div>
   );
 }
