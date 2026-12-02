@@ -7,6 +7,7 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Signing in safely, and seeing who signed in: two-factor sign-in, the person's own access history,
@@ -43,6 +44,8 @@ enum class SignInMethod {
     ORCHESTRATOR,
     /** The app, approved from a browser that was signed in (`/api/auth/app/token`). */
     APP_APPROVAL,
+    /** A passkey (the device checked it's them): takes the place of a password and a code. */
+    PASSKEY,
 }
 
 /** What the second step of a sign-in takes. */
@@ -115,6 +118,92 @@ data class TwoFactorOff(val password: String, val code: String)
 /** New recovery codes: shown this once, never again (only their hashes are kept). */
 @Serializable
 data class RecoveryCodes(val codes: List<String>, val status: TwoFactorStatus)
+
+// ---- Passkeys ----
+
+/**
+ * Passkeys (WebAuthn) for accounts with a password here: a sign-in that takes the place of the
+ * password and the code (the device checks it's the person: a fingerprint, face or screen lock), so
+ * it counts as two-factor. Single sign-on accounts sign in at their provider instead. Each is tied
+ * to [PasskeyList.rpId], the host of the server's public address (docs/API.md, "Passkeys").
+ */
+object PasskeyText {
+    const val SIGN_IN = "Sign in with a passkey"
+    const val DIDNT_WORK = "That passkey didn't work here. Try again, or sign in with your password."
+    const val EXPIRED = "That took a little too long. Try again."
+    const val CONFIRM_FIRST = "Confirm it's you first: your password (and a code, if two-factor is on), or one of your passkeys."
+    const val SSO = "This account signs in through single sign-on, which looks after its own passkeys."
+    const val NO_NAME = "Passkeys need the server's public address to be a name (like health.example.com), not a number."
+    const val NEEDED = "This server asks for two-factor sign-in, and your passkey is your second factor: sign in with it. Lost it? Ask your admin for a reset."
+    const val MAX_NAME = 60
+}
+
+/** One of the person's passkeys, as Security › Passkeys lists it: never its key. */
+@Serializable
+data class Passkey(
+    val id: String,
+    /** The person's name for it ("Pixel 8", "YubiKey"). */
+    val name: String,
+    val createdAt: Long,
+    val lastUsedAt: Long? = null,
+    /** How the device said it can be reached: "internal", "hybrid", "usb", "nfc", "ble". */
+    val transports: List<String> = emptyList(),
+    /** The kind of authenticator, where it says (none: it doesn't). */
+    val aaguid: String? = null,
+    /** Kept by a password manager that syncs it to the person's other devices. */
+    val synced: Boolean = false,
+)
+
+/** `GET /api/security/passkeys`. */
+@Serializable
+data class PasskeyList(
+    /** Whether this account can use passkeys here (a local account, at a server address with a name). */
+    val available: Boolean,
+    val passkeys: List<Passkey> = emptyList(),
+    /** What each passkey is tied to: the host of the server's public address. */
+    val rpId: String? = null,
+    /** Why they aren't available, in plain words. */
+    val why: String? = null,
+    /** Until when this sign-in may add one without confirming it's them again (null: confirm first). */
+    val confirmedUntil: Long? = null,
+    /** Confirming with the password takes a code too (two-factor is on). */
+    val confirmNeedsCode: Boolean = false,
+)
+
+/**
+ * What a browser or the phone hands its authenticator ([publicKey]: WebAuthn's
+ * PublicKeyCredentialCreationOptionsJSON or PublicKeyCredentialRequestOptionsJSON, base64url
+ * throughout) and [token], which goes back with the answer. Five minutes, used once.
+ */
+@Serializable
+data class PasskeyOptions(val token: String, val publicKey: JsonObject, val expiresAt: Long)
+
+/** `POST /api/auth/passkey/options`: with a username, only that account's passkeys are asked for; without, any for this server. */
+@Serializable
+data class PasskeySignInStart(val username: String? = null)
+
+/** `POST /api/auth/passkey`: the options' token, and the authenticator's answer (PublicKeyCredential's JSON). */
+@Serializable
+data class PasskeySignIn(val token: String, val credential: JsonObject, val app: Boolean = false, val deviceName: String = "")
+
+/** `POST /api/security/passkeys/confirm`: the password (and a code where two-factor is on), or a passkey's answer to [token]'s options. */
+@Serializable
+data class PasskeyConfirm(
+    val password: String? = null,
+    val code: String? = null,
+    val token: String? = null,
+    val credential: JsonObject? = null,
+)
+
+@Serializable
+data class PasskeyConfirmed(val until: Long)
+
+/** `POST /api/security/passkeys`: the authenticator's answer to [token]'s options, and a name for it. */
+@Serializable
+data class PasskeyAdd(val token: String, val credential: JsonObject, val name: String = "")
+
+@Serializable
+data class PasskeyRename(val name: String)
 
 // ---- Automatic sign-out ----
 
@@ -208,6 +297,11 @@ enum class AccessKind {
     RECOVERY_KEY_USED,
     /** Their key given to a key or connector link (made while unlocked, or approved). */
     KEY_WRAPPED,
+    /** A passkey added to the account, or removed. */
+    PASSKEY_ADDED,
+    PASSKEY_REMOVED,
+    /** A passkey used to confirm it's them (signing in with one is a [SIGN_IN]). */
+    PASSKEY_USED,
     OTHER,
 }
 

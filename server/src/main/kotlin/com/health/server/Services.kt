@@ -126,6 +126,8 @@ class Services(
     val security: com.health.server.security.SecurityService by lazy { com.health.server.security.SecurityService(this) }
     /** Password resets an admin starts and the person finishes (admins never choose anyone's password). */
     val resets: com.health.server.security.PasswordResetService by lazy { com.health.server.security.PasswordResetService(this) }
+    /** Passkeys (WebAuthn) for local accounts: a sign-in in place of the password and the code. */
+    val passkeys: com.health.server.security.PasskeyService by lazy { com.health.server.security.PasskeyService(this) }
     /** When plain HTTP last reached the server, for Admin › Server (security/Transport.kt). */
     val transport = com.health.server.security.PlainHttpLog(db, clock)
     val days = DayService(db, profiles, records, clock)

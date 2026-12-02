@@ -30,6 +30,7 @@ import com.health.server.platform.feedRoutes
 import com.health.server.records.claimsRoutes
 import com.health.server.records.recordsRoutes
 import com.health.server.security.httpsOnly
+import com.health.server.security.assetLinksRoute
 import com.health.server.security.securityRoutes
 import io.ktor.http.isSuccess
 import io.ktor.server.http.content.CompressedFileType
@@ -237,6 +238,8 @@ fun Application.module(services: Services) {
 
     routing {
         get("/api/health") { call.respond(Health(true, Services.version)) }
+        // The Android app may use this site's passkeys (security/Passkeys.kt).
+        assetLinksRoute(services)
         authRoutes(services)
         adminRoutes(services)
         adminSecurityRoutes(services)

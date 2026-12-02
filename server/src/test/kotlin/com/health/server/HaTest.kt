@@ -301,6 +301,33 @@ class HaTest {
         assertEquals(0L, status.lagChanges)
     }
 
+    @Test
+    fun `passkeys are copied, and their counters as they go up`() {
+        val main = node()
+        val standby = node()
+        val s = main.services
+        val user = runBlocking { s.users.create("sam", "Sam", Role.USER, "a-good-password-1") }
+        fun add(id: String) = runBlocking {
+            s.db.tx {
+                update(
+                    "INSERT INTO passkeys (id, user_id, credential_id, user_handle, rp_id, public_key, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    id, user.id, "cred-$id", "handle", "health.example.com", "a2V5", "Phone $id", clock.now(),
+                )
+            }
+        }
+        add("one")
+        pair(main, standby)
+        assertEquals(1L, count(standby.services, "passkeys"))
+        add("two")
+        runBlocking { s.db.tx { update("UPDATE passkeys SET sign_count = 7, last_used_at = ? WHERE id = 'one'", clock.now()) } }
+        standby.settle()
+        assertSame(main, standby)
+        assertEquals(7L, standby.services.db.blockingTx { long("SELECT sign_count FROM passkeys WHERE id = 'one'") })
+        runBlocking { s.users.delete(user.id) }
+        standby.settle()
+        assertEquals(0L, count(standby.services, "passkeys"))
+    }
+
     // ---- A standby refuses changes ----
 
     @Test

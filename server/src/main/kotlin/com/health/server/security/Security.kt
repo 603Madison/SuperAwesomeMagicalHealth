@@ -89,7 +89,7 @@ class SecurityService(private val services: Services) {
      * with their automatic sign-out, two-factor first where the server asks for it, and where and
      * how it signed in (sealed on the session, and in their access history).
      */
-    suspend fun startSession(user: User, kind: SessionKind, name: String, call: ApplicationCall, method: SignInMethod): Pair<String, Boolean> {
+    suspend fun startSession(user: User, kind: SessionKind, name: String, call: ApplicationCall, method: SignInMethod, detail: String? = null): Pair<String, Boolean> {
         val where = call.where(services)
         val idleMs = if (kind == SessionKind.WEB) idle(user.id).effectiveMinutes?.let { it * 60_000L } else null
         // Two-factor first where the server asks everyone, or where their reset turned a lost one off.
@@ -100,7 +100,7 @@ class SecurityService(private val services: Services) {
         val newDevice = rememberDevice(user.id, name)
         // Over plain HTTP across a network, the password or token travelled unencrypted: worth a look.
         val plain = call.overPlainHttp
-        val what = signInText(kind, method) + if (plain) ", over plain HTTP (not encrypted)" else ""
+        val what = signInText(kind, method) + detail?.let { " ($it)" }.orEmpty() + if (plain) ", over plain HTTP (not encrypted)" else ""
         access.record(user.id, AccessKind.SIGN_IN, what, where, method, session, newDevice = newDevice, attention = method == SignInMethod.RECOVERY_CODE || plain)
         return token to setupFirst
     }
@@ -257,6 +257,7 @@ class SecurityService(private val services: Services) {
                 SignInMethod.SSO -> "Signed in on $on through single sign-on"
                 SignInMethod.ORCHESTRATOR -> "Signed in on $on through SuperAwesomeMagicalOrchestrator"
                 SignInMethod.APP_APPROVAL -> "Signed in on the app, approved from a browser"
+                SignInMethod.PASSKEY -> "Signed in on $on with a passkey"
             }
         }
     }

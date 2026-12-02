@@ -85,7 +85,10 @@ private suspend fun ApplicationCall.twoFactorChosen(services: Services, principa
     val get = request.local.method == HttpMethod.Get
     val open = path.startsWith("/api/auth/") || (path == "/api/me" && get) || (path == "/api/security" && get) ||
         path == "/api/security/two-factor" || path == "/api/security/two-factor/setup" || path == "/api/security/two-factor/confirm" ||
-        path == "/api/security/disclaimer"
+        path == "/api/security/disclaimer" ||
+        // A passkey is two-factor too: adding one (after confirming with the password) also does.
+        path == "/api/security/passkeys" || (path.startsWith("/api/security/passkeys/") && !get && request.local.method != HttpMethod.Delete &&
+            request.local.method != HttpMethod.Patch)
     if (!open) throw ApiError.forbidden(if (principal.user.twoFactorSetupDue) SET_UP_TWO_FACTOR_AGAIN else SET_UP_TWO_FACTOR)
     return principal
 }

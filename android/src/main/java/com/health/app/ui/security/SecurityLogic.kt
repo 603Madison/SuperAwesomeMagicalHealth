@@ -42,9 +42,13 @@ object SecurityText {
     /** Your own key (single sign-on accounts; a line saying why not for others). */
     const val SECTION_OWN_KEY = "own-key"
 
-    /** The page's parts; Your own key's once its status has loaded ([ownKey]). */
-    fun sections(ownKey: com.health.api.OwnKeyStatus? = null): List<ArrangeItem> = listOfNotNull(
+    /** Passkeys (only where this phone's Credential Manager can make and use them). */
+    const val SECTION_PASSKEYS = "passkeys"
+
+    /** The page's parts; Your own key's once its status has loaded ([ownKey]); Passkeys where the phone can ([passkeys]). */
+    fun sections(ownKey: com.health.api.OwnKeyStatus? = null, passkeys: Boolean = false): List<ArrangeItem> = listOfNotNull(
         ArrangeItem(SECTION_TWO_FACTOR, TWO_FACTOR),
+        ArrangeItem(SECTION_PASSKEYS, PasskeyWords.TITLE).takeIf { passkeys },
         ArrangeItem(SECTION_OWN_KEY, OwnKeyWords.TITLE).takeIf { ownKey != null },
         ArrangeItem(SECTION_SESSIONS, SESSIONS),
         ArrangeItem(SECTION_HISTORY, HISTORY),
@@ -146,6 +150,7 @@ object SecurityText {
         SignInMethod.SSO -> "through single sign-on"
         SignInMethod.ORCHESTRATOR -> "through SuperAwesomeMagicalOrchestrator"
         SignInMethod.APP_APPROVAL -> "approved from a browser"
+        SignInMethod.PASSKEY -> "with a passkey"
         null -> null
     }
 

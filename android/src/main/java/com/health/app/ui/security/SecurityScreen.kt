@@ -68,7 +68,15 @@ import com.health.app.Container
 import com.health.app.attempt
 import com.health.app.net.accessHistory
 import com.health.app.net.idleSignOut
+import com.health.app.net.addPasskey
+import com.health.app.net.addPasskeyOptions
+import com.health.app.net.confirmForPasskeys
+import com.health.app.net.confirmPasskeyOptions
+import com.health.app.net.confirmWithPasskey
 import com.health.app.net.newRecoveryCodes
+import com.health.app.net.passkeys
+import com.health.app.net.removePasskey
+import com.health.app.net.renamePasskey
 import com.health.app.net.ownKey
 import com.health.app.net.security
 import com.health.app.net.setIdleSignOut
@@ -121,7 +129,15 @@ data class SecurityState(
     val canLock: Boolean = true,
     /** Your own key, where it stands (null until loaded, or where the server doesn't have it). */
     val ownKey: com.health.api.OwnKeyStatus? = null,
+    /** This account's passkeys (null until loaded). */
+    val passkeys: com.health.api.PasskeyList? = null,
+    /** Whether this phone can make and use passkeys (Credential Manager); else the card is hidden. */
+    val phonePasskeys: Boolean = false,
+    /** Adding one: confirming it's you, then naming it (null: not adding). */
+    val passkeyStep: PasskeyStep? = null,
 )
+
+enum class PasskeyStep { CONFIRM, NAME }
 
 class SecurityActions(
     val back: () -> Unit = {},
@@ -139,6 +155,14 @@ class SecurityActions(
     val openKey: () -> Unit = {},
     val approveDevice: (String) -> Unit = {},
     val refuseDevice: (String) -> Unit = {},
+    // Passkeys
+    val addPasskey: () -> Unit = {},
+    val confirmWithPassword: (password: String, code: String) -> Unit = { _, _ -> },
+    val confirmWithPasskey: () -> Unit = {},
+    val createPasskey: (name: String) -> Unit = {},
+    val cancelPasskey: () -> Unit = {},
+    val renamePasskey: (id: String, name: String) -> Unit = { _, _ -> },
+    val removePasskey: (id: String) -> Unit = {},
 )
 
 class SecurityViewModel(private val c: Container) : ViewModel() {
@@ -147,9 +171,10 @@ class SecurityViewModel(private val c: Container) : ViewModel() {
 
     fun load(days: Int = _state.value.history?.days ?: 30) {
         if (c.viewing.value != null) return _state.update { it.copy(loading = false) }
-        _state.update { it.copy(loading = it.overview == null, error = null, canLock = c.appLock.canAsk()) }
+        _state.update { it.copy(loading = it.overview == null, error = null, canLock = c.appLock.canAsk(), phonePasskeys = c.passkeys.available) }
         viewModelScope.launch {
             val overview = async { attempt { c.api.security() } }
+            val passkeys = async { if (c.passkeys.available) attempt { c.api.passkeys() }.getOrNull() else null }
             val sessions = async { attempt { c.api.signInSessions() }.getOrNull() }
             val history = async { attempt { c.api.accessHistory(days) }.getOrNull() }
             val idle = async { attempt { c.api.idleSignOut() }.getOrNull() }
@@ -161,6 +186,7 @@ class SecurityViewModel(private val c: Container) : ViewModel() {
                     sessions = sessions.await() ?: it.sessions,
                     history = history.await() ?: it.history,
                     idle = idle.await() ?: o.getOrNull()?.idle ?: it.idle,
+                    passkeys = passkeys.await() ?: it.passkeys,
                     loading = false,
                     error = o.exceptionOrNull()?.message?.takeIf { _ -> it.overview == null },
                 )
@@ -215,6 +241,61 @@ class SecurityViewModel(private val c: Container) : ViewModel() {
         c.idleChanged(idle)
     }
 
+    // ---- Passkeys
+
+    /** Adding one: confirm it's you first, unless this sign-in did lately. */
+    fun addPasskey() = _state.update {
+        it.copy(passkeyStep = if (PasskeyWords.stillConfirmed(it.passkeys, System.currentTimeMillis())) PasskeyStep.NAME else PasskeyStep.CONFIRM)
+    }
+
+    fun cancelPasskey() = _state.update { it.copy(passkeyStep = null) }
+
+    fun confirmWithPassword(password: String, code: String) = act("passkey", null) {
+        val until = c.api.confirmForPasskeys(password, code.trim().ifBlank { null }).until
+        _state.update { it.copy(passkeyStep = PasskeyStep.NAME, passkeys = it.passkeys?.copy(confirmedUntil = until)) }
+    }
+
+    fun confirmWithPasskey(activity: android.content.Context) = act("passkey", null) {
+        val options = c.api.confirmPasskeyOptions()
+        when (val answer = c.passkeys.get(activity, options.publicKey.toString())) {
+            is com.health.app.net.PasskeyResult.Answer -> {
+                val until = c.api.confirmWithPasskey(options.token, answer.json).until
+                _state.update { it.copy(passkeyStep = PasskeyStep.NAME, passkeys = it.passkeys?.copy(confirmedUntil = until)) }
+            }
+            com.health.app.net.PasskeyResult.Cancelled -> Unit
+            is com.health.app.net.PasskeyResult.Failed -> c.tell(answer.message)
+        }
+    }
+
+    fun createPasskey(activity: android.content.Context, name: String) = act("passkey", null) {
+        val options = try {
+            c.api.addPasskeyOptions()
+        } catch (e: com.health.app.net.ServerException) {
+            // "It's you" ran out meanwhile: ask again.
+            if (PasskeyWords.confirmFirst(e)) return@act _state.update { it.copy(passkeyStep = PasskeyStep.CONFIRM) }
+            throw e
+        }
+        when (val answer = c.passkeys.create(activity, options.publicKey.toString())) {
+            is com.health.app.net.PasskeyResult.Answer -> {
+                val added = c.api.addPasskey(options.token, answer.json, name)
+                _state.update { it.copy(passkeyStep = null, passkeys = c.api.passkeys()) }
+                c.tell("Added \"${added.name}\"")
+            }
+            com.health.app.net.PasskeyResult.Cancelled -> Unit
+            is com.health.app.net.PasskeyResult.Failed -> c.tell(answer.message)
+        }
+    }
+
+    fun renamePasskey(id: String, name: String) = act(id, null) {
+        val renamed = c.api.renamePasskey(id, name)
+        _state.update { s -> s.copy(passkeys = s.passkeys?.copy(passkeys = s.passkeys.passkeys.map { if (it.id == id) renamed else it })) }
+    }
+
+    fun removePasskey(id: String) = act(id, PasskeyWords.REMOVED) {
+        val list = c.api.removePasskey(id)
+        _state.update { it.copy(passkeys = list) }
+    }
+
     private fun act(key: String, done: String?, block: suspend () -> Unit) {
         if (key in _state.value.busy) return
         _state.update { it.copy(busy = it.busy + key) }
@@ -248,6 +329,8 @@ fun SecurityRoute(onBack: () -> Unit, onOpen: (String) -> Unit) {
             signOut = vm::signOut, signOutOthers = vm::signOutOthers, moreHistory = vm::moreHistory, setIdle = vm::setIdle,
             phoneSettings = { openSecuritySettings(context) }, codesDone = vm::codesDone,
             openKey = { onOpen(OwnKeyWords.ROUTE) }, approveDevice = vm::approveDevice, refuseDevice = vm::refuseDevice,
+            addPasskey = vm::addPasskey, confirmWithPassword = vm::confirmWithPassword, confirmWithPasskey = { vm.confirmWithPasskey(context) },
+            createPasskey = { vm.createPasskey(context, it) }, cancelPasskey = vm::cancelPasskey, renamePasskey = vm::renamePasskey, removePasskey = vm::removePasskey,
         ),
         zone = c.zone(),
     )
@@ -259,7 +342,7 @@ fun SecurityScreen(state: SecurityState, actions: SecurityActions, now: Long = S
     val readOnly = LocalReadOnly.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         BackBar(actions.back, SecurityText.TITLE) {
-            if (!readOnly && state.overview != null) ArrangeAction(FeatureScreens.SECURITY, SecurityText.TITLE, SecurityText.sections(state.ownKey))
+            if (!readOnly && state.overview != null) ArrangeAction(FeatureScreens.SECURITY, SecurityText.TITLE, SecurityText.sections(state.ownKey, PasskeyWords.shown(state.phonePasskeys)))
         }
         if (readOnly) {
             EmptyState(Icons.Rounded.Lock, "Only for your own account", "Go back to your own data to see your security settings.")
@@ -270,9 +353,10 @@ fun SecurityScreen(state: SecurityState, actions: SecurityActions, now: Long = S
             when {
                 state.loading && overview == null -> Loading()
                 overview == null -> ErrorCard(state.error ?: "Couldn't reach your server", actionLabel = "Try again", onAction = actions.retry)
-                else -> Sections(arrangedIn(FeatureScreens.SECURITY, SecurityText.sections(state.ownKey))) { id ->
+                else -> Sections(arrangedIn(FeatureScreens.SECURITY, SecurityText.sections(state.ownKey, PasskeyWords.shown(state.phonePasskeys)))) { id ->
                     when (id) {
                         SecurityText.SECTION_TWO_FACTOR -> TwoFactorCard(overview, state, actions, now, zone)
+                        SecurityText.SECTION_PASSKEYS -> PasskeysCard(state, actions, now, zone)
                         SecurityText.SECTION_OWN_KEY -> state.ownKey?.let { OwnKeyCard(it, state, actions, now, zone) }
                         SecurityText.SECTION_SESSIONS -> SessionsCard(state, actions, now, zone)
                         SecurityText.SECTION_HISTORY -> HistoryCard(state, actions, now, zone)

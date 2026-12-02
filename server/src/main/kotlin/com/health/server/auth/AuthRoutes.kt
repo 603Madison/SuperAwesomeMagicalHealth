@@ -29,6 +29,9 @@ import com.health.api.LoginRequest
 import com.health.api.Me
 import com.health.api.OidcButton
 import com.health.api.OrchestratorSignIn
+import com.health.api.PasskeySignIn
+import com.health.api.PasskeySignInStart
+import com.health.api.PasskeyText
 import com.health.server.OidcSettings
 import com.health.api.Role
 import com.health.api.SessionKind
@@ -65,15 +68,36 @@ fun Route.authRoutes(services: Services) {
         get("/config") {
             val settings = services.settings.get()
             val oidc = settings.oidc
+            val localLogin = settings.localLogin || !oidc.enabled
             call.respond(
                 AuthConfig(
                     serverName = settings.serverName,
                     version = Services.version,
-                    localLogin = settings.localLogin || !oidc.enabled,
+                    localLogin = localLogin,
                     oidc = if (oidc.enabled && oidc.issuer.isNotBlank() && oidc.clientId.isNotBlank()) OidcButton(oidc.buttonLabel) else null,
                     orchestrator = settings.orchestratorUrl.isNotBlank(),
+                    // Passkeys stand in for local passwords: offered where those are.
+                    passkeyRpId = if (localLogin) services.passkeys.party(call)?.rpId else null,
                 ),
             )
+        }
+
+        // Passkeys (security/Passkeys.kt): what the authenticator is asked to sign, then its answer
+        // in place of the password and the code.
+        post("/passkey/options") {
+            val request = runCatching { call.receive<PasskeySignInStart>() }.getOrDefault(PasskeySignInStart())
+            val user = request.username?.trim()?.takeIf { it.isNotEmpty() }?.let { services.users.byUsername(it) }
+            call.respond(services.passkeys.signInOptions(call, user))
+        }
+
+        post("/passkey") {
+            val request = call.receive<PasskeySignIn>()
+            val (user, passkey) = services.passkeys.signIn(call, request.token, request.credential)
+            val settings = services.settings.get()
+            if (!settings.localLogin && settings.oidc.enabled && !user.breakGlass) {
+                throw ApiError.forbidden("Sign in with ${settings.oidc.buttonLabel.removePrefix("Sign in with ")} instead")
+            }
+            call.respond(signIn(services, call, user, request.app, request.deviceName, SignInMethod.PASSKEY, detail = "\"${passkey.name}\""))
         }
 
         post("/login") {
@@ -96,6 +120,11 @@ fun Route.authRoutes(services: Services) {
             val settings = services.settings.get()
             if (!settings.localLogin && settings.oidc.enabled && !user.breakGlass) {
                 throw ApiError.forbidden("Sign in with ${settings.oidc.buttonLabel.removePrefix("Sign in with ")} instead")
+            }
+            // Two-factor asked of everyone, and this person's second factor is a passkey (no authenticator
+            // app): the password alone isn't enough. A reset after losing it lets them set one up instead.
+            if (!user.twoFactor && !user.twoFactorSetupDue && settings.requireTwoFactor && services.passkeys.has(user.id)) {
+                throw ApiError(HttpStatusCode.Unauthorized, PasskeyText.NEEDED, "passkey_needed")
             }
             // Two-factor on: no sign-in yet, only a short-lived token for the code (POST /api/auth/login/code).
             if (user.twoFactor) {
@@ -322,12 +351,12 @@ fun Route.authRoutes(services: Services) {
 }
 
 /** The sign-in itself, once every step is done ([method] says which): a token for the app, a cookie for a browser. */
-private suspend fun signIn(services: Services, call: ApplicationCall, user: User, app: Boolean, deviceName: String, method: SignInMethod): SignedIn {
+private suspend fun signIn(services: Services, call: ApplicationCall, user: User, app: Boolean, deviceName: String, method: SignInMethod, detail: String? = null): SignedIn {
     return if (app) {
-        val (token, setupFirst) = services.security.startSession(user, SessionKind.APP, deviceName.ifBlank { "SuperAwesomeMagicalHealth app" }, call, method)
+        val (token, setupFirst) = services.security.startSession(user, SessionKind.APP, deviceName.ifBlank { "SuperAwesomeMagicalHealth app" }, call, method, detail)
         SignedIn(user, token, twoFactorSetupRequired = setupFirst)
     } else {
-        val (token, setupFirst) = services.security.startSession(user, SessionKind.WEB, deviceName(call), call, method)
+        val (token, setupFirst) = services.security.startSession(user, SessionKind.WEB, deviceName(call), call, method, detail)
         call.response.cookies.append(call.sessionCookie(token, SessionStore.WEB_LIFETIME_MS / 1000, call.onHttps(services)))
         SignedIn(user, twoFactorSetupRequired = setupFirst)
     }

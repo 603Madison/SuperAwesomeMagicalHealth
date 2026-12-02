@@ -104,6 +104,11 @@ data class AuthConfig(
     val oidc: OidcButton? = null,
     /** Whether apps may sign in with a ticket from SuperAwesomeMagicalOrchestrator (`POST /api/auth/orchestrator`). */
     val orchestrator: Boolean = false,
+    /**
+     * Where passkeys can sign in (`POST /api/auth/passkey`): the host they're tied to, which must be
+     * the page's or the app's server. Null: not offered (no password sign-in, or an address without a name).
+     */
+    val passkeyRpId: String? = null,
 )
 
 @Serializable

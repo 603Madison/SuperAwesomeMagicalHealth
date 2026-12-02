@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, KeyRound, LogIn, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Fingerprint, KeyRound, LogIn, ShieldCheck } from "lucide-react";
 import { api, ApiError } from "../lib/api";
+import { PASSKEY_SIGN_IN, passkeyNeededOf } from "../lib/passkeys";
 import { safeReturn } from "../lib/paths";
 import { codeReady, codeRefusal, secondStepOf, tidyCode } from "../lib/security";
+import { usePasskeySignIn } from "../components/Passkeys";
 import { session, useSession } from "../lib/session";
 import type { SecondStep } from "../lib/types";
 import { Button, Field } from "../components/ui";
@@ -26,11 +28,18 @@ export function Login() {
   const [step, setStep] = useState<SecondStep | null>(null);
   const returnTo = safeReturn(params.get("return"));
   const passwordForm = config?.localLogin || showPassword || !config?.oidc;
+  // Passkeys, where this browser can use them here: a button, and the browser's suggestion in the username box.
+  const passkey = usePasskeySignIn(config?.localLogin ? config.passkeyRpId : null, (signed) => {
+    session.signedIn(signed);
+    navigate(returnTo, { replace: true });
+  });
+  const [passkeyNeeded, setPasskeyNeeded] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    passkey.clearError();
     try {
       session.signedIn(await api.login(username, password));
       navigate(returnTo, { replace: true });
@@ -40,6 +49,8 @@ export function Login() {
         setStep(second);
         setPassword("");
       } else {
+        // Two-factor is asked for, and this person's second factor is a passkey: the password alone won't do.
+        setPasskeyNeeded(err instanceof ApiError && passkeyNeededOf(err.body));
         setError(err instanceof Error ? err.message : String(err));
       }
       setBusy(false);
@@ -59,7 +70,7 @@ export function Login() {
         <img src="/icon.svg" alt="" className="login-logo" width={72} height={72} />
         <h1>{config?.serverName ?? "SuperAwesomeMagicalHealth"}</h1>
         <p className="login-sub">Your health, your server</p>
-        {error && <div className="notice notice-error" role="alert">{error}</div>}
+        {(error ?? passkey.error) && <div className="notice notice-error" role="alert">{error ?? passkey.error}</div>}
         {config?.oidc && (
           <Button variant="primary" className="wide" onClick={() => { window.location.href = `/api/auth/oidc/start?return=${encodeURIComponent(returnTo)}`; }}>
             <LogIn size={18} /> {config.oidc.label}
@@ -69,12 +80,18 @@ export function Login() {
         {passwordForm ? (
           <form onSubmit={submit} className="login-form">
             <Field label="Username">
-              <input autoFocus={!config?.oidc} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+              {/* "webauthn": the browser may suggest a passkey here (conditional UI). */}
+              <input autoFocus={!config?.oidc} autoComplete={passkey.usable ? "username webauthn" : "username"} value={username} onChange={(e) => setUsername(e.target.value)} required />
             </Field>
             <Field label="Password">
               <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </Field>
-            <Button variant={config?.oidc ? "tonal" : "primary"} className="wide" busy={busy} type="submit">Sign in</Button>
+            <Button variant={config?.oidc || passkeyNeeded ? "tonal" : "primary"} className="wide" busy={busy} type="submit">Sign in</Button>
+            {passkey.usable && (
+              <Button variant={passkeyNeeded ? "primary" : "ghost"} className="wide" type="button" busy={passkey.busy} onClick={() => { setError(null); void passkey.signIn(username); }}>
+                <Fingerprint size={18} /> {PASSKEY_SIGN_IN}
+              </Button>
+            )}
             <p className="login-hint">Forgotten your password? Ask your admin to start a reset. You'll choose a new one yourself.</p>
           </form>
         ) : (

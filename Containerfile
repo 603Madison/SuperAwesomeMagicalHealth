@@ -25,6 +25,11 @@ COPY --from=web /src/web/dist web/dist
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1g :server:installDist
 
 FROM docker.io/library/eclipse-temurin:21-jre-alpine
+# The release APK's signing certificate (the Release workflow reads it from the signed APK), served in
+# /.well-known/assetlinks.json so the Android app may use passkeys. Empty in other builds; set
+# SAMH_ANDROID_CERT_SHA256 when running to override it (see README, Security).
+ARG SAMH_ANDROID_CERT_SHA256=""
+ENV SAMH_ANDROID_CERT_SHA256=${SAMH_ANDROID_CERT_SHA256}
 RUN apk add --no-cache tini \
     && addgroup -S -g 1000 samh && adduser -S -D -H -u 1000 -G samh samh \
     && mkdir -p /data && chown samh:samh /data && chmod 700 /data

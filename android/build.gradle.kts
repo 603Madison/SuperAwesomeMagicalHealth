@@ -103,6 +103,8 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
+    // Passkeys: Credential Manager (the platform's own on Android 14+; no Play services, for F-Droid).
+    implementation(libs.androidx.credentials)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

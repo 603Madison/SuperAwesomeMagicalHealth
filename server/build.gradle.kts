@@ -96,6 +96,8 @@ dependencies {
     implementation(platform(libs.jackson.bom))
     implementation(platform(libs.opentelemetry.bom))
     implementation(libs.imageio.webp)
+    // Passkeys (security/Passkeys.kt): WebAuthn registration and sign-in checked by webauthn4j (Apache-2.0).
+    implementation(libs.webauthn4j.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.ktor.server.test.host)

@@ -38,6 +38,15 @@ data class ServerConfig(
      * (records syncs, the digest, reminders): `SAMH_KEY_CACHE_HOURS`, 24 by default (1 to 720).
      */
     val keyCacheHours: Int = 24,
+    /**
+     * The SHA-256 fingerprints of the certificates the Android app is signed with
+     * (`SAMH_ANDROID_CERT_SHA256`, comma-separated, "AB:CD:…" as keytool prints them): served in
+     * `/.well-known/assetlinks.json` so the app can use this site's passkeys, and taken as the app's
+     * origin for them. The release image carries the release APK's; none: the app can't use passkeys.
+     */
+    val androidCertSha256: List<String> = emptyList(),
+    /** The Android app's package (`SAMH_ANDROID_PACKAGE`, for a fork that renamed it). */
+    val androidPackage: String = ANDROID_PACKAGE,
 ) {
     val keyCacheMs: Long get() = keyCacheHours * 3_600_000L
 
@@ -59,7 +68,12 @@ data class ServerConfig(
             encryptDatabase = env["SAMH_ENCRYPT_DATABASE"]?.trim()?.lowercase() !in setOf("0", "false", "no", "off"),
             allowHttp = env["SAMH_ALLOW_HTTP"]?.lowercase() in setOf("1", "true", "yes"),
             keyCacheHours = env["SAMH_KEY_CACHE_HOURS"]?.trim()?.toIntOrNull()?.coerceIn(1, 720) ?: 24,
+            androidCertSha256 = env["SAMH_ANDROID_CERT_SHA256"].orEmpty().split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() },
+            androidPackage = env["SAMH_ANDROID_PACKAGE"]?.trim()?.takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")) } ?: ANDROID_PACKAGE,
         )
+
+        /** The Android app's package (its applicationId). */
+        const val ANDROID_PACKAGE = "app.superawesomemagical.health"
 
         /** Example passwords that must never become the admin's. */
         val PLACEHOLDER_PASSWORDS = setOf("change-me-please", "change-me", "changeme", "password", "admin", "...")

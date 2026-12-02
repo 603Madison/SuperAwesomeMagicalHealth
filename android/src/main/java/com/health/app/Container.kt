@@ -125,6 +125,9 @@ class Container(val context: Context) {
         onLocked = { keyLockedNow() },
     )
 
+    /** The phone's passkeys (Credential Manager, Android 14+): offered only where it can use them. */
+    val passkeys: com.health.app.net.PhonePasskeys = com.health.app.net.CredentialManagerPasskeys(context)
+
     val signIn = SignIn(context, api, prefs) { signedInNow(it) }
 
     /** Signing in as whoever is signed in to SuperAwesomeMagicalOrchestrator on this phone (sign-in only: nothing else goes to it). */

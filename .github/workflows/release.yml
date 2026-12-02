@@ -22,6 +22,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      # The signed APK's certificate (SHA-256), for the image's /.well-known/assetlinks.json (passkeys).
+      android_cert: ${{ steps.cert.outputs.sha256 }}
     env:
       TAG: ${{ inputs.version || github.ref_name }}
     steps:
@@ -92,6 +95,21 @@ jobs:
           ./gradlew --no-daemon :android:assembleRelease
           cp android/build/outputs/apk/release/android-release.apk "SuperAwesomeMagicalHealth-$TAG.apk"
           sha256sum SuperAwesomeMagicalHealth-*.apk
+
+      # Read from the signed APK itself (never typed in): the server image serves it to Android so the
+      # app may use the site's passkeys (SAMH_ANDROID_CERT_SHA256).
+      - name: The APK's signing certificate
+        id: cert
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          SHA=$("$APKSIGNER" verify --print-certs "SuperAwesomeMagicalHealth-$TAG.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)
+          if ! [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Couldn't read the APK's signing certificate"
+            exit 1
+          fi
+          FINGERPRINT=$(echo "$SHA" | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
+          echo "Signing certificate SHA-256: $FINGERPRINT"
+          echo "sha256=$FINGERPRINT" >> "$GITHUB_OUTPUT"
 
       - name: Forget the signing key
         if: always()
@@ -176,6 +194,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ env.TAGS }}
+          build-args: |
+            SAMH_ANDROID_CERT_SHA256=${{ needs.release.outputs.android_cert }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ env.TAG }}

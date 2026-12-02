@@ -86,6 +86,23 @@ class SignIn(
         keep(server, api.loginCode(server, token, code), serverName)
     }
 
+    /**
+     * Signs in with one of the phone's passkeys ([username]'s, or any for this server): true when
+     * signed in, false when the person cancelled. Throws with what to say otherwise.
+     */
+    suspend fun signInWithPasskey(server: String, username: String?, passkeys: PhonePasskeys, activity: Context): Boolean {
+        val config = api.authConfig(server)
+        val options = api.passkeyOptions(server, username)
+        return when (val answer = passkeys.get(activity, options.publicKey.toString())) {
+            is PasskeyResult.Answer -> {
+                keep(server, api.passkeySignIn(server, options.token, answer.json, deviceName()), config.serverName)
+                true
+            }
+            PasskeyResult.Cancelled -> false
+            is PasskeyResult.Failed -> throw ServerException(0, answer.message)
+        }
+    }
+
     private suspend fun keep(server: String, signedIn: SignedIn, serverName: String) {
         prefs.signIn(server, signedIn.token ?: throw ServerException(0, "The server sent no sign-in"), signedIn.user, serverName)
         onSignedIn(signedIn)

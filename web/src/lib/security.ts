@@ -11,12 +11,13 @@ import type {
  */
 
 /** Settings › Security's sections (web.security): saved with the person's arrangement, so never rename one. */
-export const SECURITY_SECTIONS = ["two-factor", "own-key", "sessions", "history", "idle"] as const;
+export const SECURITY_SECTIONS = ["two-factor", "passkeys", "own-key", "sessions", "history", "idle"] as const;
 export type SecuritySection = (typeof SECURITY_SECTIONS)[number];
 
 /** Each section's one name. */
 export const SECURITY_NAMES: Record<SecuritySection, string> = {
   "two-factor": "Two-factor sign-in",
+  passkeys: "Passkeys",
   "own-key": "Your own key",
   sessions: "Signed in now",
   history: "Access history",
@@ -114,7 +115,7 @@ export function clearedByAdminText(s: Pick<TwoFactorStatus, "enabled" | "enabled
 
 const METHOD_WORDS: Record<SignInMethod, string> = {
   PASSWORD: "with a password", TWO_FACTOR: "with a password and a code", RECOVERY_CODE: "with a recovery code", SSO: "through single sign-on",
-  ORCHESTRATOR: "through the orchestrator", APP_APPROVAL: "approved in a browser",
+  ORCHESTRATOR: "through the orchestrator", APP_APPROVAL: "approved in a browser", PASSKEY: "with a passkey",
 };
 
 /** How someone signed in, in words: "with a password and a code". */

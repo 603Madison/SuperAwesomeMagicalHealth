@@ -201,7 +201,7 @@ export const SETTINGS_PAGES = [
   { id: "you", label: "Profile and goals", sub: "Height, units, calorie formula, targets" },
   { id: "connections", label: "Connections", sub: "Mealie, the assistant, Home Assistant, the watch" },
   { id: "appearance", label: "Look and account", sub: "Theme, bold text, signing out" },
-  { id: "security", label: NAMES.security, sub: "Two-factor sign-in, where you're signed in, access history" },
+  { id: "security", label: NAMES.security, sub: "Two-factor sign-in, passkeys, where you're signed in, access history" },
   { id: "privacy", label: NAMES.privacy, sub: "Every way something can leave your server" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];

@@ -105,6 +105,8 @@ export interface AuthConfig {
   oidc?: { label: string };
   /** Whether apps may sign in with a ticket from SuperAwesomeMagicalOrchestrator. */
   orchestrator?: boolean;
+  /** Where passkeys sign in (the host they're tied to); absent: not offered. */
+  passkeyRpId?: string | null;
 }
 
 // ---- Security (shared Security.kt; docs/API.md, "Security") ----
@@ -145,7 +147,7 @@ export interface Me {
   offerOwnKey?: boolean;
 }
 
-export type SignInMethod = "PASSWORD" | "TWO_FACTOR" | "RECOVERY_CODE" | "SSO" | "ORCHESTRATOR" | "APP_APPROVAL";
+export type SignInMethod = "PASSWORD" | "TWO_FACTOR" | "RECOVERY_CODE" | "SSO" | "ORCHESTRATOR" | "APP_APPROVAL" | "PASSKEY";
 export type SecondStepMethod = "TOTP" | "RECOVERY_CODE";
 
 export interface SecondStep {
@@ -197,6 +199,48 @@ export interface TwoFactorOff {
   code: string;
 }
 
+// ---- Passkeys (shared Security.kt; docs/API.md, "Passkeys") ----
+
+/** One of the person's passkeys: never its key. */
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt?: number | null;
+  /** "internal", "hybrid", "usb", "nfc", "ble". */
+  transports: string[];
+  aaguid?: string | null;
+  /** Kept by a password manager that syncs it. */
+  synced: boolean;
+}
+
+/** GET /api/security/passkeys. */
+export interface PasskeyList {
+  available: boolean;
+  passkeys: Passkey[];
+  rpId?: string | null;
+  why?: string | null;
+  /** Until when this sign-in may add one without confirming again. */
+  confirmedUntil?: number | null;
+  /** Confirming with the password takes a code too. */
+  confirmNeedsCode: boolean;
+}
+
+/** What the authenticator is handed (WebAuthn's options JSON, base64url), and the token that goes back with its answer. */
+export interface PasskeyOptions {
+  token: string;
+  publicKey: Record<string, unknown>;
+  expiresAt: number;
+}
+
+/** POST /api/security/passkeys/confirm: the password (and code), or a passkey's answer. */
+export interface PasskeyConfirm {
+  password?: string;
+  code?: string;
+  token?: string;
+  credential?: Record<string, unknown>;
+}
+
 /** Shown once, never again. */
 export interface RecoveryCodes {
   codes: string[];
@@ -244,7 +288,8 @@ export interface SignedOut {
 export type AccessKind =
   | "SIGN_IN" | "SIGN_IN_FAILED" | "SIGN_OUT" | "KEY_MADE" | "TWO_FACTOR_ON" | "TWO_FACTOR_OFF" | "RECOVERY_CODES_MADE"
   | "RECOVERY_CODE_USED" | "PASSWORD_CHANGED" | "SHARE_VIEWED" | "CONNECTOR_USED" | "RECORDS_SYNCED" | "EXPORT" | "REPORT"
-  | "DATA_PATH_CHANGED" | "OWN_KEY_ON" | "OWN_KEY_OFF" | "DEVICE_APPROVED" | "RECOVERY_KEY_USED" | "KEY_WRAPPED" | "OTHER";
+  | "DATA_PATH_CHANGED" | "OWN_KEY_ON" | "OWN_KEY_OFF" | "DEVICE_APPROVED" | "RECOVERY_KEY_USED" | "KEY_WRAPPED"
+  | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEY_USED" | "OTHER";
 
 export interface AccessEvent {
   id: string;

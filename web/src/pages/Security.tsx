@@ -15,6 +15,7 @@ import { session, useSession } from "../lib/session";
 import { IDLE_SIGN_OUT_LABELS, layoutKey, type AccessEvent, type AccessKind, type IdleSettings, type IdleSignOut, type TwoFactorStatus } from "../lib/types";
 import { useArrange, type Section } from "../components/Arrange";
 import { OwnKeyPanel } from "../components/OwnKey";
+import { PasskeysPanel } from "../components/Passkeys";
 import { RecoveryCodesShown, TwoFactorSetupFlow } from "../components/TwoFactor";
 import { Button, ErrorNotice, Field, Modal, PageHeader, Segmented, Spinner, errorToast, toast, useLoad } from "../components/ui";
 
@@ -31,6 +32,7 @@ export function SecuritySettings({ title, sub }: { title: string; sub: string })
   const section = (id: SecuritySection, node: React.ReactNode): Section => ({ id, label: SECURITY_NAMES[id], node });
   const sections: Section[] = [
     section("two-factor", o && <TwoFactorPanel status={o.twoFactor} onChanged={overview.reload} />),
+    section("passkeys", <PasskeysPanel title={SECURITY_NAMES.passkeys} />),
     section("own-key", <OwnKeyPanel title={SECURITY_NAMES["own-key"]} />),
     section("sessions", <SessionsPanel />),
     section("history", <HistoryPanel kept={o?.historyKeptDays ?? 400} />),
@@ -240,6 +242,7 @@ const KIND_ICONS: Partial<Record<AccessKind, LucideIcon>> = {
   SIGN_IN: LogIn, SIGN_IN_FAILED: AlertTriangle, SIGN_OUT: LogOut, TWO_FACTOR_ON: ShieldCheck, TWO_FACTOR_OFF: ShieldOff,
   RECOVERY_CODES_MADE: KeyRound, RECOVERY_CODE_USED: KeyRound, PASSWORD_CHANGED: KeyRound, KEY_MADE: KeyRound,
   OWN_KEY_ON: LockKeyhole, OWN_KEY_OFF: LockKeyholeOpen, DEVICE_APPROVED: Smartphone, RECOVERY_KEY_USED: KeyRound, KEY_WRAPPED: KeyRound,
+  PASSKEY_ADDED: KeyRound, PASSKEY_REMOVED: KeyRound, PASSKEY_USED: KeyRound,
 };
 
 function HistoryPanel({ kept }: { kept: number }) {

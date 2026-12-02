@@ -4,6 +4,10 @@ import com.health.api.AccessHistory
 import com.health.api.AccessKind
 import com.health.api.CodeRequest
 import com.health.api.IdleChange
+import com.health.api.PasskeyAdd
+import com.health.api.PasskeyConfirm
+import com.health.api.PasskeyConfirmed
+import com.health.api.PasskeyRename
 import com.health.api.RecoveryCodes
 import com.health.api.SessionKind
 import com.health.api.SignInMethod
@@ -23,6 +27,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
@@ -87,6 +92,38 @@ fun Route.securityRoutes(services: Services) {
 
         // The first-run notice's "Got it": once per person, on whichever app they first sign in on.
         post("/disclaimer") { call.respond(services.security.acknowledgeDisclaimer(call.own(services).user.id)) }
+
+        // Passkeys (security/Passkeys.kt): list, add (after confirming it's them), rename, remove.
+        route("/passkeys") {
+            get {
+                val principal = call.own(services)
+                call.respond(services.passkeys.list(principal, call))
+            }
+            post("/confirm/options") { call.respond(services.passkeys.confirmOptions(call, call.own(services).user)) }
+            post("/confirm") {
+                val principal = call.own(services)
+                call.respond(PasskeyConfirmed(services.passkeys.confirm(call, principal, call.receive<PasskeyConfirm>())))
+            }
+            post("/options") { call.respond(services.passkeys.addOptions(call, call.own(services))) }
+            post {
+                val principal = call.own(services)
+                call.respond(services.passkeys.add(call, principal, call.receive<PasskeyAdd>()))
+            }
+            patch("/{id}") {
+                val user = call.own(services).user
+                call.respond(services.passkeys.rename(user.id, call.parameters["id"].orEmpty(), call.receive<PasskeyRename>().name))
+            }
+            delete("/{id}") {
+                val principal = call.own(services)
+                val removed = services.passkeys.remove(principal.user.id, call.parameters["id"].orEmpty())
+                services.access.record(
+                    principal.user.id, AccessKind.PASSKEY_REMOVED, "You removed the passkey \"${removed.name}\"",
+                    call.where(services), session = principal.session, attention = true,
+                )
+                log.info("A passkey was removed for {}", principal.user.username)
+                call.respond(services.passkeys.list(principal, call))
+            }
+        }
 
         route("/two-factor") {
             get {

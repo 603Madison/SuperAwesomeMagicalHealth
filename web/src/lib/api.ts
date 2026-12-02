@@ -17,7 +17,7 @@ import type {
   NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback,
   AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
   SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone, OwnKeySetup, OwnKeyStatus,
-  HaConfirm, HaInfo, HaPairRequest, HaPairingCode, HaPause, HaSettingsChange, HaStatus,
+  HaConfirm, HaInfo, HaPairRequest, HaPairingCode, HaPause, HaSettingsChange, HaStatus, Passkey, PasskeyConfirm, PasskeyList, PasskeyOptions,
 } from "./types";
 import { lockKindOf, lockedText, type LockKind } from "./ownKey";
 import { viewingOwner } from "./viewing";
@@ -234,6 +234,9 @@ export const api = {
   login: (username: string, password: string) => post<SignedIn>("/api/auth/login", { username, password }),
   /** The second step: six digits from the app, or a recovery code. 400 wrong code, 401 the step ran out, 429 too many. */
   loginCode: (token: string, code: string) => post<SignedIn>("/api/auth/login/code", { token, code }),
+  /** Passkeys: what the authenticator signs (only [username]'s passkeys, or any for this server), then its answer. */
+  passkeyOptions: (username?: string) => post<PasskeyOptions>("/api/auth/passkey/options", username ? { username } : {}),
+  passkeySignIn: (token: string, credential: Record<string, unknown>) => post<SignedIn>("/api/auth/passkey", { token, credential }),
   logout: () => post<unknown>("/api/auth/logout"),
   appCode: (challenge: string) => post<{ code: string }>("/api/auth/app/code", { challenge }),
 
@@ -660,6 +663,14 @@ export const api = {
   confirmTwoFactor: (code: string) => post<RecoveryCodes>("/api/security/two-factor/confirm", { code }),
   newRecoveryCodes: (code: string) => post<RecoveryCodes>("/api/security/two-factor/recovery-codes", { code }),
   turnOffTwoFactor: (password: string, code: string) => post<TwoFactorStatus>("/api/security/two-factor/off", { password, code }),
+  passkeys: () => get<PasskeyList>("/api/security/passkeys"),
+  /** "It's you" before adding one: the password (and code), or a passkey's answer to confirmPasskeyOptions. */
+  confirmPasskeyOptions: () => post<PasskeyOptions>("/api/security/passkeys/confirm/options"),
+  confirmForPasskeys: (confirm: PasskeyConfirm) => post<{ until: number }>("/api/security/passkeys/confirm", confirm),
+  addPasskeyOptions: () => post<PasskeyOptions>("/api/security/passkeys/options"),
+  addPasskey: (token: string, credential: Record<string, unknown>, name: string) => post<Passkey>("/api/security/passkeys", { token, credential, name }),
+  renamePasskey: (id: string, name: string) => patch<Passkey>(`/api/security/passkeys/${q(id)}`, { name }),
+  removePasskey: (id: string) => del<PasskeyList>(`/api/security/passkeys/${q(id)}`),
   accessHistory: (days: number) => get<AccessHistory>(`/api/security/history?days=${days}`),
   signIns: () => get<SignInSession[]>("/api/security/sessions"),
   signOutSession: (id: string) => del<SignedOut>(`/api/security/sessions/${q(id)}`),

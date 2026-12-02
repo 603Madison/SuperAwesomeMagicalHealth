@@ -545,6 +545,30 @@ object Schema {
             mtime INTEGER NOT NULL
         );
         """,
+        // Passkeys (security/Passkeys.kt) for local accounts: each one's credential id, the user
+        // handle it was made with, the host it's tied to, its public key (WebAuthn's attested
+        // credential data: the AAGUID, the id and the COSE key, base64), the signature counter,
+        // how it can be reached, whether it syncs, and the person's name for it. Public keys, so
+        // kept plainly (the database itself is encrypted); copied to a standby like the rest.
+        """
+        CREATE TABLE passkeys (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            credential_id TEXT NOT NULL UNIQUE,
+            user_handle TEXT NOT NULL,
+            rp_id TEXT NOT NULL,
+            public_key TEXT NOT NULL,
+            sign_count INTEGER NOT NULL DEFAULT 0,
+            transports TEXT,
+            aaguid TEXT,
+            backup_eligible INTEGER NOT NULL DEFAULT 0,
+            backed_up INTEGER NOT NULL DEFAULT 0,
+            name TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            last_used_at INTEGER
+        );
+        CREATE INDEX passkeys_user ON passkeys(user_id);
+        """,
     )
 
     /** The schema version this server's migrations make. */

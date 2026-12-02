@@ -16,7 +16,9 @@ Errors come back as `{"error": "A message meant for people"}` with a fitting sta
 | | |
 |---|---|
 | `GET /api/health` | `{ok, version}` |
-| `GET /api/auth/config` | `AuthConfig`: server name, whether passwords are offered, the SSO button, `orchestrator` (whether tickets are taken) |
+| `GET /api/auth/config` | `AuthConfig`: server name, whether passwords are offered, the SSO button, `orchestrator` (whether tickets are taken), `passkeyRpId` (where passkeys sign in; null: not offered) |
+| `POST /api/auth/passkey/options` | `PasskeySignInStart` `{username?}` → `PasskeyOptions` (see Security › Passkeys) |
+| `POST /api/auth/passkey` | `PasskeySignIn` `{token, credential, app, deviceName}` → `SignedIn`, in place of the password and the code |
 | `POST /api/auth/login` | `LoginRequest` → `SignedIn` (`app: true` gets a token instead of a cookie). With two-factor on: **401** `SecondStepNeeded` `{error, secondStep: {token, expiresAt, methods}}` and no sign-in yet (see Security) |
 | `POST /api/auth/login/code` | `SecondStepRequest` `{token, code}` → `SignedIn` (a cookie or the app's token, as asked at the first step). 400 wrong code (the token stays, for 5 wrong codes); 401 the token expired or was used up (enter the password again); 429 too many wrong codes |
 | `POST /api/auth/logout` | Ends this sign-in |
@@ -125,12 +127,60 @@ the browser before the app is approved.
 password sign-in by someone without it answers `SignedIn.twoFactorSetupRequired: true` (and
 `Me.twoFactorSetupRequired`), and until it's set up every other route answers 403 "Set up
 two-factor sign-in first…", except `/api/auth/…`, `GET /api/me`, `GET /api/security`,
-`/api/security/two-factor`, `…/setup`, `…/confirm` and `/api/security/disclaimer`. Sign-ins made
+`/api/security/two-factor`, `…/setup`, `…/confirm`, `/api/security/disclaimer`, and adding a
+passkey (`GET`/`POST /api/security/passkeys`, `…/confirm`, `…/confirm/options`, `…/options`). Sign-ins made
 before it was asked for keep working (the app's background sync); it's asked at a new account's first
 sign-in too, after its set-up link. A password an admin chose (an old account still flagged) is
 changed first. The same applies, whatever the server asks, at the first password
 sign-in after a reset that turned a lost two-factor off (`User.twoFactorSetupDue`), with 403 "Set up
 two-factor sign-in again first…".
+
+**Passkeys** (WebAuthn, `security/Passkeys.kt`, checked by webauthn4j) for accounts with a
+password here; single sign-on accounts sign in at their provider (`PasskeyList.available: false`).
+A passkey sign-in takes the place of the password *and* the code: user verification (the device's
+fingerprint, face or screen lock) is required, so it counts as two-factor, and it's never asked to
+set an authenticator app up where the admin requires two-factor. Each passkey is tied to the RP ID,
+the host of the server's public address (`SAMH_PUBLIC_URL`, else the request's host; an IP address
+offers none). Answers are taken from that address's origin, and from the Android app's
+(`android:apk-key-hash:…`) for each certificate in `SAMH_ANDROID_CERT_SHA256`. With high
+availability, each server's address is its own, so a passkey made at one works at that address.
+
+Sign-in:
+
+1. `POST /api/auth/passkey/options` `{username?}` → `PasskeyOptions` `{token, publicKey, expiresAt}`:
+   `publicKey` is WebAuthn's `PublicKeyCredentialRequestOptionsJSON` (base64url; `userVerification:
+   "required"`; `allowCredentials` only with a username that has passkeys, else any discoverable
+   passkey for this RP ID, the browser's autofill included). The challenge lasts 5 minutes, once.
+2. `POST /api/auth/passkey` `{token, credential, app, deviceName}`, `credential` being the
+   PublicKeyCredential's JSON (`toJSON()`, or Credential Manager's `authenticationResponseJson`) →
+   `SignedIn`. 401 when anything doesn't check out (a used or expired token, another challenge, RP ID
+   or origin, no user verification, a bad signature, an unknown passkey, a user handle that isn't
+   the account's, a signature counter that didn't go up). Counted like wrong passwords (per address,
+   per account), so 429 past the limit; a passkey that didn't work is one `SIGN_IN_FAILED` entry a
+   day for each address, and a counter that went backwards (a copied key?) is its own entry, `attention`.
+
+Where the admin requires two-factor, a password-only sign-in by someone whose second factor is a
+passkey (no authenticator app) answers **401** `{error, code: "passkey_needed"}`; after a reset that
+turned a lost two-factor off, the password signs in to set one up again (an app, or a passkey) as
+before. Password and code still work for everyone who has them.
+
+| | |
+|---|---|
+| `GET /api/security/passkeys` | `PasskeyList` `{available, passkeys, rpId, why, confirmedUntil, confirmNeedsCode}`; each `Passkey` `{id, name, createdAt, lastUsedAt, transports, aaguid, synced}` (never its key) |
+| `POST /api/security/passkeys/confirm/options` | → `PasskeyOptions` for one of the account's passkeys |
+| `POST /api/security/passkeys/confirm` | "It's you" before adding one: `PasskeyConfirm` `{password, code?}` (the code where two-factor is on: 400 `code_needed` without it) or `{token, credential}` → `PasskeyConfirmed` `{until}` (10 minutes, for this sign-in). Counted like sign-in |
+| `POST /api/security/passkeys/options` | → `PasskeyOptions` with WebAuthn's `PublicKeyCredentialCreationOptionsJSON` (`residentKey: "required"`, `userVerification: "required"`, `attestation: "none"`, ES256/EdDSA/RS256, the account's passkeys excluded; the user handle is random, never the username). 403 `confirm_first` until confirmed |
+| `POST /api/security/passkeys` | `PasskeyAdd` `{token, credential, name}` → `Passkey`. 400 when it doesn't check out, 409 when it's added already |
+| `PATCH /api/security/passkeys/{id}` | `PasskeyRename` `{name}` → `Passkey` |
+| `DELETE /api/security/passkeys/{id}` | → `PasskeyList`. The last one too: the password (and code) still sign in |
+| `GET /.well-known/assetlinks.json` | No sign-in. Digital Asset Links naming the Android app (`app.superawesomemagical.health`, or `SAMH_ANDROID_PACKAGE`) and `SAMH_ANDROID_CERT_SHA256`, so Credential Manager lets it use this site's passkeys (`delegate_permission/common.get_login_creds`). 404 until a certificate is set |
+
+The keys are public, so `passkeys` keeps them plainly (the database itself is encrypted), with the
+signature counter, transports, AAGUID, whether it syncs, the name, and when it was made and last
+used; the table is copied to a standby like the rest. Adding one where two-factor has to be set up
+first counts as setting it up (those paths are open then too). History: `PASSKEY_ADDED`,
+`PASSKEY_REMOVED` (`attention`), `PASSKEY_USED` (confirming with one), and `SIGN_IN` with method
+`PASSKEY` ("Signed in on a browser with a passkey ("Pixel 8")").
 
 **Automatic sign-out** (`IdleSignOut`: `OFF`, `MINUTES_15`, `HOUR_1`, `HOURS_8`, `DAY_1`,
 `WEEK_1`; `WEEK_1` by default). Browsers unused for `effectiveMinutes` (the person's choice, or the
@@ -142,7 +192,7 @@ the app locks itself after `effectiveMinutes` instead.
 (for a day's summary), `method`, `ip` (as the server saw it; never looked up anywhere), `device`
 (rough, from the User-Agent), `sessionId`/`session`, `newDevice`, `attention` (worth a look). Kinds:
 `SIGN_IN` (each method: `PASSWORD`, `TWO_FACTOR`, `RECOVERY_CODE`, `SSO`, `ORCHESTRATOR`,
-`APP_APPROVAL`), `SIGN_IN_FAILED` (wrong passwords or codes, one entry a day for each address,
+`APP_APPROVAL`, `PASSKEY`), `PASSKEY_ADDED`/`REMOVED`/`USED`, `SIGN_IN_FAILED` (wrong passwords or codes, one entry a day for each address,
 counted), `SIGN_OUT` (signing out, automatic sign-out, an admin's), `KEY_MADE` (upload, Home
 Assistant and watch keys, connector links), `TWO_FACTOR_ON`/`OFF`, `RECOVERY_CODES_MADE`,
 `RECOVERY_CODE_USED`, `PASSWORD_CHANGED` (also a reset an admin started, and the person finishing it), `SHARE_VIEWED` (by the viewer's

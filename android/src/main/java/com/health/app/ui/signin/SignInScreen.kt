@@ -23,6 +23,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.automirrored.rounded.Login
@@ -78,6 +79,11 @@ class SignInActions(
     val codeSignIn: suspend (server: String, token: String, code: String, serverName: String) -> Unit = { _, _, _, _ -> },
     /** Signs in as whoever is signed in to SuperAwesomeMagicalOrchestrator on this phone. */
     val orchestratorSignIn: () -> Unit = {},
+    /**
+     * Signs in with one of the phone's passkeys (the username's, or any for the server): true when
+     * done, false when cancelled. Null where the phone can't use them (Credential Manager), so none is offered.
+     */
+    val passkeySignIn: (suspend (server: String, username: String) -> Boolean)? = null,
 )
 
 @Composable
@@ -85,6 +91,8 @@ fun SignInRoute(finishing: Boolean, error: String?) {
     val c = appContainer()
     val settings by c.settings.collectAsState()
     val orchestrator by c.orchestratorSignIn.offer.collectAsState()
+    // The phone's sheet for passkeys needs this screen's activity.
+    val activity = androidx.compose.ui.platform.LocalContext.current
     // The orchestrator's page asking whether this app may sign in as them: yes, and the app asks again.
     val approval = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) c.orchestratorSignIn.approved(c.scope)
@@ -109,6 +117,7 @@ fun SignInRoute(finishing: Boolean, error: String?) {
             passwordSignIn = { s, u, p -> c.signIn.signInWithPassword(s, u, p) },
             codeSignIn = { s, t, code, name -> c.signIn.signInWithCode(s, t, code, name) },
             orchestratorSignIn = { c.orchestratorSignIn.tapped(c.scope) },
+            passkeySignIn = if (c.passkeys.available) { s, u -> c.signIn.signInWithPasskey(s, u.ifBlank { null }, c.passkeys, activity) } else null,
         ),
         orchestrator = orchestrator.label,
         orchestratorPlace = orchestrator.place,
@@ -158,6 +167,8 @@ fun SignInScreen(
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    // The server asked for the passkey instead of the password (two-factor required, a passkey as the second factor).
+    var passkeyNeeded by remember { mutableStateOf(false) }
     // The password was right and two-factor is on: the code step, until it's done, expires or is left.
     var codeStep by remember { mutableStateOf(initialCode) }
     var code by remember { mutableStateOf("") }
@@ -209,7 +220,22 @@ fun SignInScreen(
                     recovery = false
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                passkeyNeeded = com.health.app.ui.security.PasskeyWords.passkeyNeeded(e)
                 message = e.message ?: "Couldn't sign in"
+            }
+            busy = false
+        }
+    }
+
+    fun signInWithPasskey(server: String) {
+        val go = actions.passkeySignIn ?: return
+        busy = true
+        message = null
+        scope.launch {
+            try {
+                go(server, username.trim())
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                message = e.message ?: com.health.app.ui.security.PasskeyWords.DIDNT_WORK
             }
             busy = false
         }
@@ -339,9 +365,24 @@ fun SignInScreen(
                                         FilledTonalButton(enabled = enabled, onClick = { signInWithPassword(server) }, modifier = Modifier.fillMaxWidth()) {
                                             Text(if (busy) "Signing in…" else "Sign in with password")
                                         }
+                                    } else if (passkeyNeeded) {
+                                        FilledTonalButton(enabled = enabled, onClick = { signInWithPassword(server) }, modifier = Modifier.fillMaxWidth()) {
+                                            Text(if (busy) "Signing in…" else "Sign in")
+                                        }
                                     } else {
                                         Button(enabled = enabled, onClick = { signInWithPassword(server) }, modifier = Modifier.fillMaxWidth()) {
                                             Text(if (busy) "Signing in…" else "Sign in")
+                                        }
+                                    }
+                                    // A passkey in place of the password and the code, where the server and this phone both can.
+                                    if (actions.passkeySignIn != null && com.health.app.ui.security.PasskeyWords.offered(auth, phoneCan = true)) {
+                                        val passkeyColors = if (passkeyNeeded) ButtonDefaults.buttonColors() else ButtonDefaults.textButtonColors()
+                                        Button(
+                                            enabled = !busy, onClick = { signInWithPasskey(server) }, colors = passkeyColors,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Icon(Icons.Rounded.Fingerprint, null, Modifier.size(18.dp))
+                                            Text(com.health.app.ui.security.PasskeyWords.SIGN_IN, modifier = Modifier.padding(start = 8.dp))
                                         }
                                     }
                                 } else {

@@ -537,6 +537,26 @@ and isn't HIPAA compliant: see [above](#before-you-start-hipaa-and-what-you-put-
   the access history as such).
   **Admin › Require two-factor for everyone with a password** (`SAMH_REQUIRE_TWO_FACTOR`, off by
   default) asks people without it to set it up at their next sign-in.
+- **Passkeys** (Settings › Security › Passkeys, and You › Security on the phone) for accounts with a
+  password: sign in with your fingerprint, face or screen lock instead of the password and code. A
+  passkey counts as two-factor (the device checks it's you), so it also meets **Require
+  two-factor**; the password and code (or a recovery code) still work as the way back in, and
+  removing the last passkey is fine. Adding one asks you to confirm it's you first. Passkeys are tied
+  to the host of `SAMH_PUBLIC_URL` (a name, not an IP address) and need HTTPS in the browser;
+  single sign-on accounts use their provider's. The web page offers them wherever the browser can;
+  the Android app on Android 14 and later (its own Credential Manager, no Play services), once the
+  server names the app's signing certificate (below).
+
+  **For the Android app**, the server publishes `/.well-known/assetlinks.json` with the app's
+  package and the SHA-256 fingerprint of the certificate it's signed with, from
+  `SAMH_ANDROID_CERT_SHA256`; without it, that file is a 404 and the phone won't let the app use
+  the server's passkeys (it says so). The official image carries the release APK's fingerprint (the Release
+  workflow reads it from the signed APK). To set it yourself, take the SHA256 line of
+  `keytool -list -v -keystore release.jks -alias health` (the release key), or the F-Droid
+  repository's fingerprint above, which is the same signing key, written as pairs: `0E:75:44:…`.
+  For a fork with another package name, also set `SAMH_ANDROID_PACKAGE`. The file must be reachable
+  at `https://<your public host>/.well-known/assetlinks.json` from the internet for Android to
+  check it.
 - **New accounts**: **Admin › People › Add a person** takes no password. It gives a link to pass on
   (and emails it, if mail is set up and you give an address), and the person chooses their own
   password with it. It works once, for three days.
@@ -617,7 +637,9 @@ around the proxy and claim any address in its headers.
 | `SAMH_OIDC_ISSUER`, `SAMH_OIDC_CLIENT_ID`, `SAMH_OIDC_CLIENT_SECRET` | Single sign-on (turns it on) |
 | `SAMH_OIDC_BUTTON_LABEL`, `SAMH_OIDC_SCOPES`, `SAMH_OIDC_USER_GROUP`, `SAMH_OIDC_ADMIN_GROUP` | Its details |
 | `SAMH_LOCAL_LOGIN` | `false`: only the break-glass admin uses a password |
-| `SAMH_REQUIRE_TWO_FACTOR` | `true`: everyone with a password sets up two-factor at their next sign-in |
+| `SAMH_REQUIRE_TWO_FACTOR` | `true`: everyone with a password sets up two-factor at their next sign-in (an app or a passkey) |
+| `SAMH_ANDROID_CERT_SHA256` | The SHA-256 fingerprint(s) of the Android app's signing certificate, comma-separated (`AB:CD:…`): served in `/.well-known/assetlinks.json` so the app can use passkeys ([Security](#security)). The release image sets it |
+| `SAMH_ANDROID_PACKAGE` | The Android app's package, for a fork that renamed it (`app.superawesomemagical.health`) |
 | `SAMH_HTTPS_ONLY` | `warn` (the default): answer plain HTTP and note it; `on`: send it to HTTPS or refuse it; `off` (see [Security](#security)) |
 | `SAMH_HTTP_ON_HOME_NETWORK` | `true`: with HTTPS only on, still take plain HTTP from home-network addresses (unencrypted: see [Security](#security)) |
 | `SAMH_ALLOW_HTTP` | `true`: take plain HTTP from anywhere. Development and tests only |
