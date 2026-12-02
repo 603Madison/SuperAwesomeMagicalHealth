@@ -550,7 +550,7 @@ class AiService(private val services: Services) {
         if (items.isEmpty()) return items
         val searched = items.flatMap { FoodPhoto.words(it.name) }.distinct().take(30).flatMap { services.foods.search(userId, it, 10) }
         val foods = (services.foods.recent(userId, 300) + searched).distinctBy { it.id }
-        return items.map { it.copy(match = FoodPhoto.match(it.name, foods)) }
+        return items.map { item -> FoodPhoto.match(item.name, foods).let { match -> FoodPhoto.withMicros(item.copy(match = match), match) } }
     }
 
     // ---------------------------------------------------------------- Calling Anthropic

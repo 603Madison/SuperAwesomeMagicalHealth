@@ -918,9 +918,11 @@ in. What it looks at is sent to Anthropic, under Anthropic's commercial terms an
 **Food photo estimates.** With Food among the features the person allowed, `POST /api/ai/food-photo`
 sends one photo of a meal to Anthropic and returns what's in it: each food and drink with its
 portion (grams, or ml), estimated kcal, protein, carbs, fat, fibre, sugar, saturated fat and
-sodium (never vitamins or minerals, which a photo can't show), a confidence (`LOW`,
-`MEDIUM`, `HIGH`) and a line on what it assumed, plus `match`, the person's own food with a
-similar name, if they have one. The apps shrink the photo to 1024 px and re-encode it (dropping
+sodium, a confidence (`LOW`, `MEDIUM`, `HIGH`) and a line on what it assumed, plus `match`, the
+closest food by name (the person's own, or from the food database). The model never guesses
+vitamins or minerals: where the match has them and a serving weight, the item's `micros` are the
+match's, scaled from its serving to the estimated amount (`FoodPhoto.withMicros`), so they come
+from USDA's measured values; otherwise there are none. The apps shrink the photo to 1024 px and re-encode it (dropping
 location and camera details); the server does the same again, sends it in that one request, and
 never keeps it (not on disk, in the database or in the log). The reply is a structured output, so
 it's exactly that shape. `refused: true` (with `notes`) means it couldn't make the photo out. It

@@ -175,4 +175,18 @@ object FoodPhoto {
             .maxWithOrNull(compareBy<Pair<Food, Double>>({ it.second }, { it.first.uses }))
             ?.first
     }
+
+    /**
+     * Vitamins and minerals for a photo's item, from the food it was matched to (USDA's measured
+     * values, or the person's own food), scaled from that food's serving to the amount estimated:
+     * the model guesses calories and macros from the picture, but never the micronutrients. Kept as
+     * they are when the item has some already, or the match has none or no serving weight.
+     */
+    fun withMicros(item: FoodPhotoItem, match: Food?): FoodPhotoItem {
+        val grams = match?.servingGrams ?: return item
+        val micros = match.nutrients.micros
+        if (micros.isEmpty() || grams <= 0 || item.grams <= 0 || item.nutrients.micros.isNotEmpty()) return item
+        val factor = item.grams / grams
+        return item.copy(nutrients = item.nutrients.copy(micros = micros.mapValues { it.value * factor }))
+    }
 }

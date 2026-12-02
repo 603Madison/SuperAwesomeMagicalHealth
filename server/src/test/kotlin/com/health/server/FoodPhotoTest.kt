@@ -401,4 +401,22 @@ class FoodPhotoTest {
         assertNotNull(logged["id"])
         assertEquals(480.0, logged["nutrients"]!!.jsonObject["calories"]!!.jsonPrimitive.double, 0.01)
     }
+
+    @org.junit.Test
+    fun `a photo's item takes its vitamins and minerals from the food it matched, scaled to its amount`() {
+        val banana = com.health.api.Food(
+            name = "Banana, raw", serving = "1 medium (118 g)", servingGrams = 118.0,
+            nutrients = com.health.api.Nutrients(105.0, 1.3, 27.0, 0.4, micros = mapOf(com.health.api.Micronutrient.POTASSIUM to 422.0, com.health.api.Micronutrient.VITAMIN_C to 10.3)),
+        )
+        val item = com.health.api.FoodPhotoItem("banana", 59.0, com.health.api.Nutrients(52.0, 0.6, 13.5, 0.2))
+        val filled = FoodPhoto.withMicros(item, banana)
+        org.junit.Assert.assertEquals(211.0, filled.nutrients.micros[com.health.api.Micronutrient.POTASSIUM]!!, 0.01)
+        org.junit.Assert.assertEquals(5.15, filled.nutrients.micros[com.health.api.Micronutrient.VITAMIN_C]!!, 0.01)
+        // The estimate's own calories and macros are kept.
+        org.junit.Assert.assertEquals(52.0, filled.nutrients.calories, 0.0)
+        // No match, no serving weight, or nothing to give: left as it was.
+        org.junit.Assert.assertEquals(item, FoodPhoto.withMicros(item, null))
+        org.junit.Assert.assertEquals(item, FoodPhoto.withMicros(item, banana.copy(servingGrams = null)))
+        org.junit.Assert.assertEquals(item, FoodPhoto.withMicros(item, banana.copy(nutrients = banana.nutrients.copy(micros = emptyMap()))))
+    }
 }
