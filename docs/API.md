@@ -502,7 +502,7 @@ your own server; no voice service is ever contacted.
 
 | | |
 |---|---|
-| `GET /api/meditations` | `[Meditation]`: every guided meditation, the same for everyone |
+| `GET /api/meditations` | `[Meditation]`: every guided meditation, the same for everyone. Carries an `ETag` (`Cache-Control: private, no-cache`): asked again with `If-None-Match`, an unchanged catalog answers 304 with nothing |
 | `GET /api/meditations/audio/{voice}/{file}` | A step's recording (`audio/mpeg`): `voice` is a `MeditationVoice.id`, `file` a `MeditationClip.file`. Never changes (`Cache-Control: private, max-age=31536000, immutable`), answers `Range` requests (206), 404 for anything that isn't one. Shared wherever `/api/meditations` is |
 | `GET /api/meditations/sessions?days=30` · `POST` · `PUT /{id}` · `DELETE /{id}` | `MeditationSession`, newest first |
 | `GET /api/meditations/summary?days=30` | `MeditationSummary`: minutes (and in the last 7 days), sessions, days, the one used last, and nights after meditating against nights without |
