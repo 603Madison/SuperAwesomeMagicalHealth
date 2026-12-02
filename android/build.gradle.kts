@@ -15,8 +15,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // The whole project's version: the server and its container image use it too.
-        versionCode = 35
-        versionName = "0.18.0"
+        versionCode = 36
+        versionName = "0.19.0"
     }
 
     // Release builds are signed with the permanent key when it's there (see CLAUDE.md).
@@ -38,10 +38,14 @@ android {
     buildTypes {
         release {
             if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
-            // R8: unused code and resources left out (the extended icons are most of it); nothing
-            // renamed (proguard-rules.pro). docs/performance.md says how it was checked.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 (unused code and resources left out, nothing renamed; proguard-rules.pro) shrinks the
+            // APK from about 74 MB to 12 MB and passed every check without a device
+            // (docs/performance.md), but stays off until a minified build has been tried on a phone:
+            // a broken release would reach every installed copy through F-Droid. Pass -Pminify=true
+            // to build one to try.
+            val minify = (project.findProperty("minify") as String?)?.toBoolean() == true
+            isMinifyEnabled = minify
+            isShrinkResources = minify
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
