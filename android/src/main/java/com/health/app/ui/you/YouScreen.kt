@@ -131,7 +131,7 @@ fun YouRoute(open: (String) -> Unit) {
             records = if (own) RecordsLogic.youLine(records, System.currentTimeMillis(), c.zone()) else null,
             serverNotice = com.health.app.ui.components.serverNotice(),
             serverVersion = c.serverVersion.collectAsState().value,
-            security = if (own) SecurityText.youLine(security, lockMinutes) else null,
+            security = if (own) SecurityText.youLine(security, lockMinutes, c.ownKey.collectAsState().value) else null,
         ),
         YouActions(
             open = open,

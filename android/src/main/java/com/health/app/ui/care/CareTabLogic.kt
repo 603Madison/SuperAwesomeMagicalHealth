@@ -262,11 +262,22 @@ object CareOrder {
 object CareCards {
     const val COULD_NOT_LOAD = "Couldn't load this just now"
 
+    /** A card whose part is locked with someone's own key (as the web's Care says it). */
+    const val LOCKED = "Locked"
+
     /**
      * [area]'s card. With nothing to say yet, it says why: still loading (its [pending] parts), it
      * couldn't load ([failed]), or plainly that there's nothing.
      */
-    fun card(area: CareArea, data: CareData, ctx: CareContext, pending: Set<CarePart> = emptySet(), failed: Set<CarePart> = emptySet()): CareCard {
+    fun card(
+        area: CareArea,
+        data: CareData,
+        ctx: CareContext,
+        pending: Set<CarePart> = emptySet(),
+        failed: Set<CarePart> = emptySet(),
+        locked: Set<CarePart> = emptySet(),
+        lockedText: String = LOCKED,
+    ): CareCard {
         val built = when (area) {
             CareArea.MEDICATIONS -> medications(data, ctx)
             CareArea.HORMONES -> hormones(data, ctx)
@@ -288,6 +299,8 @@ object CareCards {
         val parts = CareParts.of(area, ctx)
         return when {
             parts.any { it in pending } -> built.copy(loading = true)
+            // Locked with someone's own key: said plainly, never "nothing".
+            parts.any { it in locked } -> built.copy(lines = listOf(lockedText))
             parts.any { it in failed } -> built.copy(lines = listOf(COULD_NOT_LOAD))
             else -> built.copy(lines = listOf("Nothing to show yet"))
         }

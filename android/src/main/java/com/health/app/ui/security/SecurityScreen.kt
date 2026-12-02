@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Timer
@@ -68,6 +69,7 @@ import com.health.app.attempt
 import com.health.app.net.accessHistory
 import com.health.app.net.idleSignOut
 import com.health.app.net.newRecoveryCodes
+import com.health.app.net.ownKey
 import com.health.app.net.security
 import com.health.app.net.setIdleSignOut
 import com.health.app.net.signInSessions
@@ -117,6 +119,8 @@ data class SecurityState(
     val codes: List<String>? = null,
     /** Whether this phone has a screen lock, so the app can lock itself. */
     val canLock: Boolean = true,
+    /** Your own key, where it stands (null until loaded, or where the server doesn't have it). */
+    val ownKey: com.health.api.OwnKeyStatus? = null,
 )
 
 class SecurityActions(
@@ -131,6 +135,10 @@ class SecurityActions(
     val setIdle: (IdleSignOut) -> Unit = {},
     val phoneSettings: () -> Unit = {},
     val codesDone: () -> Unit = {},
+    /** Your own key's page. */
+    val openKey: () -> Unit = {},
+    val approveDevice: (String) -> Unit = {},
+    val refuseDevice: (String) -> Unit = {},
 )
 
 class SecurityViewModel(private val c: Container) : ViewModel() {
@@ -145,6 +153,7 @@ class SecurityViewModel(private val c: Container) : ViewModel() {
             val sessions = async { attempt { c.api.signInSessions() }.getOrNull() }
             val history = async { attempt { c.api.accessHistory(days) }.getOrNull() }
             val idle = async { attempt { c.api.idleSignOut() }.getOrNull() }
+            val key = async { attempt { c.api.ownKey() }.getOrNull() }
             val o = overview.await()
             _state.update {
                 it.copy(
@@ -157,8 +166,18 @@ class SecurityViewModel(private val c: Container) : ViewModel() {
                 )
             }
             _state.value.idle?.let(c::idleChanged)
+            key.await()?.let { s -> _state.update { it.copy(ownKey = s) }; c.ownKeyLoaded(s) }
         }
     }
+
+    /** The key's status, changed elsewhere (its page, Today, a sync): this card follows. */
+    fun followKey(status: com.health.api.OwnKeyStatus?) {
+        if (status != null) _state.update { it.copy(ownKey = status) }
+    }
+
+    fun approveDevice(id: String) = act(id, "Approved") { _state.update { it.copy(ownKey = c.approveKeyDevice(id)) } }
+
+    fun refuseDevice(id: String) = act(id, "Signed it out") { _state.update { it.copy(ownKey = c.refuseKeyDevice(id)) } }
 
     fun moreHistory() {
         val h = _state.value.history ?: return
@@ -218,6 +237,8 @@ fun SecurityRoute(onBack: () -> Unit, onOpen: (String) -> Unit) {
     // Two-factor turned on from its own page, or the lock's time changed: this page follows.
     val overview by c.security.collectAsState()
     LaunchedEffect(revision, overview?.twoFactor) { vm.load() }
+    val ownKey by c.ownKey.collectAsState()
+    LaunchedEffect(ownKey) { vm.followKey(ownKey) }
     val codes = state.codes
     if (codes != null) return RecoveryCodesPage(codes, onDone = vm::codesDone)
     SecurityScreen(
@@ -226,6 +247,7 @@ fun SecurityRoute(onBack: () -> Unit, onOpen: (String) -> Unit) {
             back = onBack, retry = { vm.load() }, setUp = { onOpen(SecurityText.SETUP_ROUTE) }, newCodes = vm::newCodes, turnOff = vm::turnOff,
             signOut = vm::signOut, signOutOthers = vm::signOutOthers, moreHistory = vm::moreHistory, setIdle = vm::setIdle,
             phoneSettings = { openSecuritySettings(context) }, codesDone = vm::codesDone,
+            openKey = { onOpen(OwnKeyWords.ROUTE) }, approveDevice = vm::approveDevice, refuseDevice = vm::refuseDevice,
         ),
         zone = c.zone(),
     )
@@ -237,7 +259,7 @@ fun SecurityScreen(state: SecurityState, actions: SecurityActions, now: Long = S
     val readOnly = LocalReadOnly.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         BackBar(actions.back, SecurityText.TITLE) {
-            if (!readOnly && state.overview != null) ArrangeAction(FeatureScreens.SECURITY, SecurityText.TITLE, SecurityText.sections())
+            if (!readOnly && state.overview != null) ArrangeAction(FeatureScreens.SECURITY, SecurityText.TITLE, SecurityText.sections(state.ownKey))
         }
         if (readOnly) {
             EmptyState(Icons.Rounded.Lock, "Only for your own account", "Go back to your own data to see your security settings.")
@@ -248,9 +270,10 @@ fun SecurityScreen(state: SecurityState, actions: SecurityActions, now: Long = S
             when {
                 state.loading && overview == null -> Loading()
                 overview == null -> ErrorCard(state.error ?: "Couldn't reach your server", actionLabel = "Try again", onAction = actions.retry)
-                else -> Sections(arrangedIn(FeatureScreens.SECURITY, SecurityText.sections())) { id ->
+                else -> Sections(arrangedIn(FeatureScreens.SECURITY, SecurityText.sections(state.ownKey))) { id ->
                     when (id) {
                         SecurityText.SECTION_TWO_FACTOR -> TwoFactorCard(overview, state, actions, now, zone)
+                        SecurityText.SECTION_OWN_KEY -> state.ownKey?.let { OwnKeyCard(it, state, actions, now, zone) }
                         SecurityText.SECTION_SESSIONS -> SessionsCard(state, actions, now, zone)
                         SecurityText.SECTION_HISTORY -> HistoryCard(state, actions, now, zone)
                         SecurityText.SECTION_IDLE -> IdleCard(state.idle ?: overview.idle, state, actions)
@@ -356,6 +379,39 @@ private fun CodeDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Your own key, in short: where it stands, devices asking for it (Approve or Not me), and its page. */
+@Composable
+private fun OwnKeyCard(status: com.health.api.OwnKeyStatus, state: SecurityState, actions: SecurityActions, now: Long, zone: ZoneId) {
+    // Not for this account (a password account, the break-glass admin): only why, briefly.
+    if (!status.available && status.state == com.health.api.OwnKeyState.OFF) {
+        InfoCard(OwnKeyWords.TITLE, icon = Icons.Rounded.EnhancedEncryption) { Hint(status.unavailableReason ?: "Only for accounts that sign in through single sign-on.") }
+        return
+    }
+    InfoCard(
+        OwnKeyWords.TITLE, icon = Icons.Rounded.EnhancedEncryption, status = OwnKeyWords.pill(status),
+        onOpen = actions.openKey, openLabel = OwnKeyWords.TITLE,
+    ) {
+        if (!status.unlocked) {
+            Text(KeyLock.WAITING_TITLE, style = MaterialTheme.typography.titleSmall)
+            Text(KeyLock.WAITING, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            Text(OwnKeyWords.stateLine(status, zone), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (status.devices.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(OwnKeyWords.DEVICES, style = MaterialTheme.typography.titleSmall)
+            Hint(OwnKeyWords.APPROVE_HINT)
+            status.devices.forEach { d ->
+                KeyRequestRow(d, now, busy = d.id in state.busy, onApprove = { actions.approveDevice(d.id) }, onRefuse = { actions.refuseDevice(d.id) })
+            }
+        }
+        if (status.state == com.health.api.OwnKeyState.OFF) {
+            Spacer(Modifier.height(10.dp))
+            FilledTonalButton(onClick = actions.openKey) { Text("Find out more") }
+        }
+    }
 }
 
 @Composable

@@ -189,6 +189,8 @@ fun TodayScreen(
                                         // The last 24 hours are only ever the person's own.
                                         if (!readOnly && isToday) TextButton(onClick = { actions.open("recent") }) { Text("Last 24 hours") }
                                     }
+                                    // Part of the day is locked with someone's own key: said, so what shows isn't taken for all of it.
+                                    if (state.feed?.locked == true) com.health.app.ui.components.Hint(TodayRows.lockedDay(readOnly))
                                     DayCard(
                                         state.feed?.items.orEmpty(), TodayRows.nowLine(summary, now), isToday, zone,
                                         routeOf = { TodayRows.route(it, modules, measurements) }, onOpen = actions.open,

@@ -394,9 +394,16 @@ fun EmptyState(icon: ImageVector, title: String, body: String?, modifier: Modifi
     }
 }
 
-/** An inline problem with an optional action, in the error colours. */
+/**
+ * An inline problem with an optional action, in the error colours. Something locked with someone's
+ * own key (the server's 423 words) isn't a problem: it shows as the locked card instead.
+ */
 @Composable
 fun ErrorCard(message: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    com.health.app.ui.security.KeyLock.of(message)?.let { kind ->
+        com.health.app.ui.security.LockedCard(kind, modifier)
+        return
+    }
     Card(
         shape = RoundedCornerShape(CARD_CORNER),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer),

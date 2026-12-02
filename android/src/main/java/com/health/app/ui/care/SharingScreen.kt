@@ -166,6 +166,8 @@ fun SharingScreen(state: SharingState, myModules: Set<Module>, onBack: () -> Uni
                                 Text(s.viewerName, style = MaterialTheme.typography.titleMedium)
                                 Hint(featureList(s.modules))
                                 Hint(s.lastViewedAt?.let { "Last looked ${Format.ago(it, state.now)}" } ?: "Hasn't looked yet")
+                                // Locked with your own key: whether they see those parts, said plainly.
+                                s.keyNote?.let { com.health.app.ui.security.KeyNote(it) }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     TextButton(onClick = { editing = s }) { Text("Change") }
                                     TextButton(onClick = { stopping = s to true }) { Text("Stop sharing", color = MaterialTheme.colorScheme.error) }
@@ -183,6 +185,7 @@ fun SharingScreen(state: SharingState, myModules: Set<Module>, onBack: () -> Uni
                                     }
                                     FilledTonalButton(onClick = { actions.view(s) }) { Text("View") }
                                 }
+                                s.keyNote?.let { com.health.app.ui.security.KeyNote(it) }
                                 TextButton(onClick = { stopping = s to false }) { Text("Stop seeing theirs") }
                             }
                         }

@@ -84,7 +84,8 @@ class DiarySettingsViewModel(private val c: Container) : ViewModel() {
         viewModelScope.launch {
             try {
                 val settings = async { c.api.continenceSettings() }
-                val supplies = async { attempt { c.api.supplies() }.getOrDefault(emptyList()) }
+                // Settings read as their defaults on a locked device: the supplies (sealed) say whether it is.
+                val supplies = async { com.health.app.net.attemptUnlessLocked { c.api.supplies() }.getOrDefault(emptyList()) }
                 _state.update { it.copy(saved = settings.await(), supplies = supplies.await(), loading = false) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "Couldn't load the diary's settings") }

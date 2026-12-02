@@ -68,7 +68,28 @@ import java.io.IOException
  * something in between (a proxy's 404 or 413, a captive portal, a sign-in gateway's 401): only
  * the server's own word signs the app out or makes it drop something waiting to be sent.
  */
-class ServerException(val code: Int, message: String, val fromServer: Boolean = false, val body: String? = null) : IOException(message)
+open class ServerException(
+    val code: Int,
+    message: String,
+    val fromServer: Boolean = false,
+    val body: String? = null,
+    /** The server's [ErrorBody.code], where it gives one ("locked", "locked_share"). */
+    val errorCode: String? = null,
+) : IOException(message)
+
+/**
+ * A sealed area that can't be opened here (423, docs/API.md "Your own key"): this sign-in doesn't
+ * have the person's own key yet ([share] false), or a share's owner locked theirs with their own
+ * key and the viewer has none ([share] true). Screens show the locked card in its place, never an
+ * empty list as if it were real; what's waiting to be sent keeps waiting (it isn't refused as wrong).
+ */
+class LockedException(val share: Boolean, message: String, body: String? = null) :
+    ServerException(423, message, fromServer = true, body = body, errorCode = if (share) LOCKED_SHARE else LOCKED) {
+    companion object {
+        const val LOCKED = "locked"
+        const val LOCKED_SHARE = "locked_share"
+    }
+}
 
 /**
  * The server's API (docs/API.md), as the app uses it. [base] is the server's address and [token]
@@ -83,6 +104,8 @@ class ServerApi(
     private val token: () -> String?,
     private val onSignedOut: () -> Unit = {},
     private val viewAs: () -> String? = { null },
+    /** Told when the server says this sign-in doesn't have the person's own key (its own 423 "locked"). */
+    private val onLocked: () -> Unit = {},
 ) {
     // ---- Accounts ----
 
@@ -398,9 +421,16 @@ class ServerApi(
      * between answers with a page of its own, and that's no reason to forget the sign-in.
      */
     private fun failure(code: Int, text: String, auth: Boolean): ServerException {
-        val message = attempt { ApiJson.decodeFromString(ErrorBody.serializer(), text).error }.getOrNull()
+        val error = attempt { ApiJson.decodeFromString(ErrorBody.serializer(), text) }.getOrNull()
+        val message = error?.error
         if (code == 401 && auth && token() != null && message != null) onSignedOut()
-        return ServerException(code, message ?: "The server answered HTTP $code", fromServer = message != null, body = text.takeIf { message != null })
+        // Locked with the person's own key: typed, so screens show the locked card, never empty data.
+        if (code == 423 && error != null && error.code in setOf(LockedException.LOCKED, LockedException.LOCKED_SHARE)) {
+            val share = error.code == LockedException.LOCKED_SHARE
+            if (!share && auth && token() != null) onLocked()
+            return LockedException(share, error.error, text)
+        }
+        return ServerException(code, message ?: "The server answered HTTP $code", fromServer = message != null, body = text.takeIf { message != null }, errorCode = error?.code)
     }
 
     internal fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")

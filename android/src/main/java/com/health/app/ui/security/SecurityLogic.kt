@@ -39,9 +39,13 @@ object SecurityText {
     const val SECTION_SESSIONS = "sessions"
     const val SECTION_HISTORY = "history"
     const val SECTION_IDLE = "sign-out"
+    /** Your own key (single sign-on accounts; a line saying why not for others). */
+    const val SECTION_OWN_KEY = "own-key"
 
-    fun sections(): List<ArrangeItem> = listOf(
+    /** The page's parts; Your own key's once its status has loaded ([ownKey]). */
+    fun sections(ownKey: com.health.api.OwnKeyStatus? = null): List<ArrangeItem> = listOfNotNull(
         ArrangeItem(SECTION_TWO_FACTOR, TWO_FACTOR),
+        ArrangeItem(SECTION_OWN_KEY, OwnKeyWords.TITLE).takeIf { ownKey != null },
         ArrangeItem(SECTION_SESSIONS, SESSIONS),
         ArrangeItem(SECTION_HISTORY, HISTORY),
         ArrangeItem(SECTION_IDLE, IDLE),
@@ -94,14 +98,23 @@ object SecurityText {
     }
 
     /** You's line, true now: "Two-factor on · locks after 1 hour away". */
-    fun youLine(overview: SecurityOverview?, lockMinutes: Int?): String {
+    fun youLine(overview: SecurityOverview?, lockMinutes: Int?, ownKey: com.health.api.OwnKeyStatus? = null): String {
+        // This sign-in waits for the key: that's the news.
+        if (ownKey?.unlocked == false) return KeyLock.WAITING_TITLE
         val o = overview ?: return "Two-factor sign-in, who's signed in, and the app's lock"
         val twoFactor = when {
             o.twoFactor.enabled -> "Two-factor on"
             o.twoFactor.available -> "Two-factor off"
             else -> null
         }
-        return listOfNotNull(twoFactor, lockWords(lockMinutes)).joinToString(" · ")
+        val key = when {
+            ownKey == null -> null
+            ownKey.devices.isNotEmpty() -> OwnKeyWords.devicesWaiting(ownKey.devices.size)
+            ownKey.state == com.health.api.OwnKeyState.ON -> "own key on"
+            ownKey.state == com.health.api.OwnKeyState.TURNING_ON -> "own key turning on"
+            else -> null
+        }
+        return listOfNotNull(twoFactor, key, lockWords(lockMinutes)).joinToString(" · ").replaceFirstChar { it.uppercase() }
     }
 
     // ---- Signed in now

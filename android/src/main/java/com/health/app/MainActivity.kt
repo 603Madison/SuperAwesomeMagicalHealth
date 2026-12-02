@@ -16,6 +16,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.health.app.ui.security.AppLockRoute
 import com.health.app.ui.security.DisclaimerScreen
 import com.health.app.ui.security.LockTiming
+import com.health.app.ui.security.OwnKeyOfferScreen
+import com.health.app.ui.security.OwnKeyWords
 import com.health.app.ui.security.TwoFactorSetupRoute
 import com.health.app.ui.security.WindowPrivacy
 import kotlinx.coroutines.launch
@@ -51,6 +53,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val orchestrator by c.orchestratorSignIn.offer.collectAsState()
             val setupRequired by c.twoFactorSetupRequired.collectAsState()
             val disclaimer by c.showDisclaimer.collectAsState()
+            val offerKey by c.offerOwnKey.collectAsState()
             val locked by c.appLock.locked.collectAsState()
             val lockMinutes by c.appLock.minutes.collectAsState()
             val scope = rememberCoroutineScope()
@@ -78,6 +81,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         signedIn && settings.user?.mustChangePassword == true -> ChoosePasswordRoute()
                         // The first-run notice, once.
                         signedIn && disclaimer -> DisclaimerScreen(onGotIt = { scope.launch { c.acknowledgeDisclaimer() } })
+                        // Then, once, the offer to lock their data with their own key (single sign-on accounts).
+                        signedIn && offerKey -> OwnKeyOfferScreen(
+                            onSetUp = {
+                                openRoute.value = OwnKeyWords.ROUTE
+                                scope.launch { c.putAwayKeyOffer() }
+                            },
+                            onNotNow = { scope.launch { c.putAwayKeyOffer() } },
+                        )
                         // The server asks for two-factor: set it up before anything else.
                         signedIn && setupRequired -> TwoFactorSetupRoute(onBack = null, onDone = {}, required = true)
                         signedIn -> MainScaffold(open = openRoute.value, onOpened = { openRoute.value = null })

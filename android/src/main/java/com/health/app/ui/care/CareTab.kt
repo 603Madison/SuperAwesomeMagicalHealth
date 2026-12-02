@@ -156,7 +156,7 @@ fun CareScreen(state: CareState, ctx: CareContext, actions: CareActions) {
     var picking by remember { mutableStateOf<DueDose?>(null) }
     val areas = CareArea.shown(ctx.modules, ctx.meditation, ctx.claims)
     val arranged = arrangedBy(Layouts.NAV, areas) { it.navId }
-    val cards = CareOrder.dueFirst(arranged.map { CareCards.card(it, state.data, ctx, state.pending, state.failed) }, ctx.now)
+    val cards = CareOrder.dueFirst(arranged.map { CareCards.card(it, state.data, ctx, state.pending, state.failed, state.locked) }, ctx.now)
     val act = { a: CareAction ->
         when (a.kind) {
             CareActionKind.TAKE -> a.dose?.let { d -> if (needsSite(d)) picking = d else actions.take(d, null) }

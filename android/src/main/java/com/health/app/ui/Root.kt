@@ -107,6 +107,9 @@ import com.health.app.ui.modules.mind.MindRoute
 import com.health.app.ui.modules.mind.ScreenerRoute
 import com.health.app.ui.records.RecordsLogic
 import com.health.app.ui.records.RecordsRoute
+import com.health.app.ui.security.KeyBanner
+import com.health.app.ui.security.LocalUnlocker
+import com.health.app.ui.security.OwnKeyWords
 import com.health.app.ui.settings.DIGEST_SETTINGS
 import com.health.app.ui.settings.SettingsPage
 import com.health.app.ui.settings.SettingsRoute
@@ -139,6 +142,9 @@ val TABS: List<Tab> = listOf(
     Tab("care", "Care", Icons.Rounded.FavoriteBorder),
     Tab("you", "You", Icons.Rounded.Person),
 )
+
+/** How often a locked sign-in asks whether it's been approved, while the app is open. */
+private const val KEY_CHECK_MS = 15_000L
 
 /** The first part of a route ("settings" of "settings/you", "body" of "body?x=1"). */
 private fun rootOf(route: String): String = route.substringBefore('?').substringBefore('/')
@@ -250,7 +256,16 @@ fun MainScaffold(open: String? = null, onOpened: () -> Unit = {}) {
             onOpened()
         }
     }
-    CompositionLocalProvider(LocalReadOnly provides (viewing != null)) {
+    // This sign-in waits for the person's own key: said on every page, with the way to unlock.
+    val keyLocked by c.keyLocked.collectAsState()
+    // While it shows, about every 15 seconds: has this device been approved yet? (Everything reloads when it has.)
+    LaunchedEffect(keyLocked) {
+        while (keyLocked) {
+            kotlinx.coroutines.delay(KEY_CHECK_MS)
+            c.checkKeyApproved()
+        }
+    }
+    CompositionLocalProvider(LocalReadOnly provides (viewing != null), LocalUnlocker provides c.unlocker) {
         AppFrame(selected = tabOf(entry?.destination?.route), snackbar = snackbar, onTab = ::go, onLog = { logging = true }, canLog = viewing == null) {
             Column(Modifier.fillMaxSize()) {
                 viewing?.let { share ->
@@ -259,6 +274,7 @@ fun MainScaffold(open: String? = null, onOpened: () -> Unit = {}) {
                         nav.navigate("today") { popUpTo("today") { inclusive = true } }
                     })
                 }
+                if (keyLocked && viewing == null && entry?.destination?.route != OwnKeyWords.ROUTE) KeyBanner(onOpen = { go(OwnKeyWords.ROUTE) })
                 Box(Modifier.weight(1f)) { Routes(nav, ::go, bodyAsk) { bodyAsk = null } }
             }
         }
@@ -430,6 +446,8 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         // ---- Security (under You): two-factor (and setting it up), who's signed in, the history, the app's lock.
         page(com.health.app.ui.security.SecurityText.ROUTE, nav) { com.health.app.ui.security.SecurityRoute(onBack = ::back, onOpen = ::open) }
         page(com.health.app.ui.security.SecurityText.SETUP_ROUTE, nav) { com.health.app.ui.security.TwoFactorSetupRoute(onBack = ::back, onDone = ::back) }
+        // Your own key (from Security, the locked banner, Today's Right now and its notifications).
+        page(OwnKeyWords.ROUTE, nav) { com.health.app.ui.security.OwnKeyRoute(onBack = ::back) }
 
         // ---- Insurance claims (under Care; from Today's Right now and their notifications too): the list, and one claim.
         page(com.health.app.ui.claims.ClaimsText.ROUTE, nav) { com.health.app.ui.claims.ClaimsRoute(onBack = ::back, onOpen = ::open) }

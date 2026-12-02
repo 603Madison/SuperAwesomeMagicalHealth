@@ -425,20 +425,24 @@ private class ChangeData(val supplies: List<Supply>, val settings: ContinenceSet
 fun ChangeSheet(onDismiss: () -> Unit) {
     val c = appContainer()
     val fields = shownFields()
+    // Locked with the person's own key: the sheet says so, never a form with no supplies as if there were none.
+    var locked by remember { mutableStateOf<com.health.app.ui.security.KeyLock.Kind?>(null) }
     val data by produceState<ChangeData?>(null) {
         value = attempt {
             coroutineScope {
-                val supplies = async { attempt { c.ui.supplies() }.getOrDefault(emptyList()) }
+                val supplies = async { com.health.app.net.attemptUnlessLocked { c.ui.supplies() }.getOrDefault(emptyList()) }
                 val settings = async { attempt { c.ui.continenceSettings() }.getOrDefault(ContinenceSettings()) }
-                val entries = async { attempt { c.ui.continence(3) }.getOrDefault(emptyList()) }
+                val entries = async { com.health.app.net.attemptUnlessLocked { c.ui.continence(3) }.getOrDefault(emptyList()) }
                 val wearing = async { attempt { c.ui.continenceWearing() }.getOrNull() }
                 ChangeData(supplies.await(), settings.await(), WearText.recentPutOns(entries.await()), wearing.await())
             }
-        }.getOrNull()
+        }.onFailure { locked = com.health.app.ui.security.KeyLock.of(it) }.getOrNull()
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         val d = data
-        if (d == null) Loading()
+        val lock = locked
+        if (lock != null) com.health.app.ui.security.LockedCard(lock, Modifier.padding(16.dp))
+        else if (d == null) Loading()
         else ChangeForm(
             WearText.changeDraft(d.wearing, d.settings, d.supplies, d.recent, System.currentTimeMillis()),
             FormContext(fields, d.settings, d.supplies, d.wearing), d.recent,

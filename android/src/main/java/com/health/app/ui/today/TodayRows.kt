@@ -43,7 +43,17 @@ object TodayRows {
      */
     fun now(items: List<NowItem>, card: HealthAlert? = null): List<NowItem> =
         items.filterNot { card != null && it.kind == NowKind.HEALTH_ALERT && (it.action?.ids?.get("alertId") == card.id || it.id == "alert:${card.id}") }
+            // A locked sign-in: the banner above every page already says so, with the same Unlock.
+            .filterNot { it.id == KEY_LOCKED }
             .sortedByDescending { it.priority }
+
+    /** The Right now item a locked sign-in gets ("This device is waiting for your key"). */
+    const val KEY_LOCKED = "key-locked"
+
+    /** Your day, with what's locked left out ([com.health.api.DayFeed.locked]): yours on a locked device, or a share's. */
+    fun lockedDay(viewing: Boolean): String =
+        if (viewing) "Some of their day is locked with their own key, so it isn't shown here."
+        else "What's locked with your key shows here once this device is unlocked."
 
     /** What the + sheet offers from Right now: the things to log there and then (a change, a dose, energy, voice practice). */
     fun logNow(items: List<NowItem>): List<NowItem> =
@@ -92,7 +102,9 @@ object TodayRows {
             // A newly denied claim: opening it marks it seen, so the item goes.
             NowAction.CLAIM_OPEN -> id(action, "claimId", "id")?.let(com.health.app.ui.claims.ClaimsText::route) ?: com.health.app.ui.claims.ClaimsText.ROUTE
             // A password reset an admin started, or one just done: the person's Security.
-            NowAction.SECURITY_OPEN -> com.health.app.ui.security.SecurityText.ROUTE
+            NowAction.SECURITY_OPEN -> if (item.id == KEY_LOCKED) com.health.app.ui.security.OwnKeyWords.ROUTE else com.health.app.ui.security.SecurityText.ROUTE
+            // A new device asking for the person's own key: Your own key, to approve it or say "Not me".
+            NowAction.KEY_APPROVE -> com.health.app.ui.security.OwnKeyWords.ROUTE
             else -> item.page?.let { InsightLinks.target(it, modules).route }
         }
     }

@@ -45,6 +45,10 @@ data class CareState(
     val data: CareData = CareData(),
     val pending: Set<CarePart> = emptySet(),
     val failed: Set<CarePart> = emptySet(),
+    /** Parts locked with someone's own key (423): their cards say so, never "nothing". */
+    val locked: Set<CarePart> = emptySet(),
+    /** Whose key: this sign-in's, or a share's owner's. */
+    val lockKind: com.health.app.ui.security.KeyLock.Kind? = null,
 ) {
     /** Nothing at all to show yet: the first load, before the day has come (or failed). */
     val starting: Boolean get() = data.day == null && CarePart.DAY in pending
@@ -118,7 +122,7 @@ class CareViewModel(private val c: Container) : ViewModel() {
         _state.update { s ->
             // A new day: yesterday's numbers aren't today's.
             val data = if (s.today == today) s.data else CareData()
-            s.copy(today = today, data = data, pending = parts, failed = s.failed intersect parts)
+            s.copy(today = today, data = data, pending = parts, failed = s.failed intersect parts, locked = s.locked intersect parts)
         }
         job = viewModelScope.launch {
             parts.forEach { part -> launch { loadPart(part, api, today) } }
@@ -151,8 +155,14 @@ class CareViewModel(private val c: Container) : ViewModel() {
         _state.update { s ->
             if (s.today != today) return@update s
             result.fold(
-                onSuccess = { put -> s.copy(data = put(s.data), pending = s.pending - part, failed = s.failed - part) },
-                onFailure = { s.copy(pending = s.pending - part, failed = s.failed + part) },
+                onSuccess = { put -> s.copy(data = put(s.data), pending = s.pending - part, failed = s.failed - part, locked = s.locked - part) },
+                onFailure = { e ->
+                    // Locked with someone's own key isn't a problem to try again: the card says it's locked.
+                    when (val kind = com.health.app.ui.security.KeyLock.of(e)) {
+                        null -> s.copy(pending = s.pending - part, failed = s.failed + part, locked = s.locked - part)
+                        else -> s.copy(pending = s.pending - part, failed = s.failed - part, locked = s.locked + part, lockKind = kind)
+                    }
+                },
             )
         }
     }
