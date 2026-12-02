@@ -408,7 +408,9 @@ server runs. Only this server's key opens it, and the key isn't in it, so keep `
 **daily** or **weekly**, at about 3 in the morning (the server's time), and keeps the last 7 (or
 however many you choose) in `/data/backups`, or in a folder you set: another disk or a mounted
 volume is safer, since a backup on the same disk goes if the disk does. Give the container that
-folder (for example `-v /mnt/backup/health:/backups:Z` and the folder `/backups`). Before each
+folder (for example `-v /mnt/backup/health:/backups:Z` and the folder `/backups`; the server's user
+must be able to write there: `podman unshare chown 1000:1000 /mnt/backup/health`, or
+`sudo chown 1000:1000` with Docker). Before each
 one it checks there's room for it, and makes nothing if there isn't; it writes to a temporary file
 and renames it once it's whole, and it only ever removes its own files (`samh-backup-*.zip`).
 Admin › Security shows when the last one was made, and in plain words why one wasn't. **Back up
