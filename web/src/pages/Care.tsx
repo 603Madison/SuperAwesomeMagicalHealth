@@ -16,7 +16,7 @@ import { LAYOUT_NAV, SENSITIVE, arrange, type DueDose, type Medication, type Sup
 import { useReadOnly, useViewing } from "../lib/viewing";
 import { FEATURES } from "../components/features";
 import { ArrangeButton, ArrangePanel } from "../components/Arrange";
-import { useLogged } from "../components/LogSheet";
+import { useLogged } from "../components/logStore";
 import { Button, Card, Empty, ErrorNotice, Spinner, errorToast, useLoad } from "../components/ui";
 import { markedToast } from "../components/doseUndo";
 import {

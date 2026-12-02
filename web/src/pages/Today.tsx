@@ -4,16 +4,14 @@ import {
   Bell, CalendarClock, ChevronDown, ChevronRight, CircleDot, HeartPulse, Layers, Mic, MoonStar, Phone, Pill, Receipt, RefreshCw, Salad, Sparkles, Thermometer, Timer, Watch, Wind,
   type LucideIcon,
 } from "lucide-react";
-import { FirstRunPrompt } from "./Conditions";
 import { useModules } from "../App";
-import { QuickChange } from "./Wearing";
-import { useDigestRow } from "./CareLines";
+import { useDigestRow } from "./DigestRow";
 import { api } from "../lib/api";
 import { ALERT_LEVEL_TEXT } from "../lib/alerts";
 import { useAlertBadge } from "../lib/alertBadge";
 import { F, useFields } from "../lib/fields";
 import { dayLabel, dayOf, dayZone, hm, num, today as todayDate, useDayPicker } from "../lib/format";
-import { NAMES } from "../lib/nav";
+import { NAMES, playPath } from "../lib/nav";
 import { useSession } from "../lib/session";
 import {
   actionIds, clockTime, dotOf, fightingSomething, forYou, knownAction, leadAlert, leadFromFeed, nextTrip, nowLine, rightNow, scoreSentence, trainingMinutes,
@@ -22,15 +20,19 @@ import {
 import { LAYOUT_TODAY, arrange, type DaySummary, type NowItem, type Score, type TimelineItem, type TodaySection } from "../lib/types";
 import { useReadOnly, useViewing } from "../lib/viewing";
 import { useScreenLayout } from "../lib/layout";
-import { Meter } from "../components/charts";
+import { Meter } from "../components/Meter";
 import { Button, CountBadge, Modal, Spinner, ErrorNotice, errorToast, toast, useLoad } from "../components/ui";
 import { markedToast } from "../components/doseUndo";
 import { ArrangeButton, ArrangePanel, type Section } from "../components/Arrange";
 import { InsightRow, pagePath, usePageOpens } from "../components/Insights";
-import { WorkoutDialog } from "../components/LogDialogs";
-import { QuickCheckDialog } from "./EnergyFocus";
-import { useLogged } from "../components/LogSheet";
-import { playPath } from "./Meditation";
+import { useLogged } from "../components/logStore";
+import { Optional, lazyPage } from "../components/LazyPage";
+
+// What Today opens only now and then (the first-run prompt, a change, a check, a workout) loads when it's opened.
+const FirstRunPrompt = lazyPage(() => import("./Conditions"), "FirstRunPrompt");
+const QuickChange = lazyPage(() => import("./Wearing"), "QuickChange");
+const QuickCheckDialog = lazyPage(() => import("./EnergyFocus"), "QuickCheckDialog");
+const WorkoutDialog = lazyPage(() => import("../components/LogDialogs"), "WorkoutDialog");
 
 /*
  * Today, top to bottom: the health alert that's still active, when there is one (always first, never
@@ -211,7 +213,7 @@ export function Today() {
         </div>
       </header>
 
-      {showFirstRun && isToday && <FirstRunPrompt onDismiss={() => { try { localStorage.setItem("samh.firstRun.skip", "1"); } catch { /* fine */ } setSkipFirstRun(true); }} />}
+      {showFirstRun && isToday && <Optional><FirstRunPrompt onDismiss={() => { try { localStorage.setItem("samh.firstRun.skip", "1"); } catch { /* fine */ } setSkipFirstRun(true); }} /></Optional>}
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && loading && <div className="center-pad"><Spinner size={28} /></div>}
       {(data || feed.data) && (
@@ -225,9 +227,11 @@ export function Today() {
       {arranging && <ArrangePanel screen={LAYOUT_TODAY} title="Today" items={offered} onClose={() => setArranging(false)}
         intro="Move what matters most to the top, and hide what you don't use. A health alert always comes first." />}
       {score && <ScoreDialog title={score.title} score={score.score} onClose={() => setScore(null)} />}
-      {changing && <QuickChange onClose={() => setChanging(false)} onSaved={changed} />}
-      {checking && <QuickCheckDialog onClose={() => setChecking(false)} onSaved={changed} />}
-      {editing && <WorkoutDialog workout={editing} onClose={() => setWorkout(null)} onSaved={changed} />}
+      <Optional>
+        {changing && <QuickChange onClose={() => setChanging(false)} onSaved={changed} />}
+        {checking && <QuickCheckDialog onClose={() => setChecking(false)} onSaved={changed} />}
+        {editing && <WorkoutDialog workout={editing} onClose={() => setWorkout(null)} onSaved={changed} />}
+      </Optional>
     </div>
   );
 }

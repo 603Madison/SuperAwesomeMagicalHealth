@@ -5,56 +5,63 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { Eye, Users } from "lucide-react";
 import { useAlertBadgeUpdates } from "./lib/alertBadge";
 import { Sidebar, TabBar } from "./components/Navigation";
-import { Conditions } from "./pages/Conditions";
-import { ContinenceSettingsPage } from "./pages/Continence";
-import { CycleSettingsPage } from "./pages/Cycle";
-import { Supplies } from "./pages/Supplies";
-import { CalmMode, Neuro } from "./pages/Neuro";
-import { Transition } from "./pages/Transition";
-import { VoicePage } from "./pages/Voice";
-import { Photos } from "./pages/Photos";
-import { Assistant, AssistantSent } from "./pages/Assistant";
 import type { Module } from "./lib/types";
-import { Mind } from "./pages/Mind";
-import { Cycle } from "./pages/Cycle";
-import { Continence } from "./pages/Continence";
-import { Meds } from "./pages/Meds";
 import { session, useSession } from "./lib/session";
 import { startViewing, useViewing } from "./lib/viewing";
 import { api } from "./lib/api";
 import { Button, Menu, Spinner, Toasts, useLoad } from "./components/ui";
-import { Login } from "./pages/Login";
-import { ChoosePassword } from "./pages/ChoosePassword";
-import { TwoFactorRequired } from "./pages/TwoFactorRequired";
-import { Claim, Claims } from "./pages/Claims";
 import { FirstNotice } from "./components/FirstNotice";
-import { ConnectApp } from "./pages/ConnectApp";
-import { WatchSetup } from "./pages/WatchSetup";
+import { PageLoad, lazyPage } from "./components/LazyPage";
+// Today is where the app opens, so it comes with the first load; every other page is its own
+// chunk, fetched the first time it's opened (components/LazyPage.tsx).
 import { Today } from "./pages/Today";
-import { Food } from "./pages/Food";
-import { Shopping } from "./pages/Shopping";
-import { Body } from "./pages/Body";
-import { BodyDetail } from "./pages/BodyDetail";
-import { Weight } from "./pages/Weight";
-import { Care } from "./pages/Care";
-import { You } from "./pages/You";
-import { Devices } from "./pages/Devices";
-import { Settings } from "./pages/Settings";
-import { Admin } from "./pages/Admin";
-import { Vitals } from "./pages/Vitals";
-import { Habits } from "./pages/Habits";
-import { Symptoms } from "./pages/Symptoms";
-import { Hormones } from "./pages/Hormones";
-import { Appointments } from "./pages/Appointments";
-import { Reports } from "./pages/Reports";
-import { DigestPage } from "./pages/Digest";
-import { Compare } from "./pages/Compare";
-import { Alerts } from "./pages/Alerts";
-import { Records } from "./pages/Records";
-import { MeditationPage } from "./pages/Meditation";
-import { MeditationPlayer } from "./pages/MeditationPlayer";
-import { LogHost } from "./components/LogSheet";
+import { LogHost } from "./components/LogHost";
 import { MOVED, movedTo } from "./lib/nav";
+
+const Conditions = lazyPage(() => import("./pages/Conditions"), "Conditions");
+const Continence = lazyPage(() => import("./pages/Continence"), "Continence");
+const ContinenceSettingsPage = lazyPage(() => import("./pages/Continence"), "ContinenceSettingsPage");
+const Cycle = lazyPage(() => import("./pages/Cycle"), "Cycle");
+const CycleSettingsPage = lazyPage(() => import("./pages/Cycle"), "CycleSettingsPage");
+const Supplies = lazyPage(() => import("./pages/Supplies"), "Supplies");
+const CalmMode = lazyPage(() => import("./pages/Neuro"), "CalmMode");
+const Neuro = lazyPage(() => import("./pages/Neuro"), "Neuro");
+const Transition = lazyPage(() => import("./pages/Transition"), "Transition");
+const VoicePage = lazyPage(() => import("./pages/Voice"), "VoicePage");
+const Photos = lazyPage(() => import("./pages/Photos"), "Photos");
+const Assistant = lazyPage(() => import("./pages/Assistant"), "Assistant");
+const AssistantSent = lazyPage(() => import("./pages/Assistant"), "AssistantSent");
+const Mind = lazyPage(() => import("./pages/Mind"), "Mind");
+const Meds = lazyPage(() => import("./pages/Meds"), "Meds");
+const Login = lazyPage(() => import("./pages/Login"), "Login");
+const ChoosePassword = lazyPage(() => import("./pages/ChoosePassword"), "ChoosePassword");
+const TwoFactorRequired = lazyPage(() => import("./pages/TwoFactorRequired"), "TwoFactorRequired");
+const Claims = lazyPage(() => import("./pages/Claims"), "Claims");
+const Claim = lazyPage(() => import("./pages/Claims"), "Claim");
+const ConnectApp = lazyPage(() => import("./pages/ConnectApp"), "ConnectApp");
+const WatchSetup = lazyPage(() => import("./pages/WatchSetup"), "WatchSetup");
+const Food = lazyPage(() => import("./pages/Food"), "Food");
+const Shopping = lazyPage(() => import("./pages/Shopping"), "Shopping");
+const Body = lazyPage(() => import("./pages/Body"), "Body");
+const BodyDetail = lazyPage(() => import("./pages/BodyDetail"), "BodyDetail");
+const Weight = lazyPage(() => import("./pages/Weight"), "Weight");
+const Care = lazyPage(() => import("./pages/Care"), "Care");
+const You = lazyPage(() => import("./pages/You"), "You");
+const Devices = lazyPage(() => import("./pages/Devices"), "Devices");
+const Settings = lazyPage(() => import("./pages/Settings"), "Settings");
+const Admin = lazyPage(() => import("./pages/Admin"), "Admin");
+const Vitals = lazyPage(() => import("./pages/Vitals"), "Vitals");
+const Habits = lazyPage(() => import("./pages/Habits"), "Habits");
+const Symptoms = lazyPage(() => import("./pages/Symptoms"), "Symptoms");
+const Hormones = lazyPage(() => import("./pages/Hormones"), "Hormones");
+const Appointments = lazyPage(() => import("./pages/Appointments"), "Appointments");
+const Reports = lazyPage(() => import("./pages/Reports"), "Reports");
+const DigestPage = lazyPage(() => import("./pages/Digest"), "DigestPage");
+const Compare = lazyPage(() => import("./pages/Compare"), "Compare");
+const Alerts = lazyPage(() => import("./pages/Alerts"), "Alerts");
+const Records = lazyPage(() => import("./pages/Records"), "Records");
+const MeditationPage = lazyPage(() => import("./pages/Meditation"), "MeditationPage");
+const MeditationPlayer = lazyPage(() => import("./pages/MeditationPlayer"), "MeditationPlayer");
 
 export function App() {
   useEffect(() => { void session.start(); }, []);
@@ -67,6 +74,15 @@ export function App() {
 }
 
 function Root() {
+  // The pages that fill the screen load like any other, with the splash's calm spinner meanwhile.
+  return (
+    <PageLoad full>
+      <Screen />
+    </PageLoad>
+  );
+}
+
+function Screen() {
   const loading = useSession((s) => s.loading);
   const user = useSession((s) => s.user);
   const setupRequired = useSession((s) => s.setupRequired);
@@ -123,6 +139,8 @@ function Shell() {
         {viewing && <ViewingBanner />}
         {/* The first-run notice, once, until "Got it". */}
         <FirstNotice />
+        {/* A page not loaded yet: the sidebar and tabs stay, with a quiet spinner where the page goes. */}
+        <PageLoad>
         {/* A new key when whose data shows changes, so every page loads afresh for that person. */}
         <Routes key={viewing?.ownerId ?? "mine"}>
           <Route path="/" element={<Today />} />
@@ -177,6 +195,7 @@ function Shell() {
           {MOVED.map((path) => <Route key={path} path={path} element={<Moved />} />)}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </PageLoad>
       </main>
       <TabBar />
       <LogHost />

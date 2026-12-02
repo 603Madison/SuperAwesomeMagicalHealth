@@ -21,7 +21,7 @@ import { ChipPicker, OneOf, ScaleRow, WordList } from "../components/FieldKit";
 import { INSIGHT_ICONS } from "../components/LogDialogs";
 import { useAiAvailable } from "./Assistant";
 import { EnergyFocusSection, SocialBatteryCard } from "./EnergyFocus";
-import { useLogged } from "../components/LogSheet";
+import { useLogged } from "../components/logStore";
 
 /*
  * Autism and ADHD, for anyone autistic or ADHD, diagnosed or not. Experiences, not symptoms:

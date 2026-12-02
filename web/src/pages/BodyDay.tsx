@@ -14,7 +14,7 @@ import { useSession } from "../lib/session";
 import { clockTime, hourTicks } from "../lib/today";
 import { layoutKey, type RecentReadings, type SleepSession } from "../lib/types";
 import { Hypnogram, TimeChart, type TimeAxis } from "../components/charts";
-import { useLogged } from "../components/LogSheet";
+import { useLogged } from "../components/logStore";
 import { Button, Card, CardCover, Empty, ErrorNotice, Spinner, useLoad } from "../components/ui";
 import { useArrange, type Section } from "../components/Arrange";
 import { BodyFrame, DeviceFilter, useReadingDevices } from "./Body";
