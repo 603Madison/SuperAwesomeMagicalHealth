@@ -521,6 +521,9 @@ around the proxy and claim any address in its headers.
 | `SAMH_USDA_API_KEY` | USDA FoodData Central's key (free, from api.data.gov/signup): food search and barcodes |
 | `SAMH_USDA_FOODS` | `false`: don't ask USDA FoodData Central |
 | `SAMH_FOOD_DATABASE` | `true`: also ask Open Food Facts when USDA doesn't know a food (off for new servers) |
+| `SAMH_EPIC_CLIENT_ID`, `SAMH_EPIC_CLIENT_SECRET` | Medical records from Epic portals (a client ID turns it on; the secret is optional) |
+| `SAMH_ATHENA_CLIENT_ID`, `SAMH_ATHENA_CLIENT_SECRET` | The same, for athenahealth |
+| `SAMH_ANTHEM_CLIENT_ID`, `SAMH_ANTHEM_CLIENT_SECRET`, `SAMH_ANTHEM_FHIR_URL` | Anthem claims: its app, and the address of its Patient Access API (the sandbox's or production's, `https://`) |
 
 Settings given here win at every start; the rest are on the Admin page.
 
@@ -548,6 +551,13 @@ Settings given here win at every start; the rest are on the Admin page.
   watch's `GARMIN/Activity` folder or exported from Garmin Connect).
 - **Anything else**: make an **upload key** on the Devices page and `POST /api/ingest` (see
   [docs/API.md](docs/API.md)). A key can only send data in.
+- **Medical records** (You › Medical records): each person can connect their own patient portals
+  on **Epic** (MyChart) and **athenahealth**, and their **Anthem** insurance claims, read-only.
+  Labs land in Labs; claims in Care › Claims, where a new denial is a Right now item. They're
+  sealed on the server, never shared and never offered to AI. The admin registers an app with each
+  system once (Admin › Medical records shows the redirect URI and JWK Set URL to give them, or use
+  the `SAMH_EPIC_…`, `SAMH_ATHENA_…` and `SAMH_ANTHEM_…` settings below); [docs/API.md](docs/API.md)
+  › Medical records has the details.
 
 ## The AI assistant (optional, off unless turned on)
 

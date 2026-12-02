@@ -90,7 +90,7 @@ fun Application.module(services: Services) {
         bodyLimit { call -> bodyLimitFor(call.request.path()) }
     }
     if (services.config.trustProxy) install(XForwardedHeaders)
-    // Only HTTPS, before anything else reads the request (security/Transport.kt).
+    // HTTPS only (noted, or sent to HTTPS and refused once it's on), before anything else reads the request (security/Transport.kt).
     httpsOnly(services)
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
