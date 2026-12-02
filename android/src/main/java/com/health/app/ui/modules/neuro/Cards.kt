@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -178,7 +179,7 @@ private fun CardEditor(card: CommunicationCard, onDismiss: () -> Unit, onSave: (
 @Composable
 fun FullScreenCards(cards: List<CommunicationCard>, start: Int, onClose: () -> Unit) {
     if (cards.isEmpty()) return
-    var index by remember { mutableStateOf(start.coerceIn(0, cards.lastIndex)) }
+    var index by remember { mutableIntStateOf(start.coerceIn(0, cards.lastIndex)) }
     val view = LocalView.current
     DisposableEffect(Unit) {
         val before = view.keepScreenOn

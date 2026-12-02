@@ -22,8 +22,6 @@ private suspend fun <T> ServerApi.put(path: String, body: T, serializer: KSerial
 
 suspend fun ServerApi.transitionOverview(): TransitionOverview = get("${base()}/api/transition", TransitionOverview.serializer())
 
-suspend fun ServerApi.transitionProfile(): TransitionProfile = get("${base()}/api/transition/profile", TransitionProfile.serializer())
-
 suspend fun ServerApi.saveTransitionProfile(profile: TransitionProfile): TransitionProfile =
     put("/api/transition/profile", profile, TransitionProfile.serializer())
 
@@ -52,12 +50,7 @@ suspend fun ServerApi.deleteBodyChange(id: String) = delete("/api/transition/cha
 
 // ---- Voice, hair removal, moments ----
 
-suspend fun ServerApi.voiceSessions(days: Int = 180): List<VoiceSession> =
-    get("${base()}/api/transition/voice?days=$days", ListSerializer(VoiceSession.serializer()))
-
 suspend fun ServerApi.addVoiceSession(session: VoiceSession): VoiceSession = post("/api/transition/voice", session, VoiceSession.serializer())
-
-suspend fun ServerApi.deleteVoiceSession(id: String) = delete("/api/transition/voice/${enc(id)}")
 
 suspend fun ServerApi.hairRemoval(days: Int = 365): List<HairRemovalSession> =
     get("${base()}/api/transition/hair-removal?days=$days", ListSerializer(HairRemovalSession.serializer()))
@@ -65,11 +58,7 @@ suspend fun ServerApi.hairRemoval(days: Int = 365): List<HairRemovalSession> =
 suspend fun ServerApi.addHairRemoval(session: HairRemovalSession): HairRemovalSession =
     post("/api/transition/hair-removal", session, HairRemovalSession.serializer())
 
-suspend fun ServerApi.deleteHairRemoval(id: String) = delete("/api/transition/hair-removal/${enc(id)}")
-
 suspend fun ServerApi.genderMoments(days: Int = 90): List<GenderMoment> =
     get("${base()}/api/transition/moments?days=$days", ListSerializer(GenderMoment.serializer()))
 
 suspend fun ServerApi.addGenderMoment(moment: GenderMoment): GenderMoment = post("/api/transition/moments", moment, GenderMoment.serializer())
-
-suspend fun ServerApi.deleteGenderMoment(id: String) = delete("/api/transition/moments/${enc(id)}")

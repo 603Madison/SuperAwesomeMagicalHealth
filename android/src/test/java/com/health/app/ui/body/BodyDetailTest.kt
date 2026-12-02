@@ -133,10 +133,10 @@ class BodyDetailTest {
         val heart = BodyDetail.page("heart", BodyDetailState(BodySpan.YEAR, trends = Trends(days.first().date, days.last().date, days.map { it.copy(restingHeartRate = 52.0) })), ctx)
         assertEquals(53, heart.chart!!.lines.single().size)
         // A tighter scale than the 24 hours' for a day's resting heart rate.
-        assertTrue(heart.chart!!.scale.high - heart.chart!!.scale.low <= 12.0)
-        assertEquals(7 * 86_400_000L, page.chart!!.bucket)
+        assertTrue(heart.chart.scale.high - heart.chart.scale.low <= 12.0)
+        assertEquals(7 * 86_400_000L, page.chart.bucket)
         // Each month marked once on its axis.
-        assertTrue(page.chart!!.axis.ticks.size in 12..13)
+        assertTrue(page.chart.axis.ticks.size in 12..13)
     }
 
     @Test
@@ -144,7 +144,7 @@ class BodyDetailTest {
         val trends = week { i, d -> d.copy(readiness = 70 + i, sleepScore = 80, activityScore = 90 - i) }
         val page = BodyDetail.page("scores", BodyDetailState(BodySpan.WEEK, trends = trends), ctx)
         assertEquals(3, page.chart!!.lines.size)
-        assertEquals(listOf("Readiness", "Sleep", "Activity"), page.chart!!.names)
+        assertEquals(listOf("Readiness", "Sleep", "Activity"), page.chart.names)
         assertEquals(listOf("Readiness" to "73", "Sleep" to "80", "Activity" to "87"), page.stats.map { it.label to it.value })
         assertEquals("Readiness 76", page.rows.first().value)
         assertEquals("Sleep 80 · Activity 84", page.rows.first().note)
@@ -247,7 +247,7 @@ class BodyDetailTest {
         assertEquals("${t(start)} – ${t(end)} · deep 1h 20m · REM 1h 40m · light 4h 10m · awake 20m", row.note)
         assertEquals(start, row.night!!.start)
         assertTrue(page.chart!!.bars)
-        assertEquals(7.5, page.chart!!.reference!!, 0.01)
+        assertEquals(7.5, page.chart.reference!!, 0.01)
     }
 
     @Test

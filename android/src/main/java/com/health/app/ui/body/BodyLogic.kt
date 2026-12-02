@@ -151,7 +151,7 @@ object BodyText {
         var pending: String? = null
         ids.forEach { id ->
             if (id in TILES) {
-                if (pending == null) pending = id else { rows += listOf(pending!!, id); pending = null }
+                if (pending == null) pending = id else { rows += listOf(pending, id); pending = null }
             } else {
                 pending?.let { rows += listOf(it); pending = null }
                 rows += listOf(id)
@@ -160,7 +160,4 @@ object BodyText {
         pending?.let { rows += listOf(it) }
         return rows
     }
-
-    /** The unit Body says a metric's average in, for its tile. */
-    fun metricOf(id: String): Metric? = Recent.metrics(id).firstOrNull()
 }

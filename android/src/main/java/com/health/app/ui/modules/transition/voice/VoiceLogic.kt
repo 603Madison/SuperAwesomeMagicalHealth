@@ -193,8 +193,8 @@ object VoicePlans {
         VoiceGoal.LIGHTER -> {
             val already = baselineHz != null && baselineHz >= 180
             Suggestion(
-                lowHz = if (already) round5(VoiceScale.shift(baselineHz!!, -2.0)) else 165.0,
-                highHz = if (already) round5(VoiceScale.shift(baselineHz!!, 3.0)) else 220.0,
+                lowHz = if (already) round5(VoiceScale.shift(baselineHz, -2.0)) else 165.0,
+                highHz = if (already) round5(VoiceScale.shift(baselineHz, 3.0)) else 220.0,
                 resonance = ((baselineResonance ?: 45.0) + 15).coerceIn(60.0, 80.0).roundToInt().toDouble(),
                 why = if (already) "Around where your voice already sits, reaching a little higher." else "A range many people start from for a lighter, brighter voice.",
             )
@@ -202,8 +202,8 @@ object VoicePlans {
         VoiceGoal.DEEPER -> {
             val already = baselineHz != null && baselineHz <= 125
             Suggestion(
-                lowHz = if (already) round5(VoiceScale.shift(baselineHz!!, -3.0)) else 100.0,
-                highHz = if (already) round5(VoiceScale.shift(baselineHz!!, 2.0)) else 140.0,
+                lowHz = if (already) round5(VoiceScale.shift(baselineHz, -3.0)) else 100.0,
+                highHz = if (already) round5(VoiceScale.shift(baselineHz, 2.0)) else 140.0,
                 resonance = ((baselineResonance ?: 55.0) - 15).coerceIn(15.0, 40.0).roundToInt().toDouble(),
                 why = if (already) "Around where your voice already sits, reaching a little lower." else "A range many people start from for a deeper, fuller voice.",
             )

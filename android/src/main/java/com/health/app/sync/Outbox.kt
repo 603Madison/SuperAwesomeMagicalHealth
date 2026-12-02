@@ -42,12 +42,6 @@ class AccountFolders(private val root: File) {
     fun clear(account: String) {
         of(account).deleteRecursively()
     }
-
-    /** Forgets everything waiting, every account's. */
-    @Synchronized
-    fun clearAll() {
-        root.listFiles()?.forEach { it.deleteRecursively() }
-    }
 }
 
 /**

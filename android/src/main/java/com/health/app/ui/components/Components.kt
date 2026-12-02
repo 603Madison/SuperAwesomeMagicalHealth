@@ -455,34 +455,9 @@ fun ValueRow(title: String, value: String, modifier: Modifier = Modifier, subtit
     }
 }
 
-/** A label/value row for detail cards. */
-@Composable
-fun DetailRow(label: String, value: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
-    }
-}
-
 @Composable
 fun Hint(text: String, modifier: Modifier = Modifier) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
-
-/** ‹ Today › — moves a day at a time, never into the future. */
-@Composable
-fun DateBar(label: String, onPrevious: () -> Unit, onNext: (() -> Unit)?, modifier: Modifier = Modifier, onLabel: (() -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        IconButton(onClick = onPrevious) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Day before") }
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.clip(RoundedCornerShape(50)).then(if (onLabel != null) Modifier.clickable(onClick = onLabel) else Modifier),
-        ) {
-            Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
-        }
-        IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Day after") }
-    }
-}
 
 /** A centred spinner for a page that's loading. */
 @Composable

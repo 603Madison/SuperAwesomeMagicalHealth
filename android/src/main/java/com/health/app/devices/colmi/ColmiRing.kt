@@ -168,7 +168,7 @@ class ColmiRing(private val gatt: GattConnection) {
     }
 
     private fun drain(channel: ReceiveChannel<Notification>) {
-        while (channel.tryReceive().isSuccess) Unit
+        while (channel.tryReceive().isSuccess) continue
     }
 
     private companion object {

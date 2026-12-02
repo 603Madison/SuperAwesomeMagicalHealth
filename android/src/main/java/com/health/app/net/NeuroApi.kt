@@ -52,9 +52,6 @@ suspend fun ServerApi.saveEnergyDay(day: EnergyDay): EnergyDay = put("/api/neuro
 
 // ---- Energy and focus: quick check-ins, and the person's own patterns from them ----
 
-suspend fun ServerApi.energyChecks(days: Int = 30): List<EnergyCheck> =
-    get("${base()}/api/neuro/checks?days=$days", ListSerializer(EnergyCheck.serializer()))
-
 suspend fun ServerApi.addEnergyCheck(check: EnergyCheck): EnergyCheck = post("/api/neuro/checks", check, EnergyCheck.serializer())
 
 suspend fun ServerApi.deleteEnergyCheck(id: String) = delete("/api/neuro/checks/${enc(id)}")
@@ -71,8 +68,6 @@ suspend fun ServerApi.neuroCheckIns(days: Int = 30): List<NeuroCheckIn> =
 
 suspend fun ServerApi.addNeuroCheckIn(checkIn: NeuroCheckIn): NeuroCheckIn = post("/api/neuro/check-ins", checkIn, NeuroCheckIn.serializer())
 
-suspend fun ServerApi.deleteNeuroCheckIn(id: String) = delete("/api/neuro/check-ins/${enc(id)}")
-
 // ---- Focus ----
 
 suspend fun ServerApi.focusSessions(days: Int = 30): List<FocusSession> =
@@ -81,8 +76,6 @@ suspend fun ServerApi.focusSessions(days: Int = 30): List<FocusSession> =
 suspend fun ServerApi.saveFocus(session: FocusSession): FocusSession = session.id?.let { id ->
     put("/api/neuro/focus/${enc(id)}", session, FocusSession.serializer())
 } ?: post("/api/neuro/focus", session, FocusSession.serializer())
-
-suspend fun ServerApi.deleteFocus(id: String) = delete("/api/neuro/focus/${enc(id)}")
 
 // ---- Routines ----
 

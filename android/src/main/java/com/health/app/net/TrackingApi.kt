@@ -52,8 +52,6 @@ suspend fun ServerApi.updateDrink(drink: Drink): Drink = put("/api/drinks/${enc(
 
 suspend fun ServerApi.deleteDrink(id: String) = delete("/api/drinks/${enc(id)}")
 
-suspend fun ServerApi.drinksSummary(days: Int): DrinksSummary = get("${base()}/api/drinks/summary?days=$days", DrinksSummary.serializer())
-
 // ---- Symptoms and migraines ----
 
 suspend fun ServerApi.symptoms(days: Int): List<SymptomEntry> =
@@ -94,6 +92,3 @@ suspend fun ServerApi.habitsToday(date: String? = null): List<HabitStatus> =
 
 /** Sets a habit's count for a day (0 clears it). */
 suspend fun ServerApi.tickHabit(id: String, tick: HabitTick): HabitTick = put("/api/habits/${enc(id)}/ticks", tick, HabitTick.serializer())
-
-suspend fun ServerApi.habitHistory(id: String, days: Int): List<HabitTick> =
-    get("${base()}/api/habits/${enc(id)}/history?days=$days", ListSerializer(HabitTick.serializer()))

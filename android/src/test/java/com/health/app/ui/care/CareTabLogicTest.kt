@@ -261,12 +261,12 @@ class CareTabLogicTest {
     fun `bladder and bowel shows what's on with Change, the week, today's counts and supplies`() {
         val c = card(CareArea.CONTINENCE)
         assertEquals("Wearing Night briefs", c.now!!.title)
-        assertEquals("Dry so far · on since 6:40 (7 h)", c.now!!.detail)
-        assertEquals(CareActionKind.CHANGE, c.now!!.action?.kind)
+        assertEquals("Dry so far · on since 6:40 (7 h)", c.now.detail)
+        assertEquals(CareActionKind.CHANGE, c.now.action?.kind)
         assertEquals(7, c.week!!.size)
-        assertTrue(c.week!!.last().today)
-        assertEquals(5, c.week!!.last().trips)
-        assertEquals(1, c.week!!.sumOf { it.leaks })
+        assertTrue(c.week.last().today)
+        assertEquals(5, c.week.last().trips)
+        assertEquals(1, c.week.sumOf { it.leaks })
         assertEquals(listOf("5 trips today, no leaks · 1 leak this week, down from 4", "Night briefs: 14 left · about a week"), c.lines)
         // The change reminder is within the next few hours, so the card comes first.
         assertEquals(at(today, 14, 40), c.dueAt)
@@ -281,7 +281,7 @@ class CareTabLogicTest {
         assertEquals(1, plain.lines.size)
         val off = card(CareArea.CONTINENCE, data.copy(wearing = ContinenceWearing(since = at(today, 12), nothingOn = true)))
         assertEquals("Nothing on for now", off.now!!.title)
-        assertEquals(CareActionKind.PUT_ON, off.now!!.action?.kind)
+        assertEquals(CareActionKind.PUT_ON, off.now.action?.kind)
         assertNull(off.dueAt)
     }
 
@@ -336,8 +336,8 @@ class CareTabLogicTest {
     fun `transition shows voice practice with Start, then measurements, photos and what's coming`() {
         val c = card(CareArea.TRANSITION)
         assertEquals("Voice practice", c.now!!.title)
-        assertEquals("4 days in a row · 10 minutes today", c.now!!.detail)
-        assertEquals("transition/voice-lesson?id=l3", c.now!!.action?.route)
+        assertEquals("4 days in a row · 10 minutes today", c.now.detail)
+        assertEquals("transition/voice-lesson?id=l3", c.now.action?.route)
         assertEquals(listOf("Measurements last taken 3 Nov · 12 photos · coming up: Name change"), c.lines)
         // Practised today: the reminder isn't due.
         assertNull(c.dueAt)

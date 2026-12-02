@@ -1,6 +1,7 @@
 package com.health.app.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
@@ -12,7 +13,6 @@ import androidx.compose.material.icons.rounded.Egg
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.DirectionsBike
 import androidx.compose.material.icons.rounded.DownhillSkiing
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
@@ -71,7 +71,7 @@ object AppIcons {
     fun workout(type: WorkoutType): ImageVector = when (type) {
         WorkoutType.WALK -> Icons.AutoMirrored.Rounded.DirectionsWalk
         WorkoutType.RUN -> Icons.AutoMirrored.Rounded.DirectionsRun
-        WorkoutType.CYCLE -> Icons.Rounded.DirectionsBike
+        WorkoutType.CYCLE -> Icons.AutoMirrored.Rounded.DirectionsBike
         WorkoutType.SWIM -> Icons.Rounded.Pool
         WorkoutType.STRENGTH -> Icons.Rounded.FitnessCenter
         WorkoutType.HIIT -> Icons.Rounded.Bolt

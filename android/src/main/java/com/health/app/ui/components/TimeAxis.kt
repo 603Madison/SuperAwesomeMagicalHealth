@@ -89,8 +89,8 @@ data class ChartScale(val low: Double, val high: Double, val step: Double) {
         fun nice(min: Double, max: Double, bottom: Double? = null, top: Double? = null): ChartScale {
             val fixedLow = bottom != null && bottom <= min
             val fixedHigh = top != null && top >= max
-            var lo = if (fixedLow) bottom!! else min
-            var hi = if (fixedHigh) top!! else max
+            var lo = if (fixedLow) bottom else min
+            var hi = if (fixedHigh) top else max
             if (hi - lo < 1e-9) {
                 // One value (or none but a floor): a little room around it.
                 val room = if (abs(lo) >= 10) 5.0 else 1.0

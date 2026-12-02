@@ -433,9 +433,6 @@ fun QuickButtons(onLog: (ContinenceKind) -> Unit, kinds: List<ContinenceKind> = 
     }
 }
 
-/** "Urgency strong · 250 ml", "Small · cough, sneeze", "Type 4". */
-fun entryDetail(e: ContinenceEntry): String = ContinenceText.detail(e)
-
 /**
  * Today: the counts, then what happened, newest first ([rows]). Each product worn is one row (its
  * name, how it was when it came off, and what went on next) with the accidents while it was on

@@ -205,9 +205,4 @@ class DevicesViewModel(private val c: Container) : ViewModel() {
                 .onFailure { c.tell(it.message ?: "Couldn't forget it") }
         }
     }
-
-    fun pairRing(address: String, name: String) {
-        c.colmi.pair(address, name)
-        c.syncNow(ColmiConduit.ID)
-    }
 }
