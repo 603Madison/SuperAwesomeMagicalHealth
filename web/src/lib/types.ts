@@ -28,6 +28,8 @@ export interface User {
   twoFactorSetupDue?: boolean;
   /** Admin › People only: where the latest reset an admin started stands (never the link). */
   reset?: PasswordResetStatus;
+  /** Their data is locked with their own key (single sign-on accounts; Admin › People sees only this). */
+  ownKey?: boolean;
 }
 
 // ---- Password resets (Security.kt): an admin starts one, the person finishes it at /reset ----
@@ -135,6 +137,12 @@ export interface Me {
   /** Show the first-run notice; "Got it" is POST /api/security/disclaimer. */
   showDisclaimer?: boolean;
   twoFactorSetupRequired?: boolean;
+  /** Their own key (OwnKeyStatus); OFF for everyone who hasn't turned it on. */
+  ownKey?: OwnKeyState;
+  /** This sign-in doesn't have their key yet: sealed areas show OWN_KEY_LOCKED (GET /api/keys for more). */
+  locked?: boolean;
+  /** Offer "Lock my data with my own key" after the first-run notice, once (POST /api/keys/offer puts it away). */
+  offerOwnKey?: boolean;
 }
 
 export type SignInMethod = "PASSWORD" | "TWO_FACTOR" | "RECOVERY_CODE" | "SSO" | "ORCHESTRATOR" | "APP_APPROVAL";
@@ -236,7 +244,7 @@ export interface SignedOut {
 export type AccessKind =
   | "SIGN_IN" | "SIGN_IN_FAILED" | "SIGN_OUT" | "KEY_MADE" | "TWO_FACTOR_ON" | "TWO_FACTOR_OFF" | "RECOVERY_CODES_MADE"
   | "RECOVERY_CODE_USED" | "PASSWORD_CHANGED" | "SHARE_VIEWED" | "CONNECTOR_USED" | "RECORDS_SYNCED" | "EXPORT" | "REPORT"
-  | "DATA_PATH_CHANGED" | "OTHER";
+  | "DATA_PATH_CHANGED" | "OWN_KEY_ON" | "OWN_KEY_OFF" | "DEVICE_APPROVED" | "RECOVERY_KEY_USED" | "KEY_WRAPPED" | "OTHER";
 
 export interface AccessEvent {
   id: string;
@@ -2068,6 +2076,14 @@ export interface Share {
   modules: Module[];
   createdAt: number;
   lastViewedAt?: number;
+  /** The owner's data is locked with their own key. */
+  ownerKey?: boolean;
+  /** The viewer has their own key on (needed to see an owner's sealed data when ownerKey). */
+  viewerKey?: boolean;
+  /** Whether the viewer sees the owner's sealed parts (always, unless ownerKey without a key sealed to the viewer's). */
+  sealedShared?: boolean;
+  /** A plain note for both when sealedShared is false. */
+  keyNote?: string;
 }
 
 export interface Shares {
@@ -3400,7 +3416,9 @@ export type NowActionKey =
   /** Opens a claim (GET /api/claims/{claimId}, which marks it seen) (ids: claimId). */
   | "claim.open"
   /** Opens Security (two-factor, sign-ins, access history). */
-  | "security.open";
+  | "security.open"
+  /** Opens a sign-in waiting for the person's own key, to approve or turn away (ids: requestId). */
+  | "key.approve";
 
 /** The one thing a "Right now" item offers. */
 export interface NowAction {
@@ -3438,6 +3456,8 @@ export interface DayFeed {
   date: string;
   now: NowItem[];
   items: TimelineItem[];
+  /** Some of the day is locked with the person's own key, not in hand on this sign-in (or for this viewer). */
+  locked?: boolean;
 }
 
 // ---------------------------------------------------------------- Medical records (Records.kt)
@@ -3601,3 +3621,75 @@ export interface ClaimsSummary {
   connected: boolean;
   lastSyncAt?: number;
 }
+
+// ---------------------------------------------------------------- Your own key (OwnKey.kt)
+
+/** "Lock my data with my own key" (Security; single sign-on accounts only). */
+export type OwnKeyState = "OFF" | "TURNING_ON" | "ON" | "TURNING_OFF";
+
+/** How far turning it on or off has got. */
+export interface OwnKeyProgress {
+  done: number;
+  total: number;
+}
+
+/** A sign-in waiting for the person's key: approve (POST /api/keys/devices/{id}/approve) or turn away (DELETE /api/keys/devices/{id}). */
+export interface KeyDeviceRequest {
+  id: string;
+  kind: SessionKind;
+  device: string;
+  ip?: string;
+  agent?: string;
+  method?: SignInMethod;
+  at: number;
+}
+
+/** GET /api/keys. unlocked false: sealed areas answer 423 with ErrorBody.code "locked"; show lockedText there. */
+export interface OwnKeyStatus {
+  available: boolean;
+  unavailableReason?: string;
+  state: OwnKeyState;
+  unlocked: boolean;
+  progress?: OwnKeyProgress;
+  since?: number;
+  recoveryKeyAt?: number;
+  devices: KeyDeviceRequest[];
+  /** Background work waiting for one of the person's devices: "Medical records and claims", "Reminders and the weekly digest". */
+  waiting: string[];
+  waitingSince?: number;
+  cacheHours: number;
+  lockedText: string;
+  covers: string;
+  notCovered: string;
+}
+
+/** POST /api/keys/start: shown once; nothing is saved until POST /api/keys/confirm. */
+export interface OwnKeySetup {
+  setupId: string;
+  /** Eight groups of four letters and digits. */
+  recoveryKey: string;
+  /** Which groups (1–8) to type back. */
+  confirmGroups: number[];
+  expiresAt: number;
+  tradeOffs: string[];
+  newRecoveryKey: boolean;
+}
+
+/** POST /api/keys/confirm: the groups asked for, in confirmGroups' order. */
+export interface OwnKeyConfirm {
+  setupId: string;
+  groups: string[];
+}
+
+/** POST /api/keys/unlock. */
+export interface OwnKeyUnlock {
+  recoveryKey: string;
+}
+
+/** Any error's body: code "locked" (this sign-in lacks the person's own key) or "locked_share" (a viewer without a key for it). */
+export interface ErrorBody {
+  error: string;
+  code?: "locked" | "locked_share" | string;
+}
+
+export const OWN_KEY_LOCKED = "Locked: approve from your phone or enter your recovery key";

@@ -25,6 +25,17 @@ data class Share(
     @Serializable(with = ModuleSetSerializer::class) val modules: Set<Module>,
     val createdAt: Long,
     val lastViewedAt: Long? = null,
+    /** The owner's data is locked with their own key. */
+    val ownerKey: Boolean = false,
+    /** The viewer has their own key on (needed to see an owner's sealed data when [ownerKey]). */
+    val viewerKey: Boolean = false,
+    /**
+     * Whether the viewer sees the owner's sealed parts (diary entries, medications, the health
+     * modules): always, unless [ownerKey], when only with their own key and the owner's key sealed to it.
+     */
+    val sealedShared: Boolean = true,
+    /** A plain note for both when [sealedShared] is false. */
+    val keyNote: String? = null,
 )
 
 @Serializable

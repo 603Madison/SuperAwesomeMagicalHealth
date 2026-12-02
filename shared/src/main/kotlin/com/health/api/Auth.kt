@@ -45,6 +45,8 @@ data class User(
     val twoFactorSetupDue: Boolean = false,
     /** Admin › People only: where the latest password reset an admin started for them stands (never the link). */
     val reset: PasswordResetStatus? = null,
+    /** Their data is locked with their own key (single sign-on accounts; Admin › People sees only this, never a key). */
+    val ownKey: Boolean = false,
 ) {
     val isAdmin: Boolean get() = role == Role.ADMIN
 }
@@ -136,7 +138,17 @@ data class Me(
     val showDisclaimer: Boolean = false,
     /** As in [SignedIn.twoFactorSetupRequired]. */
     val twoFactorSetupRequired: Boolean = false,
+    /** Their own key ([OwnKeyStatus]): OFF for everyone who hasn't turned it on. */
+    val ownKey: OwnKeyState = OwnKeyState.OFF,
+    /** This sign-in doesn't have their key yet: sealed areas show [OwnKeyText.LOCKED] (GET /api/keys for more). */
+    val locked: Boolean = false,
+    /** Offer "Lock my data with my own key" (after the first-run notice): eligible, off, and not offered yet (`POST /api/keys/offer` to put it away). */
+    val offerOwnKey: Boolean = false,
 )
 
 @Serializable
-data class ErrorBody(val error: String)
+data class ErrorBody(
+    val error: String,
+    /** What kind of refusal, where the apps act on it: "locked" (this sign-in doesn't have the person's own key yet), "locked_share" (shared data locked with its owner's own key). */
+    val code: String? = null,
+)

@@ -199,6 +199,15 @@ enum class AccessKind {
     REPORT,
     /** A way out paused or resumed (Settings › Where your data goes). */
     DATA_PATH_CHANGED,
+    /** Their own key turned on or off (Security › Lock my data with my own key). */
+    OWN_KEY_ON,
+    OWN_KEY_OFF,
+    /** A new sign-in given their key from a signed-in device (or turned away). */
+    DEVICE_APPROVED,
+    /** The recovery key used to unlock a sign-in, or a new one made. */
+    RECOVERY_KEY_USED,
+    /** Their key given to a key or connector link (made while unlocked, or approved). */
+    KEY_WRAPPED,
     OTHER,
 }
 

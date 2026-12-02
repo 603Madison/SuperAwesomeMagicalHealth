@@ -137,6 +137,8 @@ data class NowAction(
         const val CLAIM_OPEN = "claim.open"
         /** Opens the person's Security: two-factor, sign-ins and the access history (no [ids]). */
         const val SECURITY_OPEN = "security.open"
+        /** Opens a sign-in waiting for the person's own key, to approve or turn away ([ids]: requestId). */
+        const val KEY_APPROVE = "key.approve"
     }
 }
 
@@ -168,4 +170,6 @@ data class DayFeed(
     val date: String,
     val now: List<NowItem> = emptyList(),
     val items: List<TimelineItem> = emptyList(),
+    /** Some of the day is locked with the person's own key, not in hand on this sign-in (or for this viewer): shown without it. */
+    val locked: Boolean = false,
 )
