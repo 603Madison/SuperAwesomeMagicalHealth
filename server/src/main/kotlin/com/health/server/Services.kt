@@ -271,6 +271,17 @@ class Services(
          */
         fun open(config: ServerConfig, serving: Boolean = false, hooks: com.health.server.db.AtRest.Hooks = com.health.server.db.AtRest.Hooks()): Services {
             config.dataDir.mkdirs()
+            if (!config.dataDir.isDirectory) {
+                throw com.health.server.db.StartupError(
+                    "The data folder ${config.dataDir.path} isn't there and couldn't be made: check SAMH_DATA_DIR, and that the folder (or volume) is mounted.",
+                )
+            }
+            if (!java.nio.file.Files.isWritable(config.dataDir.toPath())) {
+                throw com.health.server.db.StartupError(
+                    "The server's user can't write to the data folder ${config.dataDir.path}: give it the folder " +
+                        "(in the image the user is uid 1000: `podman unshare chown -R 1000:1000 <folder>`, or `sudo chown -R 1000:1000 <folder>` with Docker).",
+                )
+            }
             // Only this server's own user may read the data folder (on systems that have such permissions).
             ownerOnly(config.dataDir.toPath(), "rwx------")
             val opened = com.health.server.db.AtRest.open(config, encryptExisting = serving, hooks = hooks)

@@ -75,40 +75,36 @@ class Scheduler(private val services: Services) {
                 log.warn("Reminders for {} failed: {}", user.username, e.message, e)
             }
         }
-        services.db.tx { update("DELETE FROM reminders_sent WHERE at < ?", now - 14 * 86_400_000L) }
+        // Each round below goes on its own: one failing never stops the others, or the next minute.
+        step("Clearing old reminders") { services.db.tx { update("DELETE FROM reminders_sent WHERE at < ?", now - 14 * 86_400_000L) } }
         // Medical records with lasting access, brought up to date once a day (in the background).
-        try {
-            services.medicalRecords.startDailyRound(now)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn("The medical records round didn't start: {}", e.message)
-        }
+        step("The medical records round") { services.medicalRecords.startDailyRound(now) }
         // The access history: trimmed to 400 days, and medical records brought up to date in the background noted.
-        try {
-            services.security.tick(now)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn("The access history round failed: {}", e.message)
-        }
+        step("The access history round") { services.security.tick(now) }
         // Automatic backups, at a quiet hour when they're on (in the background).
-        try {
-            services.autoBackups.tick(now)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn("The backup round didn't start: {}", e.message)
-        }
+        step("The backup round") { services.autoBackups.tick(now) }
         // Air pressure for everyone with a place, kept once a day (the weather service keeps only a week).
-        services.weather.startDailyRound(now) {
-            services.users.list().filter { !it.disabled }.mapNotNull { user ->
-                services.profiles.get(user.id).place?.takeIf { services.privacy.allows(user.id, com.health.api.DataPath.WEATHER) }
+        step("The air pressure round") {
+            services.weather.startDailyRound(now) {
+                services.users.list().filter { !it.disabled }.mapNotNull { user ->
+                    services.profiles.get(user.id).place?.takeIf { services.privacy.allows(user.id, com.health.api.DataPath.WEATHER) }
+                }
             }
         }
         lastTick = now
         lastSent = sent
         return sent
+    }
+
+    /** Runs one part of the round, logging (without anyone's data) if it fails. */
+    private suspend fun step(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("{} failed: {}", what, e.javaClass.simpleName)
+        }
     }
 
     private suspend fun tickUser(user: User, now: Long): Int {
@@ -158,14 +154,21 @@ class Scheduler(private val services: Services) {
         val targets = hooks.filter { reminder.event in it.events }
         if (targets.isEmpty()) return
         val send: suspend () -> Unit = {
-            targets.forEach { hook ->
-                val detailed = hook.includeDetails
-                val payload = WebhookService.payload(
-                    reminder.event, reminder.at, user.username,
-                    if (detailed) reminder.title else reminder.privateTitle,
-                    if (detailed) reminder.detailedData else reminder.data,
-                )
-                services.platform.webhooks.deliver(user.id, hook, reminder.event, payload)
+            // Each webhook on its own: one that fails never stops the rest.
+            for (hook in targets) {
+                try {
+                    val detailed = hook.includeDetails
+                    val payload = WebhookService.payload(
+                        reminder.event, reminder.at, user.username,
+                        if (detailed) reminder.title else reminder.privateTitle,
+                        if (detailed) reminder.detailedData else reminder.data,
+                    )
+                    services.platform.webhooks.deliver(user.id, hook, reminder.event, payload)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("A webhook delivery failed: {}", e.javaClass.simpleName)
+                }
             }
         }
         if (webhooksInBackground) scope.launch { send() } else send()

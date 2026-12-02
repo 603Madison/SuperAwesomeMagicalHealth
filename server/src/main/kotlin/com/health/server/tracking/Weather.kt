@@ -136,7 +136,15 @@ class Weather(
         val day = at.toLocalDate()
         val last = lastRound.get()
         if (last == day || !lastRound.compareAndSet(last, day)) return
-        scope.launch { dailyRound(places) }
+        scope.launch {
+            try {
+                dailyRound(places)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("The day's air pressure round failed: {}", e.javaClass.simpleName)
+            }
+        }
     }
 
     suspend fun dailyRound(places: suspend () -> List<Place>) {

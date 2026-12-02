@@ -11,8 +11,8 @@ import java.io.File
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
-    val config = ServerConfig.fromEnvironment()
     try {
+        val config = ServerConfig.fromEnvironment()
         when (args.firstOrNull()) {
             null, "serve" -> serve(config)
             "reset-admin-password" -> {
@@ -37,6 +37,15 @@ fun main(args: Array<String>) {
         // Said plainly, without a stack trace: something in the data folder for the admin to sort out.
         System.err.println("\n  ${e.message}\n")
         LoggerFactory.getLogger("samh").error("Not started: {}", e.message)
+        exitProcess(1)
+    } catch (e: Exception) {
+        // Anything else: what it was, where to look, and what usually helps.
+        LoggerFactory.getLogger("samh").error("Not started", e)
+        System.err.println(
+            "\n  The server didn't start: ${e.javaClass.simpleName}${e.message?.let { ": $it" } ?: ""}.\n" +
+                "  The log above has the details. Check the data folder is there and the server's user can write to it\n" +
+                "  (in the image, uid 1000), then start it again.\n",
+        )
         exitProcess(1)
     }
 }
@@ -69,5 +78,14 @@ private fun serve(config: ServerConfig) {
             services.close()
         },
     )
-    server.start(wait = true)
+    try {
+        server.start(wait = true)
+    } catch (e: java.io.IOException) {
+        // NIO says BindException; Netty's native transports, an IOException saying so.
+        if (e !is java.net.BindException && e.message?.contains("in use", ignoreCase = true) != true) throw e
+        throw StartupError(
+            "Port ${config.port} on ${config.host} is taken: another server (or another copy of this one) is listening there. " +
+                "Stop it, or set SAMH_PORT to another port.",
+        )
+    }
 }
