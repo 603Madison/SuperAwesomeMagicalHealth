@@ -134,6 +134,8 @@ fun Route.adminRoutes(services: Services) {
                     services.users.delete(id)
                     // The account's rows go with it; its photos' files are in the data folder.
                     services.photos.deleteAll(id)
+                    // And their days kept decoded in memory.
+                    services.days.changedAll(id)
                     call.respond(mapOf("ok" to true))
                 }
                 // Passwords: an admin only starts a reset the person finishes themselves

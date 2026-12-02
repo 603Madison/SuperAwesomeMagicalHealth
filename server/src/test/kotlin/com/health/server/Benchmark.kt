@@ -166,12 +166,36 @@ fun main(args: Array<String>) {
             out.line("| `${label(path, now)}` | ${fmt(cold.first)} | ${fmt(warm)} | ${runs.last().third} | $size | ${gzSize ?: "-"} |")
         }
 
+        // Warm as it was before days were kept decoded in memory: only day_cache, read and decoded each time.
+        out.line("")
+        out.line("Warm with nothing decoded in memory (day_cache only), median of 5:")
+        for (path in listOf("/api/feed?date=today", "/api/day/today", "/api/trends?days=30", "/api/trends?days=365")) {
+            http.get(path, gzip = true)
+            val runs = (1..5).map {
+                services.days.forgetDecoded()
+                timed { http.get(path, gzip = true) }.first
+            }.sorted()
+            out.line("  ${label(path, now)}: ${fmt(runs[2])} ms")
+        }
+        // What the decoded days cost in memory: two years of them, the heap before and after they go.
+        http.get("/api/trends?days=730")
+        fun used(): Long {
+            repeat(3) { System.gc(); Thread.sleep(100) }
+            return Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
+        }
+        val kept = services.days.decodedCount()
+        val with = used()
+        services.days.forgetDecoded()
+        val without = used()
+        out.line("Days kept decoded after two years of trends: $kept, about ${(with - without) / 1024 / maxOf(kept, 1)} kB each (${(with - without) / 1_048_576} MB)")
+
         // day_cache: a day's steady state (a sync, then Today and Body), from the counters.
         out.line("")
         runBlocking { services.days.changedAll(userId) }
         http.get("/api/trends?days=365")
         val hits0 = services.days.cacheHits.get()
         val misses0 = services.days.cacheMisses.get()
+        val memory0 = services.days.memoryHits.get()
         val phone = DeviceInfo(DeviceKind.HEALTH_CONNECT, "com.android.healthconnect.phone", "Pixel")
         repeat(10) { i ->
             // A sync every 15 minutes: a few readings, then the app opens Today and Body.
@@ -184,6 +208,7 @@ fun main(args: Array<String>) {
         val hits = services.days.cacheHits.get() - hits0
         val misses = services.days.cacheMisses.get() - misses0
         out.line("day_cache over 10 syncs, each followed by Today and Body: $hits kept, $misses worked out (${"%.1f".format(100.0 * hits / (hits + misses))}% hits)")
+        out.line("  of the days kept, ${services.days.memoryHits.get() - memory0} were already decoded in memory")
 
         // A large batch from the phone: two weeks of a watch's heart rate, every minute (20,000 readings).
         val batchStart = now - 14 * DAY

@@ -157,21 +157,23 @@ class Records(
 
     /** Every reading that starts in [from, to), oldest first. */
     suspend fun samples(userId: String, from: Long, to: Long, metrics: Collection<Metric>? = null): List<StoredSample> = db.tx {
-        val filter = metrics?.takeIf { it.isNotEmpty() }?.joinToString(",", " AND s.metric IN (", ")") { "'${it.name}'" }.orEmpty()
+        val some = metrics?.takeIf { it.isNotEmpty() }
         val read = SampleReader()
-        query("$SAMPLE_COLUMNS WHERE s.user_id = ? AND s.start >= ? AND s.start < ?$filter ORDER BY s.start", userId, from, to, map = read::row).filterNotNull()
+        if (some == null) query("$SAMPLE_COLUMNS WHERE s.user_id = ? AND s.start >= ? AND s.start < ? ORDER BY s.start", userId, from, to, map = read::row).filterNotNull()
+        else query("$SAMPLE_COLUMNS_BY_METRIC WHERE s.user_id = ? AND s.metric IN (${metricList(some)}) AND s.start >= ? AND s.start < ? ORDER BY s.start, s.id", userId, from, to, map = read::row).filterNotNull()
     }
+
+    private fun metricList(metrics: Collection<Metric>) = metrics.joinToString(",") { "'${it.name}'" }
 
     /**
      * For each of [spans] (both ends included), the readings of [metrics] that start in it, oldest
      * first: each night's own, say, rather than every reading over the weeks between them.
      */
     suspend fun samplesDuring(userId: String, spans: List<LongRange>, metrics: Collection<Metric>): List<List<StoredSample>> = db.tx {
-        val filter = metrics.joinToString(",", " AND s.metric IN (", ")") { "'${it.name}'" }
         val read = SampleReader()
         spans.map { span ->
-            if (span.isEmpty()) emptyList()
-            else query("$SAMPLE_COLUMNS WHERE s.user_id = ? AND s.start >= ? AND s.start <= ?$filter ORDER BY s.start", userId, span.first, span.last, map = read::row).filterNotNull()
+            if (span.isEmpty() || metrics.isEmpty()) emptyList()
+            else query("$SAMPLE_COLUMNS_BY_METRIC WHERE s.user_id = ? AND s.metric IN (${metricList(metrics)}) AND s.start >= ? AND s.start <= ? ORDER BY s.start, s.id", userId, span.first, span.last, map = read::row).filterNotNull()
         }
     }
 
@@ -340,6 +342,15 @@ class Records(
         /** A reading and its device, in the order [SampleReader] reads them. */
         private const val SAMPLE_COLUMNS = """SELECT s.id, s.device_id, s.metric, s.start, s.end, s.value, d.name AS device_name, d.kind AS device_kind
                FROM samples s JOIN devices d ON d.id = s.device_id"""
+
+        /**
+         * [SAMPLE_COLUMNS] for some metrics only, by `samples(user_id, metric, start)`. With two or
+         * more metrics SQLite would otherwise take `samples(user_id, start)` to save sorting, and read
+         * every reading in the span (a year's blood pressure read half a million heart rates).
+         * Ordered by `start, s.id` as the other index gives them, so the order is the same.
+         */
+        private const val SAMPLE_COLUMNS_BY_METRIC = """SELECT s.id, s.device_id, s.metric, s.start, s.end, s.value, d.name AS device_name, d.kind AS device_kind
+               FROM samples s INDEXED BY samples_metric JOIN devices d ON d.id = s.device_id"""
 
         /** Each metric by its stored name; one no longer known isn't here (and its readings are left out). */
         private val METRICS: Map<String, Metric> = Metric.entries.associateBy { it.name }

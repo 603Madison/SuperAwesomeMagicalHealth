@@ -177,6 +177,87 @@ class PerformanceTest {
         assertTrue(plan.toString(), plan.none { "TEMP B-TREE" in it })
     }
 
+    @Test
+    fun `some metrics' readings are found by metric, in the same order as all of them`() = runBlocking {
+        val s = services()
+        val id = s.admin()
+        s.tenNights(id)
+        val at = now - 5 * hour
+        // Two devices with readings at the very same moments, so the order among equals shows.
+        listOf(ring, watch).forEach { d ->
+            s.ingest.ingest(id, IngestBatch(d, (0 until 20).flatMap { i ->
+                listOf(Sample(Metric.WEIGHT, at + i * minute, value = 70.0 + i), Sample(Metric.BODY_FAT, at + i * minute, value = 20.0 + i), Sample(Metric.SPO2, at + i * minute, value = 97.0))
+            }))
+        }
+        val from = now - 20 * DAY
+        val all = s.records.samples(id, from, now + hour)
+        for (metrics in listOf(listOf(Metric.WEIGHT), listOf(Metric.WEIGHT, Metric.BODY_FAT), listOf(Metric.HEART_RATE, Metric.HRV), listOf(Metric.SPO2, Metric.WEIGHT, Metric.BODY_FAT))) {
+            assertEquals(metrics.toString(), all.filter { it.metric in metrics }, s.records.samples(id, from, now + hour, metrics))
+        }
+        val spans = listOf(from..now, (now - 6 * hour)..(now - 4 * hour), LongRange.EMPTY)
+        val during = s.records.samplesDuring(id, spans, listOf(Metric.HEART_RATE, Metric.HRV))
+        spans.forEachIndexed { i, span ->
+            assertEquals(s.records.samples(id, span.first, span.last + 1).filter { it.metric == Metric.HEART_RATE || it.metric == Metric.HRV }.takeIf { !span.isEmpty() }.orEmpty(), during[i])
+        }
+        val plan = s.db.tx {
+            query("EXPLAIN QUERY PLAN SELECT s.id FROM samples s INDEXED BY samples_metric JOIN devices d ON d.id = s.device_id WHERE s.user_id = ? AND s.metric IN ('WEIGHT','BODY_FAT') AND s.start >= ? AND s.start < ? ORDER BY s.start, s.id", "u", 0L, 1L) { it.string("detail") }
+        }
+        assertTrue(plan.toString(), plan.any { "samples_metric" in it && "metric=?" in it })
+    }
+
+    @Test
+    fun `days kept decoded in memory follow every change, as day_cache does`() = runBlocking {
+        val s = services()
+        val id = s.admin()
+        s.tenNights(id)
+        val days = s.profiles.days(id)
+        val from = today.minusDays(20)
+        suspend fun stats() = s.days.stats(id, from, today, days)
+        // What the plain path (nothing kept anywhere) works out.
+        suspend fun fresh(): List<com.health.server.insights.DayStats> {
+            s.days.changedAll(id)
+            return stats().also { s.days.forgetDecoded() }
+        }
+
+        val first = stats()
+        // The 21 days, and the two weeks before for each device's usual (a ring and a watch).
+        val kept = s.days.decodedCount()
+        assertEquals(21 + 14, kept)
+        val hits = s.days.memoryHits.get()
+        assertEquals(first, stats())
+        assertEquals(kept.toLong(), s.days.memoryHits.get() - hits)
+        // Only in day_cache: read and decoded again, then kept in memory once more.
+        s.days.forgetDecoded()
+        assertEquals(first, stats())
+        assertEquals(kept, s.days.decodedCount())
+
+        // A reading added: its day (and the next) worked out again; the rest stay decoded.
+        s.ingest.ingest(id, IngestBatch(watch, listOf(Sample(Metric.STEPS, at(today.minusDays(3), 12), at(today.minusDays(3), 12, 30), 4_321.0))))
+        assertEquals(kept - 2, s.days.decodedCount())
+        val after = stats()
+        assertEquals(4_321, after.first { it.date == today.minusDays(3).toString() }.steps)
+        assertEquals(fresh(), stats())
+
+        // One day, every day, everyone's: each clears what it says.
+        stats()
+        s.days.changedDate(id, today.minusDays(5))
+        assertEquals(kept - 1, s.days.decodedCount())
+        s.days.changedAll(id)
+        assertEquals(0, s.days.decodedCount())
+        stats()
+        s.days.changedEveryone()
+        assertEquals(0, s.days.decodedCount())
+    }
+
+    @Test
+    fun `days kept decoded are bounded`() = runBlocking {
+        val s = services()
+        val id = s.admin()
+        val days = s.profiles.days(id)
+        s.days.stats(id, today.minusDays(DayService.DECODED_DAYS + 50L), today, days)
+        assertEquals(DayService.DECODED_DAYS, s.days.decodedCount())
+    }
+
     private companion object {
         const val DAY = 24 * 3_600_000L
     }

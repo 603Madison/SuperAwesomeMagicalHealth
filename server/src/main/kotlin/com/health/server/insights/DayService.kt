@@ -209,13 +209,17 @@ class DayService(
      * How many times each person's kept days have been cleared. A day is worked out over several
      * transactions; one cleared while it was being worked out may have missed the change, so it
      * isn't kept (see [kept]). Bumped in the same transaction as the clearing, and checked in the
-     * same one as the keeping (transactions run one at a time).
+     * same one as the keeping (transactions run one at a time); for [decoded], bumped and checked
+     * under [decodedLock], with the days taken out of it in the same step.
      */
     private val generations = ConcurrentHashMap<String, Long>()
 
-    /** Days found kept in `day_cache`, and days worked out afresh: for the benchmark's hit rate. */
+    /** Days found kept (decoded in memory or in `day_cache`), and days worked out afresh: for the benchmark's hit rate. */
     val cacheHits = java.util.concurrent.atomic.AtomicLong()
     val cacheMisses = java.util.concurrent.atomic.AtomicLong()
+
+    /** Of [cacheHits], the days found already decoded in memory. */
+    val memoryHits = java.util.concurrent.atomic.AtomicLong()
 
     private fun generation(userId: String): Long = (generations[userId] ?: 0L) + (everyone shl 32)
 
@@ -223,8 +227,60 @@ class DayService(
     @Volatile
     private var everyone = 0L
 
-    private fun bump(userId: String) {
+    /**
+     * The kept days of the people who looked lately, decoded: the same days as `day_cache`, cleared
+     * with it by every `changed…` below (a standby taking a whole copy included), so a year of
+     * trends doesn't read and decode them again each time. Bounded: [DECODED_DAYS] days a person
+     * (two years of trends with their history) and [DECODED_PEOPLE] people, the least recently used
+     * going first. A day is worked out only from what the server's own key opens (readings, nights,
+     * workouts, food, water, drinks, the device choices), never from anything sealed with a
+     * person's own key (keys/KeyMigration.SPECS), so this holds nothing `day_cache` doesn't already
+     * keep without that key. A part that ever needs that key stays out of [DayStats].
+     */
+    private val decoded = object : LinkedHashMap<String, LinkedHashMap<String, DayStats>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinkedHashMap<String, DayStats>>) = size > DECODED_PEOPLE
+    }
+    private val decodedLock = Any()
+
+    private fun decodedFor(userId: String): LinkedHashMap<String, DayStats> = decoded.getOrPut(userId) {
+        object : LinkedHashMap<String, DayStats>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DayStats>) = size > DECODED_DAYS
+        }
+    }
+
+    /** Keeps [stats] decoded, unless the person's days were cleared since [generation] was read. */
+    private fun keepDecoded(userId: String, generation: Long, stats: Collection<DayStats>) {
+        if (stats.isEmpty()) return
+        synchronized(decodedLock) {
+            if (generation(userId) != generation) return
+            val mine = decodedFor(userId)
+            stats.forEach { mine[it.date] = it }
+        }
+    }
+
+    /** [userId]'s days in [from]..[to] that are decoded in memory, by date. */
+    private fun decodedIn(userId: String, from: LocalDate, to: LocalDate): Map<String, DayStats> = synchronized(decodedLock) {
+        val mine = decoded[userId] ?: return emptyMap()
+        buildMap {
+            var date = from
+            while (!date.isAfter(to)) {
+                mine[date.toString()]?.let { put(it.date, it) }
+                date = date.plusDays(1)
+            }
+        }
+    }
+
+    /** How many days are kept decoded, everyone's: for the benchmark and tests. */
+    fun decodedCount(): Int = synchronized(decodedLock) { decoded.values.sumOf { it.size } }
+
+    /** Forgets the decoded days only (`day_cache` stays): for the benchmark, to time a warm request as it was without them. */
+    fun forgetDecoded() = synchronized(decodedLock) { decoded.clear() }
+
+    /** A change for [userId]: the generation goes up and their decoded days go ([dates], or all of them), in one step. */
+    private fun bump(userId: String, dates: ClosedRange<LocalDate>? = null) = synchronized(decodedLock) {
         generations.merge(userId, 1L, Long::plus)
+        if (dates == null) decoded.remove(userId)
+        else decoded[userId]?.keys?.removeIf { LocalDate.parse(it) in dates }
     }
 
     /** Something recorded between [from] and [to] changed: those days (and the next, for nights) are worked out again. */
@@ -233,14 +289,18 @@ class DayService(
         val first = days.dateOf(minOf(from, to))
         val last = days.dateOf(maxOf(from, to)).plusDays(1)
         db.tx {
-            bump(userId)
-            if (first.plusDays(800).isBefore(last)) update("DELETE FROM day_cache WHERE user_id = ?", userId)
-            else update("DELETE FROM day_cache WHERE user_id = ? AND date >= ? AND date <= ?", userId, first.toString(), last.toString())
+            if (first.plusDays(800).isBefore(last)) {
+                bump(userId)
+                update("DELETE FROM day_cache WHERE user_id = ?", userId)
+            } else {
+                bump(userId, first..last)
+                update("DELETE FROM day_cache WHERE user_id = ? AND date >= ? AND date <= ?", userId, first.toString(), last.toString())
+            }
         }
     }
 
     suspend fun changedDate(userId: String, date: LocalDate) = db.tx {
-        bump(userId)
+        bump(userId, date..date)
         update("DELETE FROM day_cache WHERE user_id = ? AND date = ?", userId, date.toString())
     }
 
@@ -251,7 +311,10 @@ class DayService(
 
     /** Everyone's days are worked out again (high availability: the data was replaced underneath). */
     suspend fun changedEveryone() = db.tx {
-        everyone++
+        synchronized(decodedLock) {
+            everyone++
+            decoded.clear()
+        }
         update("DELETE FROM day_cache")
     }
 
@@ -277,13 +340,24 @@ class DayService(
     }
 
     private suspend fun kept(userId: String, from: LocalDate, to: LocalDate, days: Days, ctx: suspend () -> DeviceContext): List<DayStats> {
-        val kept = db.tx {
-            query("SELECT date, data FROM day_cache WHERE user_id = ? AND date >= ? AND date <= ?", userId, from.toString(), to.toString()) {
-                it.string("date") to it.string("data")
+        // Decoded in memory first; then day_cache for the rest, decoded once and kept in memory too.
+        val inMemory = decodedIn(userId, from, to)
+        memoryHits.addAndGet(inMemory.size.toLong())
+        val kept = if (inMemory.size.toLong() == to.toEpochDay() - from.toEpochDay() + 1) inMemory else {
+            var read = 0L
+            val rows = db.tx {
+                read = generation(userId)
+                query("SELECT date, data FROM day_cache WHERE user_id = ? AND date >= ? AND date <= ?", userId, from.toString(), to.toString()) {
+                    it.string("date") to it.string("data")
+                }
             }
-        }.mapNotNull { (date, data) ->
-            runCatching { ApiJson.decodeFromString(DayStats.serializer(), data) }.getOrNull()?.takeIf { it.version == DayStats.VERSION }?.let { date to it }
-        }.toMap()
+            val fromCache = rows.mapNotNull { (date, data) ->
+                if (date in inMemory) return@mapNotNull null
+                runCatching { ApiJson.decodeFromString(DayStats.serializer(), data) }.getOrNull()?.takeIf { it.version == DayStats.VERSION }?.let { date to it }
+            }.toMap()
+            keepDecoded(userId, read, fromCache.values)
+            inMemory + fromCache
+        }
         val result = mutableListOf<DayStats>()
         var date = from
         while (!date.isAfter(to)) {
@@ -296,6 +370,7 @@ class DayService(
                     db.tx {
                         if (generation(userId) == before) update("INSERT OR REPLACE INTO day_cache (user_id, date, data) VALUES (?, ?, ?)", userId, fresh.date, data)
                     }
+                    keepDecoded(userId, before, listOf(fresh))
                 }
             }
             result += stats
@@ -651,6 +726,12 @@ class DayService(
         private val NIGHT_READINGS = setOf(Metric.HRV, Metric.SPO2, Metric.RESPIRATORY_RATE, Metric.SKIN_TEMPERATURE)
         /** Days of history behind each score: baselines look back a month. */
         const val HISTORY_DAYS = 30L
+
+        /** Days kept decoded for each person: two years of trends, with their month of history and two weeks of baselines. */
+        const val DECODED_DAYS = 800
+
+        /** People whose days are kept decoded, the least recently looked at going first. */
+        const val DECODED_PEOPLE = 8
 
         /** The day's quarter hours awake and still, with their heart rate, HRV and stress readings. */
         fun stressWindows(
