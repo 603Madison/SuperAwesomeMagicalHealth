@@ -237,6 +237,19 @@ class Container(val context: Context) {
         }
     }
 
+    /** A password reset an admin started for this person, as the phone's own notification (once each). */
+    val securityNotices = com.health.app.reminders.SecurityNotices(context)
+
+    /** After each sync: where Security stands, and a notification if an admin has started a password reset. */
+    suspend fun checkSecurity() {
+        if (!settings.value.signedIn) return
+        attempt { api.security() }.onSuccess { o ->
+            _security.value = o
+            appLock.setMinutes(o.idle.effectiveMinutes)
+            securityNotices.tell(o.resetPending, reminders.canNotify())
+        }
+    }
+
     /** Automatic sign-out changed (here, or loaded): the app's lock follows. */
     fun idleChanged(idle: com.health.api.IdleSettings) {
         appLock.setMinutes(idle.effectiveMinutes)
@@ -314,6 +327,7 @@ class Container(val context: Context) {
         sync.afterEach = {
             checkAlerts()
             checkClaims()
+            checkSecurity()
         }
     }
 
@@ -689,6 +703,7 @@ class Container(val context: Context) {
         _alerts.value = null
         claimNotices.clear()
         _claims.value = null
+        securityNotices.clear()
         // The lock goes with the sign-in; the next one starts from the server's choice again.
         appLock.reset(signedOut = true)
         _security.value = null

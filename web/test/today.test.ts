@@ -66,7 +66,7 @@ test("an action this version knows gets a button; a newer server's doesn't", () 
   assert.equal(knownAction(item("a", "WEARING", 45, { action: { label: "Change", action: "continence.change", ids: { supplyId: "s1" } } }))?.label, "Change");
   assert.equal(knownAction(item("b", "OTHER", 40, { action: { label: "Do", action: "something.new" as never } })), null);
   assert.equal(knownAction(item("c", "FOOD_TODAY", 30)), null);
-  assert.deepEqual(NOW_ACTIONS, ["continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open", "claim.open"]);
+  assert.deepEqual(NOW_ACTIONS, ["continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open", "claim.open", "security.open"]);
 });
 
 test("an action's ids, read: times as numbers, meals checked, an appointment's or alert's id by either name", () => {

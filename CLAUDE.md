@@ -49,8 +49,13 @@
   key from `secret.key` or `SAMH_KEY_FILE`): never weaken the safe-migration steps. The app isn't
   HIPAA compliant and copy must never claim it is (README, the first-run notice, TERMS.md, PRIVACY.md).
 - Admins manage accounts and never read anyone's data: no cross-account reads anywhere (no
-  every-account connector link, no "view as"). A password an admin sets is temporary
-  (`mustChangePassword`), and the person is told when an admin last set it.
+  every-account connector link, no "view as"). An admin never sets a local account's password or
+  turns its two-factor off: they start a reset (`security/PasswordResets.kt`, `POST
+  /api/admin/users/{id}/reset`), a single-use link (256-bit, hashed, a day) the person finishes at
+  `/reset` with their own password and, unless the admin said it's lost, their second factor; both
+  ends are in the person's access history and Today. A new account's admin-chosen password is
+  temporary (`mustChangePassword`). The break-glass CLI (`reset-admin-password`) is the exception:
+  owning the box is the trust boundary.
 - Signing in through SuperAwesomeMagicalOrchestrator (`POST /api/auth/orchestrator`, when
   `ServerSettings.orchestratorUrl` is set): `auth/OrchestratorTickets.kt` and the app's
   `orchestrator/OrchestratorLink.kt` are the family's kits, kept in SAM-DeviceOrchestrator (only the

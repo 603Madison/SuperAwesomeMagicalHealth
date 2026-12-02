@@ -79,9 +79,19 @@ object SecurityText {
     fun clearedByAdmin(s: TwoFactorStatus, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? =
         s.clearedByAdminAt?.takeIf { now - it <= NOTE_MS }?.let { "An admin turned two-factor off on ${date(it, zone)}, when they set your password." }
 
-    /** "An admin set your password on 3 November 2026.", for 90 days. */
+    /** "An admin set your password on 3 November 2026.", for 90 days (a new account's). */
     fun passwordSetByAdmin(at: Long?, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? =
         at?.takeIf { now - it <= NOTE_MS }?.let { "An admin set your password on ${date(it, zone)}." }
+
+    /** "Your password was reset on 2 December 2026, …", for 90 days after a reset an admin started. */
+    fun passwordReset(at: Long?, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? =
+        at?.takeIf { now - it in 0..NOTE_MS }?.let { "Your password was reset on ${date(it, zone)}, with a link an admin started. If that wasn't you, tell them." }
+
+    /** A reset an admin started that can still be used: what happened, and that nothing's changed yet. */
+    fun resetPending(p: com.health.api.PasswordResetPending?, zone: ZoneId = ZoneId.systemDefault()): String? = p?.let {
+        "An admin started a password reset for you on ${date(it.startedAt, zone)}${if (it.emailed) ", and the link was emailed to you" else ""}. " +
+            "Your password stays as it is unless the link is used. If you didn't ask for one, tell them."
+    }
 
     /** You's line, true now: "Two-factor on · locks after 1 hour away". */
     fun youLine(overview: SecurityOverview?, lockMinutes: Int?): String {

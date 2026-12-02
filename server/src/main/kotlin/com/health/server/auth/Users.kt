@@ -50,7 +50,7 @@ class UserStore(
         breakGlass: Boolean = false,
         oidcIssuer: String? = null,
         oidcSubject: String? = null,
-        /** An admin chose the password: it's temporary, and the person chooses their own first. */
+        /** An admin chose the password for a new account: it's temporary, and the person chooses their own first. */
         byAdmin: Boolean = false,
     ): User {
         val name = validUsername(username)
@@ -100,18 +100,23 @@ class UserStore(
     }
 
     /**
-     * Sets [id]'s password. [byAdmin]: an admin chose it, so it's temporary (the person must choose
-     * their own first) and when is kept; the person's own choice clears that need.
+     * Sets [id]'s password to one the person chose themselves (or, for the break-glass admin, the
+     * server's command line did), which clears any need to choose their own. Admins never set one:
+     * they start a reset the person finishes ([com.health.server.security.PasswordResets]).
+     * [reset]: chosen through a reset link, which the person is told of ("Your password was reset on …").
      */
-    suspend fun setPassword(id: String, password: String, byAdmin: Boolean = false) {
+    suspend fun setPassword(id: String, password: String, reset: Boolean = false) {
         validPassword(password)
         val hash = withContext(Dispatchers.Default) { passwords.hash(password) }
         val changed = db.tx {
-            if (byAdmin) update("UPDATE users SET password_hash = ?, must_change_password = 1, password_set_by_admin_at = ? WHERE id = ?", hash, clock(), id)
+            if (reset) update("UPDATE users SET password_hash = ?, must_change_password = 0, password_reset_at = ? WHERE id = ?", hash, clock(), id)
             else update("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", hash, id)
         }
         if (changed == 0) throw ApiError.notFound("No such user")
     }
+
+    /** Whether [id]'s next password sign-in sets up two-factor before anything else (a reset after losing it). */
+    suspend fun setTwoFactorDue(id: String, due: Boolean) = db.tx { update("UPDATE users SET two_factor_due = ? WHERE id = ?", due, id) }
 
     suspend fun delete(id: String) {
         val user = byId(id) ?: throw ApiError.notFound("No such user")
@@ -122,10 +127,16 @@ class UserStore(
     /** When two-factor was turned on, or null when it's off (security/TwoFactor.kt keeps the secret). */
     suspend fun twoFactorAt(id: String): Long? = db.tx { one("SELECT two_factor_at FROM users WHERE id = ?", id) { it.longOrNull("two_factor_at") } }
 
-    /** Two-factor turned on ([at]) or off (null); [byAdmin]: an admin turned it off, which the person is told. */
+    /**
+     * Two-factor turned on ([at]: no longer due) or off (null); [byAdmin]: turned off from the
+     * server's command line (`reset-admin-password`), which the person is told.
+     */
     suspend fun setTwoFactor(id: String, at: Long?, byAdmin: Boolean = false) = db.tx {
-        if (byAdmin) update("UPDATE users SET two_factor_at = ?, two_factor_cleared_by_admin_at = ? WHERE id = ?", at, clock(), id)
-        else update("UPDATE users SET two_factor_at = ? WHERE id = ?", at, id)
+        when {
+            at != null -> update("UPDATE users SET two_factor_at = ?, two_factor_due = 0 WHERE id = ?", at, id)
+            byAdmin -> update("UPDATE users SET two_factor_at = NULL, two_factor_cleared_by_admin_at = ? WHERE id = ?", clock(), id)
+            else -> update("UPDATE users SET two_factor_at = NULL WHERE id = ?", id)
+        }
     }
 
     suspend fun touchLogin(id: String) = db.tx { update("UPDATE users SET last_login_at = ? WHERE id = ?", clock(), id) }
@@ -165,6 +176,8 @@ class UserStore(
             passwordSetByAdminAt = row.longOrNull("password_set_by_admin_at"),
             twoFactor = row.longOrNull("two_factor_at") != null,
             twoFactorClearedByAdminAt = row.longOrNull("two_factor_cleared_by_admin_at"),
+            passwordResetAt = row.longOrNull("password_reset_at"),
+            twoFactorSetupDue = row.bool("two_factor_due"),
         )
     }
 }

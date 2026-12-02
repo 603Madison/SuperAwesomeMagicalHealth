@@ -25,6 +25,7 @@ import { api } from "./lib/api";
 import { Button, Menu, Spinner, Toasts, useLoad } from "./components/ui";
 import { Login } from "./pages/Login";
 import { ChoosePassword } from "./pages/ChoosePassword";
+import { ResetPassword } from "./pages/ResetPassword";
 import { TwoFactorRequired } from "./pages/TwoFactorRequired";
 import { Claim, Claims } from "./pages/Claims";
 import { FirstNotice } from "./components/FirstNotice";
@@ -74,9 +75,11 @@ function Root() {
   const here = `${location.pathname}${location.search}`;
 
   if (loading) return <div className="splash"><Spinner size={32} /></div>;
+  // A reset link an admin started: the person chooses a new password, signed in or not.
+  if (location.pathname === "/reset") return <ResetPassword />;
   if (location.pathname === "/login") return user ? <Navigate to={safeReturn(new URLSearchParams(location.search).get("return"))} replace /> : <Login />;
   if (!user) return <Navigate to={`/login?return=${encodeURIComponent(here)}`} replace />;
-  // An admin set the password: the person chooses their own before anything else opens.
+  // An admin chose the password for a new account: the person chooses their own before anything else opens.
   if (user.mustChangePassword) return <ChoosePassword />;
   // The admin asks for two-factor sign-in: it's set up before anything else opens.
   if (setupRequired) return <TwoFactorRequired />;

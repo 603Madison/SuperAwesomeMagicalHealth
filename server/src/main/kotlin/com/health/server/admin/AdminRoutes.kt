@@ -6,7 +6,6 @@ import com.health.server.ServerConfig
 import com.health.server.ServerSettings
 import com.health.server.Services
 import com.health.api.Role
-import com.health.api.User
 import com.health.server.auth.OrchestratorTickets
 import com.health.server.auth.redirectUri
 import com.health.server.auth.requireAdmin
@@ -23,19 +22,12 @@ import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.health.api.AccessKind
 import com.health.server.auth.onHttps
-import org.slf4j.LoggerFactory
-
-private val log = LoggerFactory.getLogger("samh.admin")
 
 @Serializable
 data class NewUser(val username: String, val displayName: String = "", val password: String, val role: Role = Role.USER)
 
 @Serializable
 data class UserChange(val displayName: String? = null, val role: Role? = null, val disabled: Boolean? = null)
-
-/** An admin's new (temporary) password for someone; [clearTwoFactor] also turns their two-factor off, which they're told. */
-@Serializable
-data class PasswordReset(val password: String, val clearTwoFactor: Boolean = false)
 
 @Serializable
 data class AdminSettings(
@@ -95,7 +87,8 @@ fun Route.adminRoutes(services: Services) {
         route("/users") {
             get {
                 call.requireAdmin(services)
-                call.respond(services.users.list())
+                // With where each one's latest password reset stands: started, done or run out (never the link).
+                call.respond(services.resets.withStatus(services.users.list()))
             }
             post {
                 call.requireAdmin(services)
@@ -127,25 +120,9 @@ fun Route.adminRoutes(services: Services) {
                     services.photos.deleteAll(id)
                     call.respond(mapOf("ok" to true))
                 }
-                post("/password") {
-                    val admin = call.requireAdmin(services)
-                    val id = call.parameters["id"].orEmpty()
-                    val user: User = services.users.byId(id) ?: throw ApiError.notFound("No such user")
-                    if (user.oidc && !user.hasPassword) throw ApiError.badRequest("${user.username} signs in through single sign-on")
-                    val reset = call.receive<PasswordReset>()
-                    services.users.setPassword(id, reset.password, byAdmin = true)
-                    services.sessions.revokeAll(id)
-                    // An admin can turn someone's two-factor off with the reset (a lost phone), never read it.
-                    val cleared = reset.clearTwoFactor && user.twoFactor
-                    if (cleared) services.twoFactor.clear(id, byAdmin = true)
-                    log.info("{} set a new password for {}{}", admin.username, user.username, if (cleared) " and turned their two-factor sign-in off" else "")
-                    services.access.record(
-                        id, AccessKind.PASSWORD_CHANGED,
-                        "An admin set a new password for you" + (if (cleared) " and turned your two-factor sign-in off" else "") + ", which signed you out everywhere",
-                        attention = true,
-                    )
-                    call.respond(services.users.byId(id)!!)
-                }
+                // Passwords: an admin only starts a reset the person finishes themselves
+                // (`POST /api/admin/users/{id}/reset`, security/PasswordResets.kt); the old
+                // `POST …/password` answers 410 there.
                 delete("/sessions") {
                     call.requireAdmin(services)
                     val id = call.parameters["id"].orEmpty()

@@ -92,7 +92,8 @@ class SecurityService(private val services: Services) {
     suspend fun startSession(user: User, kind: SessionKind, name: String, call: ApplicationCall, method: SignInMethod): Pair<String, Boolean> {
         val where = call.where(services)
         val idleMs = if (kind == SessionKind.WEB) idle(user.id).effectiveMinutes?.let { it * 60_000L } else null
-        val setupFirst = method in PASSWORD_METHODS && services.settings.get().requireTwoFactor && user.hasPassword && !user.twoFactor
+        // Two-factor first where the server asks everyone, or where their reset turned a lost one off.
+        val setupFirst = method in PASSWORD_METHODS && com.health.server.auth.twoFactorDue(services, user)
         val token = services.sessions.create(user.id, kind, name, idleMs = idleMs, needsTwoFactor = setupFirst, meta = SessionStore.Meta(where.ip, method))
         services.users.touchLogin(user.id)
         val session = SessionInfo(SessionStore.idOf(token), kind, name.take(120), 0, 0, 0)
@@ -143,6 +144,8 @@ class SecurityService(private val services: Services) {
         disclaimer = disclaimer(user.id),
         passwordSetByAdminAt = user.passwordSetByAdminAt,
         historyKeptDays = AccessLog.KEEP_DAYS,
+        passwordResetAt = user.passwordResetAt,
+        resetPending = services.resets.pending(user.id),
     )
 
     // ---- Recording what calls did ----

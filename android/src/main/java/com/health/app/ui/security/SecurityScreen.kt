@@ -268,7 +268,12 @@ private fun TwoFactorCard(overview: SecurityOverview, state: SecurityState, acti
     var turningOff by remember { mutableStateOf(false) }
     InfoCard(SecurityText.TWO_FACTOR, icon = Icons.Rounded.Key, status = if (s.enabled) "On" else if (s.available) "Off" else null) {
         Text(SecurityText.twoFactorLine(s, zone), style = MaterialTheme.typography.bodyMedium)
-        listOfNotNull(SecurityText.clearedByAdmin(s, now, zone), SecurityText.passwordSetByAdmin(overview.passwordSetByAdminAt, now, zone)).forEach {
+        listOfNotNull(
+            SecurityText.resetPending(overview.resetPending, zone),
+            SecurityText.passwordReset(overview.passwordResetAt, now, zone),
+            SecurityText.clearedByAdmin(s, now, zone),
+            SecurityText.passwordSetByAdmin(overview.passwordSetByAdminAt, now, zone),
+        ).forEach {
             Spacer(Modifier.height(8.dp))
             Note(it)
         }

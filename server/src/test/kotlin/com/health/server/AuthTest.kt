@@ -118,11 +118,14 @@ class AuthTest {
         assertTrue(after["passwordSetByAdminAt"] != null)
         assertEquals(HttpStatusCode.OK, maddie.get("/api/day/today").status)
 
-        // A reset is temporary too; signing out still works meanwhile.
-        assertEquals(HttpStatusCode.OK, admin.postJson("/api/admin/users/$id/password", """{"password":"another-one-2"}""").status)
-        assertTrue(services.users.byId(id)!!.mustChangePassword)
+        // An admin can't set it again (they start a reset the person finishes: PasswordResetTest).
+        assertEquals(HttpStatusCode.Gone, admin.postJson("/api/admin/users/$id/password", """{"password":"another-one-2"}""").status)
+        assertFalse(services.users.byId(id)!!.mustChangePassword)
+
+        // An account flagged before resets were the person's own is still asked to choose one; signing out works meanwhile.
+        services.db.tx { update("UPDATE users SET must_change_password = 1 WHERE id = ?", id) }
         val again = browser()
-        again.post("/api/auth/login") { json("""{"username":"maddie","password":"another-one-2"}""") }
+        again.post("/api/auth/login") { json("""{"username":"maddie","password":"maddies-own-1"}""") }
         assertEquals(HttpStatusCode.Forbidden, again.get("/api/profile").status)
         assertEquals(HttpStatusCode.OK, again.post("/api/auth/logout") { csrf() }.status)
 

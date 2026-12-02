@@ -5,8 +5,8 @@ import { session, useSession } from "../lib/session";
 import { Button, Field } from "../components/ui";
 
 /**
- * Right after signing in with a password an admin set (a new account's, or a reset): it's
- * temporary, so the person chooses their own before anything else opens.
+ * Right after signing in with a password an admin chose for a new account (or set before resets
+ * were the person's own): it's temporary, so the person chooses their own before anything else opens.
  */
 export function ChoosePassword() {
   const user = useSession((s) => s.user);

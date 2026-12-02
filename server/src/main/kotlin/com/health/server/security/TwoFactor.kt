@@ -130,7 +130,10 @@ class TwoFactorService(
         return RecoveryCodes(codes, status(user, required))
     }
 
-    /** Turns two-factor off ([byAdmin]: with an admin's password reset, which the person is told about). */
+    /**
+     * Turns two-factor off: by the person, by the person's own reset after losing it, or ([byAdmin])
+     * from the server's command line for the break-glass admin, which they're told about. Admins can't.
+     */
     suspend fun clear(userId: String, byAdmin: Boolean = false) {
         lock.withLock { settings.delete(userId, KEY) }
         users.setTwoFactor(userId, null, byAdmin = byAdmin)

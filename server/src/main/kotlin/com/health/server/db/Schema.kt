@@ -460,6 +460,23 @@ object Schema {
         CREATE INDEX access_events_user ON access_events(user_id, at);
         CREATE UNIQUE INDEX access_events_day ON access_events(user_id, day_key) WHERE day_key IS NOT NULL;
         """,
+        // Password resets an admin starts and the person finishes (security/PasswordResets.kt): the
+        // latest one per person, its link only as a hash. When the person last reset it, and whether
+        // their next sign-in sets up two-factor again (they'd lost it). Accounts an admin gave a
+        // temporary password keep must_change_password, so they're still asked to choose their own.
+        """
+        CREATE TABLE password_resets (
+            user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL UNIQUE,
+            lost_two_factor INTEGER NOT NULL DEFAULT 0,
+            emailed INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            completed_at INTEGER
+        );
+        ALTER TABLE users ADD COLUMN password_reset_at INTEGER;
+        ALTER TABLE users ADD COLUMN two_factor_due INTEGER NOT NULL DEFAULT 0;
+        """,
     )
 
     fun migrate(db: Database) = db.blockingTx {

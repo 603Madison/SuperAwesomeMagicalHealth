@@ -425,6 +425,11 @@ database that's already there.
 podman exec superawesomemagicalhealth /opt/samh/bin/samh-server reset-admin-password
 ```
 
+This sets a new password for the break-glass admin straight away (and turns its two-factor off).
+It's only for the break-glass admin, and only on the server itself: whoever can run commands there
+owns the box anyway. Everyone else's password is reset from Admin › People, with a link they finish
+themselves.
+
 ## Security
 
 Built to HIPAA's Security Rule technical safeguards as good practice (it isn't covered by HIPAA,
@@ -451,9 +456,18 @@ and isn't HIPAA compliant: see [above](#before-you-start-hipaa-and-what-you-put-
   a sign-in through SuperAwesomeMagicalOrchestrator is trusted the same way (no code asked; it's in
   the access history as such).
   **Admin › Require two-factor for everyone with a password** (`SAMH_REQUIRE_TWO_FACTOR`, off by
-  default) asks people without it to set it up at their next sign-in. An admin resetting someone's
-  password can turn their two-factor off (for a lost phone); they're told, and it's in their access
-  history. `reset-admin-password` turns the break-glass admin's off too.
+  default) asks people without it to set it up at their next sign-in.
+- **Password resets**: admins never set or see anyone's password, and can't turn anyone's two-factor
+  off. **Admin › People › Start a password reset** makes a link that works once, for a day (emailed
+  to the person too if mail is set up and they've given an address), to pass on in person; the person
+  chooses their own new password with it, and with two-factor on, they need a code from their app or a
+  recovery code too, so the link alone gets nobody in. If they've lost their two-factor as well, the
+  admin says so, and they set it up again before anything else. Finishing signs them out everywhere.
+  Starting one is in their access history and on Today (and the phone app's notifications); so is
+  finishing. Single sign-on accounts reset their password at their provider.
+  `reset-admin-password` (below) is different: it's run on the server itself, sets the break-glass
+  admin's password at once and turns its two-factor off. Whoever can run it owns the box, which is
+  where the trust ends.
 - **Access history** (Settings › Security): your sign-ins (and wrong passwords), sign-outs, new
   devices and keys, two-factor and password changes, who looked at what you share and when your AI
   connector links were used (a line a day each), medical records brought up to date, exports and

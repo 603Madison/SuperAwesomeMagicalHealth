@@ -27,14 +27,24 @@ data class User(
     val hasPassword: Boolean = false,
     val createdAt: Long,
     val lastLoginAt: Long? = null,
-    /** An admin set the password: until the person chooses their own, only that (and signing out) works. */
+    /**
+     * An admin chose this password when they made the account (or, before resets, set it): until the
+     * person chooses their own, only that (and signing out) works. Admins can't set anyone's password
+     * any more; they start a reset the person finishes themselves ([reset]).
+     */
     val mustChangePassword: Boolean = false,
-    /** When an admin last set the password (a new account's or a reset), so the person can notice. */
+    /** When an admin last chose the password (a new account's, or an old-style reset), so the person can notice. */
     val passwordSetByAdminAt: Long? = null,
     /** Two-factor sign-in is on (the secret itself is never sent anywhere). */
     val twoFactor: Boolean = false,
-    /** When an admin last turned two-factor off (with a password reset), so the person can notice. */
+    /** When an admin last turned two-factor off (with an old-style password reset), so the person can notice. */
     val twoFactorClearedByAdminAt: Long? = null,
+    /** When the person last reset their password with a link an admin started ("Your password was reset on …"). */
+    val passwordResetAt: Long? = null,
+    /** They reset their password having lost their two-factor: their next password sign-in sets it up again before anything else. */
+    val twoFactorSetupDue: Boolean = false,
+    /** Admin › People only: where the latest password reset an admin started for them stands (never the link). */
+    val reset: PasswordResetStatus? = null,
 ) {
     val isAdmin: Boolean get() = role == Role.ADMIN
 }
