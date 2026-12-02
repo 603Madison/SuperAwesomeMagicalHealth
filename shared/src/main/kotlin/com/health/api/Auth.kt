@@ -149,6 +149,10 @@ data class Me(
 @Serializable
 data class ErrorBody(
     val error: String,
-    /** What kind of refusal, where the apps act on it: "locked" (this sign-in doesn't have the person's own key yet), "locked_share" (shared data locked with its owner's own key). */
+    /** What kind of refusal, where the apps act on it: "locked" (this sign-in doesn't have the person's own key yet), "locked_share" (shared data locked with its owner's own key), "standby" (a standby server: make the change on [main]). */
     val code: String? = null,
+    /** With code "standby": the main's address, where changes go (High availability). */
+    val main: String? = null,
+    /** With code "standby": the term this server knows of (the apps keep the highest). */
+    val term: Long? = null,
 )

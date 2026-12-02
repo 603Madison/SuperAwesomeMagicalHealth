@@ -17,6 +17,8 @@ enum class DataPath {
     HEALTH_RECORDS,
     /** A connected health insurer (Anthem), for claims and coverage. */
     INSURER,
+    /** The owner's other server (High availability): everything, kept the same way. Can't be paused per person. */
+    OTHER_SERVER,
 }
 
 @Serializable

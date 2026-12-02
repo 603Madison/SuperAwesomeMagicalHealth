@@ -3238,7 +3238,9 @@ export type DataPath =
   | "FOOD_DATABASE" | "WEATHER" | "MEALIE" | "AI_ASSISTANT" | "AI_CONNECTORS" | "WEBHOOKS" | "BROWSER_PUSH" | "EMAIL" | "SHARES"
   | "HOME_ASSISTANT" | "SIGN_IN" | "USDA_FOODS" | "HEALTH_RECORDS"
   /** A connected health insurer (Anthem), for claims and coverage. */
-  | "INSURER";
+  | "INSURER"
+  /** The owner's other server (high availability): everything, kept the same way. Not pausable (pausable false). */
+  | "OTHER_SERVER";
 
 /** ON: set up and in use. PAUSED: set up, but paused by the person. NOT_SET_UP: nothing goes. OFF_ON_SERVER: the admin turned it off for everyone. */
 export type DataPathState = "ON" | "PAUSED" | "NOT_SET_UP" | "OFF_ON_SERVER";
@@ -3688,10 +3690,151 @@ export interface OwnKeyUnlock {
   recoveryKey: string;
 }
 
-/** Any error's body: code "locked" (this sign-in lacks the person's own key) or "locked_share" (a viewer without a key for it). */
+/**
+ * Any error's body: code "locked" (this sign-in lacks the person's own key), "locked_share" (a viewer
+ * without a key for it), or "standby" (409 on a standby server: make the change on `main`).
+ */
 export interface ErrorBody {
   error: string;
-  code?: "locked" | "locked_share" | string;
+  code?: "locked" | "locked_share" | "standby" | string;
+  /** With code "standby": the main's address. */
+  main?: string;
+  /** With code "standby": the term this server knows of. */
+  term?: number;
 }
 
 export const OWN_KEY_LOCKED = "Locked: approve from your phone or enter your recovery key";
+
+// ---------------------------------------------------------------- High availability (Ha.kt)
+
+/** ALONE: an ordinary server. MAIN: takes every change. STANDBY: copies the main; reads only. */
+export type HaRole = "ALONE" | "MAIN" | "STANDBY";
+
+/**
+ * GET /api/ha (no sign-in). Paired servers also send X-SAMH-Role and X-SAMH-Term on every /api
+ * answer; send back the highest term seen as X-SAMH-Term.
+ */
+export interface HaInfo {
+  role: HaRole;
+  term: number;
+  /** Where changes go. */
+  main?: string;
+  /** Both servers' addresses, this one first; empty when not paired. */
+  servers: string[];
+  /** Changes are refused here (show the standby banner). */
+  readOnly: boolean;
+}
+
+export type HaState =
+  | "ALONE" | "MAIN" | "STANDBY_AWAY" | "COPYING" | "CATCHING_UP" | "IN_SYNC" | "MAIN_AWAY" | "PAUSED"
+  | "VERSION_MISMATCH" | "RECONCILING" | "HANDING_OVER" | "PAIRING_LOST";
+
+export type HaEventKind =
+  | "PAIRED" | "PROMOTED" | "FAILOVER" | "DEMOTED" | "RECONCILED" | "COPIED" | "PAUSED" | "RESUMED" | "UNPAIRED"
+  | "VERSION_MISMATCH" | "SETTINGS";
+
+export interface HaEvent {
+  at: number;
+  kind: HaEventKind;
+  detail: string;
+  /** The admin who did it; absent when the server did it by itself. */
+  by?: string;
+}
+
+/** One row both servers changed while cut off: table and times only. */
+export interface HaConflict {
+  table: string;
+  theirsAt: number;
+  oursAt: number;
+  kept: "theirs" | "ours";
+  change: "insert" | "update" | "delete";
+}
+
+/** "Reconciled N changes, M conflicts". */
+export interface HaReconcileReport {
+  at: number;
+  fromTerm: number;
+  changes: number;
+  inserted: number;
+  updated: number;
+  deleted: number;
+  unchanged: number;
+  conflicts: number;
+  skipped: number;
+  items: HaConflict[];
+}
+
+export interface HaCopyProgress {
+  bytes: number;
+  total: number;
+  files: number;
+}
+
+/** GET /api/admin/ha: Admin › Server › High availability. */
+export interface HaStatus {
+  role: HaRole;
+  term: number;
+  state: HaState;
+  problem?: string;
+  thisUrl?: string;
+  peerUrl?: string;
+  pairedAt?: number;
+  schema: number;
+  version: string;
+  /** Derived from the key (never the key): both servers must show the same. */
+  keyId: string;
+  lastSeq: number;
+  appliedSeq: number;
+  lagChanges: number;
+  lagSeconds: number;
+  lastContactAt?: number;
+  logChanges: number;
+  failoverWaitMinutes: number;
+  autoFailover: boolean;
+  failoverAt?: number;
+  paused: boolean;
+  copy?: HaCopyProgress;
+  filesPending: number;
+  allowHttp: boolean;
+  reports: HaReconcileReport[];
+  events: HaEvent[];
+}
+
+/** POST /api/admin/ha/pairing-code: shown once; 10 minutes; single use. */
+export interface HaPairingCode {
+  code: string;
+  expiresAt: number;
+  mainUrl: string;
+}
+
+/** POST /api/admin/ha/pair: everything on this server is replaced by the main's, so confirm must be true. */
+export interface HaPairRequest {
+  mainUrl: string;
+  code: string;
+  thisUrl?: string;
+  confirm: boolean;
+}
+
+/** POST /api/admin/ha/promote (force: though the main doesn't answer), /make-standby, /unpair. */
+export interface HaConfirm {
+  confirm: boolean;
+  force?: boolean;
+}
+
+/** POST /api/admin/ha/pause. */
+export interface HaPause {
+  paused: boolean;
+}
+
+/** PUT /api/admin/ha/settings. */
+export interface HaSettingsChange {
+  /** 2 to 1440. */
+  failoverWaitMinutes?: number;
+  autoFailover?: boolean;
+}
+
+export const HA_TEXT = {
+  STANDBY: "This is the standby server: it shows everything, but changes are made on the main.",
+  STANDBY_BANNER: "You're on the standby server. Everything is here to read; to change anything, use the main.",
+  HANDING_OVER: "This server is handing over to the other one: try again in a moment.",
+} as const;
