@@ -33,6 +33,11 @@ import com.health.app.net.alerts
 import com.health.app.net.acknowledgeDisclaimer
 import com.health.app.net.claimsSummary
 import com.health.app.net.security
+import com.health.app.net.approveKeyDevice
+import com.health.app.net.ownKey
+import com.health.app.net.putAwayKeyOffer
+import com.health.app.net.refuseKeyDevice
+import com.health.app.net.unlockOwnKey
 import com.health.app.reminders.AlertNotices
 import com.health.app.reminders.DigestWorker
 import com.health.app.ui.alerts.Alerts
@@ -91,7 +96,11 @@ class Container(val context: Context) {
         .addInterceptor(ServerApi.authInterceptor({ settings.value.server }, { settings.value.token }))
         .build()
 
-    val api = ServerApi(http, { settings.value.server }, { settings.value.token }, onSignedOut = { scope.launch { signOut(requested = false) } })
+    val api = ServerApi(
+        http, { settings.value.server }, { settings.value.token },
+        onSignedOut = { scope.launch { signOut(requested = false) } },
+        onLocked = { keyLockedNow() },
+    )
 
     val signIn = SignIn(context, api, prefs) { signedInNow(it) }
 
@@ -230,11 +239,148 @@ class Container(val context: Context) {
         attempt { api.me() }.onSuccess { me ->
             _setupRequired.value = me.twoFactorSetupRequired
             _disclaimer.value = me.showDisclaimer
+            _offerOwnKey.value = me.offerOwnKey
+            if (me.ownKey != com.health.api.OwnKeyState.OFF) keyKnownOn = true
+            keyLockLoaded(me.locked)
         }
         attempt { api.security() }.onSuccess { o ->
             _security.value = o
             appLock.setMinutes(o.idle.effectiveMinutes)
         }
+        attempt { api.ownKey() }.onSuccess(::ownKeyLoaded)
+    }
+
+    // ---- Your own key (ui/security/OwnKeyScreen.kt): this sign-in locked or not, devices asking
+    // for the key (a notification for each after a sync), the one-time offer, and unlocking ----
+
+    private val _keyLocked = MutableStateFlow(false)
+
+    /**
+     * This sign-in doesn't have the person's own key yet ([com.health.api.Me.locked], or a sealed area
+     * answered 423 "locked"): a banner says so on every page, and sealed areas show the locked card.
+     */
+    val keyLocked: StateFlow<Boolean> = _keyLocked.asStateFlow()
+
+    private val _offerOwnKey = MutableStateFlow(false)
+
+    /** Offer "Lock your data with your own key" once, after the first-run notice ([com.health.api.Me.offerOwnKey]). */
+    val offerOwnKey: StateFlow<Boolean> = _offerOwnKey.asStateFlow()
+
+    private val _ownKey = MutableStateFlow<com.health.api.OwnKeyStatus?>(null)
+
+    /** Where the person's own key stands, as last looked up (Security's card, its page, You's line). */
+    val ownKey: StateFlow<com.health.api.OwnKeyStatus?> = _ownKey.asStateFlow()
+
+    /** Tells of each new device asking for the key (after each sync). */
+    val keyNotices = com.health.app.reminders.KeyRequestNotices(context)
+
+    private val _unlock = MutableStateFlow(com.health.app.ui.security.UnlockState())
+
+    /** Unlocking with the recovery key, for the locked card wherever it shows ([com.health.app.ui.security.LocalUnlocker]). */
+    val unlocker: com.health.app.ui.security.Unlocker = object : com.health.app.ui.security.Unlocker {
+        override val state: StateFlow<com.health.app.ui.security.UnlockState> = _unlock.asStateFlow()
+        override fun unlock(recoveryKey: String) = unlockOwnKey(recoveryKey)
+    }
+
+    /** The key is on (or on its way, or this sign-in is locked): worth asking about it after each sync. */
+    @Volatile
+    private var keyKnownOn = false
+
+    private fun asksKey(): Boolean = keyKnownOn || _keyLocked.value
+
+    /** A sealed area answered 423 "locked": this sign-in is locked. */
+    fun keyLockedNow() {
+        if (settings.value.signedIn && !_keyLocked.value) _keyLocked.value = true
+    }
+
+    /** `Me.locked` as the server said it; locked until now and not any more: what waited goes on. */
+    private fun keyLockLoaded(locked: Boolean) {
+        val was = _keyLocked.value
+        _keyLocked.value = locked
+        if (locked) keyKnownOn = true
+        if (was && !locked) keyUnlocked()
+    }
+
+    /** The key's status, loaded or changed here: whether this sign-in has the key follows it. */
+    fun ownKeyLoaded(status: com.health.api.OwnKeyStatus) {
+        _ownKey.value = status
+        keyKnownOn = status.state != com.health.api.OwnKeyState.OFF
+        keyLockLoaded(!status.unlocked)
+    }
+
+    /**
+     * Unlocked (with the recovery key, or approved from another device): what waited while it was
+     * locked goes now (doses marked from a notification, the outbox, reminders), and every page loads again.
+     */
+    private fun keyUnlocked() {
+        _unlock.value = com.health.app.ui.security.UnlockState()
+        scope.launch {
+            attempt { flushDoses() }
+            attempt { refreshReminders() }
+            dataChanged()
+            attempt { sync.sync() }
+        }
+    }
+
+    /** Unlocks this sign-in with the recovery key (from the locked card, wherever it shows). */
+    fun unlockOwnKey(recoveryKey: String) {
+        if (_unlock.value.busy) return
+        _unlock.value = com.health.app.ui.security.UnlockState(busy = true)
+        scope.launch {
+            attempt { api.unlockOwnKey(recoveryKey.trim()) }
+                .onSuccess { status ->
+                    ownKeyLoaded(status)
+                    _unlock.value = com.health.app.ui.security.UnlockState()
+                    tell("Unlocked")
+                }
+                .onFailure { e -> _unlock.value = com.health.app.ui.security.UnlockState(error = e.message ?: "Couldn't unlock just now") }
+        }
+    }
+
+    /**
+     * While this sign-in is locked and the app is open (the banner showing), whether it's been
+     * approved from another device yet: once it has, everything loads again ([keyUnlocked]).
+     */
+    suspend fun checkKeyApproved() {
+        if (!settings.value.signedIn || !_keyLocked.value) return
+        attempt { api.ownKey() }.onSuccess(::ownKeyLoaded)
+    }
+
+    /** After each sync: where the key stands, and a notification for each new device asking for it. */
+    suspend fun checkOwnKey() {
+        if (!settings.value.signedIn || _setupRequired.value || !asksKey()) return
+        val status = try {
+            api.ownKey()
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(TAG, "Couldn't look up the key: ${e.javaClass.simpleName}")
+            return
+        }
+        ownKeyLoaded(status)
+        keyNotices.tell(status.devices, reminders.canNotify(), discreet = appLock.discreet())
+    }
+
+    /** Gives a waiting device the key: its notification goes, and Today's Right now follows. */
+    suspend fun approveKeyDevice(id: String): com.health.api.OwnKeyStatus {
+        val status = api.approveKeyDevice(id)
+        keyNotices.cancel(id)
+        ownKeyLoaded(status)
+        dataChanged()
+        return status
+    }
+
+    /** "Not me": the waiting device is signed out. */
+    suspend fun refuseKeyDevice(id: String): com.health.api.OwnKeyStatus {
+        val status = api.refuseKeyDevice(id)
+        keyNotices.cancel(id)
+        ownKeyLoaded(status)
+        dataChanged()
+        return status
+    }
+
+    /** The one-time offer, put away: gone here at once, and the server told (it offers again next time if that fails). */
+    suspend fun putAwayKeyOffer() {
+        _offerOwnKey.value = false
+        attempt { api.putAwayKeyOffer() }.onFailure { Log.w(TAG, "Couldn't put the key's offer away: ${it.javaClass.simpleName}") }
     }
 
     /** A password reset an admin started for this person, as the phone's own notification (once each). */
@@ -328,6 +474,7 @@ class Container(val context: Context) {
             checkAlerts()
             checkClaims()
             checkSecurity()
+            checkOwnKey()
         }
     }
 
@@ -704,6 +851,13 @@ class Container(val context: Context) {
         claimNotices.clear()
         _claims.value = null
         securityNotices.clear()
+        // The person's own key: nothing of it stays (the key itself is never on the phone).
+        keyNotices.clear()
+        _keyLocked.value = false
+        keyKnownOn = false
+        _offerOwnKey.value = false
+        _ownKey.value = null
+        _unlock.value = com.health.app.ui.security.UnlockState()
         // The lock goes with the sign-in; the next one starts from the server's choice again.
         appLock.reset(signedOut = true)
         _security.value = null
@@ -793,14 +947,15 @@ class Container(val context: Context) {
     private fun startMeditation() {
         scope.launch {
             profile.map { it?.timezone }.distinctUntilChanged().collect { zone ->
-                if (zone != null && settings.value.signedIn && _viewing.value == null) {
+                // Locked, settings read as their defaults: the reminder waits for the real ones.
+                if (zone != null && settings.value.signedIn && _viewing.value == null && !_keyLocked.value) {
                     attempt { com.health.app.ui.meditation.MeditationReminders.refresh(context, api, zone()) }
                 }
             }
         }
         scope.launch {
             revision.drop(1).debounce(5_000).collect {
-                if (settings.value.signedIn && _viewing.value == null) attempt { com.health.app.ui.meditation.MeditationReminders.refresh(context, api, zone()) }
+                if (settings.value.signedIn && _viewing.value == null && !_keyLocked.value) attempt { com.health.app.ui.meditation.MeditationReminders.refresh(context, api, zone()) }
             }
         }
         scope.launch {

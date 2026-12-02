@@ -60,7 +60,13 @@ class Outbox(private val dir: File, private val limit: Int = 500) {
     fun add(account: String, batch: IngestBatch) {
         val folder = folders.of(account).apply { mkdirs() }
         folders.adopt(account)
-        val name = "${System.currentTimeMillis()}-${System.nanoTime() % 1_000_000}.json"
+        // Named by time, then a counter, so they sort in the order they were kept (two in the same
+        // millisecond too: a clock's remainder doesn't sort as text).
+        val stamp = System.currentTimeMillis()
+        var n = 0
+        fun name(n: Int) = String.format(java.util.Locale.ROOT, "%013d-%04d.json", stamp, n)
+        while (File(folder, name(n)).exists()) n++
+        val name = name(n)
         File(folder, name).writeText(ApiJson.encodeToString(IngestBatch.serializer(), batch))
         val files = files(account)
         if (files.size > limit) files.take(files.size - limit).forEach { it.delete() }
