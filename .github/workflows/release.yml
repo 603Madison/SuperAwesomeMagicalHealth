@@ -102,7 +102,8 @@ jobs:
         id: cert
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          SHA=$("$APKSIGNER" verify --print-certs "SuperAwesomeMagicalHealth-$TAG.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)
+          # apksigner words it "Signer #1 certificate …" or "V2 Signer: certificate …" by version and scheme.
+          SHA=$("$APKSIGNER" verify --print-certs "SuperAwesomeMagicalHealth-$TAG.apk" | grep -m1 -oE 'certificate SHA-256 digest: [0-9a-f]{64}' | awk '{print $NF}')
           if ! [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::Couldn't read the APK's signing certificate"
             exit 1
