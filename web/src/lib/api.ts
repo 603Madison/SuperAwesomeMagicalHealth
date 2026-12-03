@@ -14,7 +14,7 @@ import type {
   Routine, RoutineRun, CommunicationCard, NeuroSummary, TransitionOverview, TransitionProfile, MilestoneTemplate, Milestone,
   BodyChange, VoiceSession, HairRemovalSession, GenderMoment, Photo, PhotoAlbum, AiSettings, AiStatus, AiConsent, AiMessage,
   AiChatReply, AiBreakdownReply, AiAuditEntry, LayoutPrefs, ScreenLayout, VoicePlan, VoiceProgram, VoiceProgress, DeviceChoices, FoodPhotoEstimate, PortionEstimate, PortionFood,
-  NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback, IllnessFeedback,
+  NutrientTargets, RecentReadings, LikelyTemperature, LikelyTemperatureInput, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback, IllnessFeedback,
   AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
   SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone, OwnKeySetup, OwnKeyStatus,
   HaConfirm, HaInfo, HaPairRequest, HaPairingCode, HaPause, HaSettingsChange, HaStatus, Passkey, PasskeyConfirm, PasskeyList, PasskeyOptions,
@@ -101,6 +101,8 @@ export function setSignedOutHandler(handler: () => void) {
 const SHARED_PATHS = [
   "/api/day/", "/api/feed", "/api/trends", "/api/series", "/api/food/", "/api/measurements", "/api/workouts", "/api/sleep", "/api/checkins/",
   "/api/mind/", "/api/cycle", "/api/continence/", "/api/meds", "/api/labs", "/api/vitals/", "/api/drinks", "/api/symptoms/",
+  // Likely body temperature: the server gives nothing unless Sleep and Vitals are both shared.
+  "/api/temperature/likely",
   "/api/habits", "/api/hormones", "/api/appointments", "/api/supplies", "/api/neuro/", "/api/transition", "/api/photos",
   // Meditation counts as Mind for a share (its settings never: OWN_PATHS).
   "/api/meditations",
@@ -308,6 +310,8 @@ export const api = {
   deleteSleep: (id: string) => del<unknown>(`/api/sleep/${q(id)}`),
   /** The last [hours] as recorded, from one device or (without one) all of them. Never someone's share: don't call it while viewing one. */
   recent: (hours = 24, device?: string) => get<RecentReadings>(`/api/recent?hours=${hours}${device ? `&device=${q(device)}` : ""}`),
+  likelyTemperature: (hours = 24, device?: string) => get<LikelyTemperature>(`/api/temperature/likely?hours=${hours}${device ? `&device=${q(device)}` : ""}`),
+  saveLikelyTemperature: (input: LikelyTemperatureInput) => put<LikelyTemperature>("/api/temperature/likely", input),
   checkIn: (date: string) => get<CheckIn>(`/api/checkins/${q(date)}`),
   saveCheckIn: (checkIn: CheckIn) => put<CheckIn>(`/api/checkins/${q(checkIn.date)}`, checkIn),
 

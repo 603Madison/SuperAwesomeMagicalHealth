@@ -2081,3 +2081,9 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
 .alert-alarm-note svg { flex: none; margin-top: 2px; color: var(--primary); }
 
 /* Admin › Server › High availability. */
+
+/* Likely body temperature (pages/BodyDetail.tsx): an estimate, its switch, or how many readings to go. */
+.likely-card { gap: 6px; }
+.likely-card .likely-used, .likely-card .likely-pending { margin: 0; }
+.likely-card .toggle { margin-top: 6px; }
+.likely-card .likely-keep { align-items: center; gap: 12px; }

@@ -70,6 +70,17 @@ one "Also today" card, and **+ Log** has every way to add something.
 sleep stages, heart rate, blood oxygen, HRV, stress, breathing, skin temperature and steps, from all
 your devices together or one at a time, with the night shaded across every chart.
 
+**Body temperature**: a ring reads the skin of your finger, which runs a few degrees cooler than
+the rest of you. Take your temperature with a thermometer now and
+then (typed in, or from a Bluetooth thermometer), and once there are 5 readings on 3 different
+days, Body's temperature card can show your **likely body temperature** beside the ring's:
+"Likely body temperature: 98.1 °F", estimated from your ring using your own readings, with how far
+off it can be (±). It learns the night and the day separately when your readings cover both,
+leaves out fevers and workouts, and follows each new reading; a new ring starts over unless you
+keep the old one's adjustment. It's off until you turn it on, it's always called an estimate, it's
+never saved as a reading, and no alert ever uses it: only a thermometer's own reading counts as a
+fever.
+
 **Health alerts**: a heads-up when your readings look out of the ordinary for you, worth a doctor's
 look, or urgent. It watches for a heart rate that stays high at rest (above 120 by default, for
 10 minutes, not while walking or working out) or low while awake, an **irregular rhythm** from a

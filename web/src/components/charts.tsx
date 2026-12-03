@@ -336,7 +336,7 @@ export interface TimePoint {
  * follows the pointer and the arrow keys, and the tooltip reads out the value and its time.
  */
 export function TimeChart({
-  axis, points, kind = "line", color = "var(--c1)", formatY, formatTick = compact, yMin, yMax, gapMinutes = 30, bucketMinutes = 60, zero = false, label, height = 150, usual,
+  axis, points, kind = "line", color = "var(--c1)", formatY, formatTick = compact, yMin, yMax, gapMinutes = 30, bucketMinutes = 60, zero = false, label, height = 150, usual, dashed = false,
 }: {
   axis: TimeAxis;
   /** Oldest first. */
@@ -357,6 +357,8 @@ export function TimeChart({
   height?: number;
   /** The person's usual, drawn as a dotted line (in the points' own terms: an hour's steps for bars). */
   usual?: number;
+  /** A line that's an estimate (likely body temperature): dashed. */
+  dashed?: boolean;
 }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
@@ -463,7 +465,7 @@ export function TimeChart({
             );
           })}
           {kind === "line" && runs.map((run, i) => (run.length > 1
-            ? <path key={i} d={path(run)} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+            ? <path key={i} d={path(run)} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={dashed ? "6 5" : undefined} />
             : marker(run[0], i, 3)))}
           {kind === "points" && points.map((p, i) => marker(p, `d${i}`))}
           {usual != null && usual >= lo && usual <= hi && <UsualLine x1={pad.left} x2={pad.left + w} y={sy(usual)} />}

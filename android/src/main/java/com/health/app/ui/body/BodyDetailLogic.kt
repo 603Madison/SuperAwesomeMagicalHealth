@@ -57,6 +57,8 @@ data class BodyDetailState(
     val nights: List<SleepSummary> = emptyList(),
     /** Breathing over the span, from the series (the trends don't carry it). */
     val breathing: List<Point> = emptyList(),
+    /** Temperature's likely body temperature (an estimate from the ring and the person's thermometer), at every span. */
+    val likely: com.health.api.LikelyTemperature? = null,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
@@ -79,12 +81,19 @@ object BodyDetail {
     const val STATS = "stats"
     const val LIST = "list"
 
+    /** Temperature's only: likely body temperature. */
+    const val LIKELY = "likely"
+
     val SECTIONS = listOf(
         ArrangeItem(HEADLINE, "The latest"),
         ArrangeItem(CHART, "Chart"),
         ArrangeItem(STATS, "Average, lowest and highest"),
         ArrangeItem(LIST, "Each reading"),
     )
+
+    /** The sections of the detail [id]: temperature's with likely body temperature after the latest. */
+    fun sections(id: String): List<ArrangeItem> =
+        if (id == Recent.TEMPERATURE) SECTIONS.take(1) + ArrangeItem(LIKELY, Likely.NAME) + SECTIONS.drop(1) else SECTIONS
 
     /** A chosen nutrient's detail: "nutrient.FIBER". */
     const val NUTRIENT = "nutrient."
@@ -220,7 +229,7 @@ object BodyDetail {
         val title = title(id, state.span)
         if (state.span == BodySpan.DAY) {
             val readings = state.readings ?: return Page(title)
-            return if (id == Recent.SLEEP) daySleep(readings, state.usual?.days.orEmpty(), ctx, title) else dayReadings(id, readings, state.usual?.days.orEmpty(), ctx, title)
+            return if (id == Recent.SLEEP) daySleep(readings, state.usual?.days.orEmpty(), ctx, title) else dayReadings(id, readings, state.usual?.days.orEmpty(), ctx, title, state.likely)
         }
         if (id == "weight") return weight(state.weights, state.span, ctx, title)
         val trends = state.trends ?: return Page(title)
@@ -244,7 +253,7 @@ object BodyDetail {
         }
     }
 
-    private fun dayReadings(id: String, readings: RecentReadings, usualDays: List<TrendDay>, ctx: Ctx, title: String): Page {
+    private fun dayReadings(id: String, readings: RecentReadings, usualDays: List<TrendDay>, ctx: Ctx, title: String, likely: com.health.api.LikelyTemperature? = null): Page {
         val metric = dayMetric(id, readings) ?: return Page(title, listTitle = "Each hour")
         val series = Recent.series(readings).getValue(metric)
         val counts = metric == Metric.STEPS
@@ -255,12 +264,17 @@ object BodyDetail {
             else -> null
         }
         fun shown(v: Double) = Recent.value(metric, v, ctx.units)
-        val scaled = if (usual != null) points + Point(readings.from, Recent.shown(metric, usual, ctx.units)) else points
+        // Likely body temperature beside the ring's skin, where it's on: the second line, dashed, named as the estimate it is.
+        val estimate = if (metric == Metric.SKIN_TEMPERATURE) Likely.points(likely, ctx.units) else emptyList()
+        val lines = if (estimate.isEmpty()) listOf(points) else listOf(points, estimate)
+        val scaled = (if (usual != null) points + Point(readings.from, Recent.shown(metric, usual, ctx.units)) else points) + estimate
         val chart = Chart(
-            lines = listOf(points), names = listOf(title), bars = counts, bucket = (series.bucketMinutes ?: 60) * 60_000L,
+            lines = lines, names = if (estimate.isEmpty()) listOf(title) else listOf("Skin", "${Likely.NAME} (an estimate)"),
+            bars = counts, bucket = (series.bucketMinutes ?: 60) * 60_000L,
             axis = TimeAxis.of(readings.from, readings.to, ctx.zone), scale = Recent.scale(metric, scaled, ctx.units),
             reference = usual?.let { Recent.shown(metric, it, ctx.units) }, referenceText = usual?.let { "Dashed line: your usual, ${shown(it)}" },
-            description = Recent.description(title, series, ctx.units),
+            description = Recent.description(title, series, ctx.units) +
+                (if (estimate.isEmpty()) "" else " Dashed: ${Likely.NAME.lowercase()}, an estimate from your ring and your thermometer readings."),
         )
         val values = series.points
         val stats: List<Stat>

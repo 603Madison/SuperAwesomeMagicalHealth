@@ -334,7 +334,7 @@ private fun DayCards(readings: RecentReadings, state: BodyState, sections: List<
             val ids = key.split("+")
             if (ids.size == 2 || ids[0] in BodyText.TILES) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ids.forEach { id -> Box(Modifier.weight(1f).fillMaxHeight()) { ReadingTile(id, series, usualDays, today, units, zone) { details(id) } } }
+                    ids.forEach { id -> Box(Modifier.weight(1f).fillMaxHeight()) { ReadingTile(id, series, usualDays, today, units, zone, state.likely) { details(id) } } }
                     if (ids.size == 1) Spacer(Modifier.weight(1f))
                 }
             } else when (ids[0]) {
@@ -454,7 +454,10 @@ private fun StepsCard(series: com.health.api.RecentSeries, axis: TimeAxis, shade
 
 /** A small tile: a reading's name, its figure, and a line against the person's usual (or its range). */
 @Composable
-private fun ReadingTile(id: String, series: Map<Metric, com.health.api.RecentSeries>, usualDays: List<com.health.api.TrendDay>, today: String, units: Units, zone: ZoneId, onDetails: () -> Unit) {
+private fun ReadingTile(
+    id: String, series: Map<Metric, com.health.api.RecentSeries>, usualDays: List<com.health.api.TrendDay>, today: String, units: Units, zone: ZoneId,
+    likely: com.health.api.LikelyTemperature?, onDetails: () -> Unit,
+) {
     val warn = AppTheme.status.warn
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     var label = ""
@@ -504,6 +507,11 @@ private fun ReadingTile(id: String, series: Map<Metric, com.health.api.RecentSer
             } else if (skin != null) {
                 value = BodyText.average(skin, units)
                 line = "skin, on average"
+            }
+            // Likely body temperature, where the person turned it on: an estimate beside the ring's (a thermometer's own reading says more).
+            if (body == null && value != null && Likely.state(likely) == Likely.State.SHOWN) {
+                line = Likely.line(likely!!, units)
+                lineColor = quiet
             }
         }
     }

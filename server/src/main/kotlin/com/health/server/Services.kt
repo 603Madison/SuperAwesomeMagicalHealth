@@ -131,6 +131,8 @@ class Services(
     /** When plain HTTP last reached the server, for Admin › Server (security/Transport.kt). */
     val transport = com.health.server.security.PlainHttpLog(db, clock)
     val days = DayService(db, profiles, records, clock)
+    /** Likely body temperature: the ring's skin, adjusted by the person's own thermometer readings (an estimate, kept nowhere). */
+    val likelyTemperature = com.health.server.insights.LikelyTemperatureService(records, profiles, userSettings, clock)
     val ingest = Ingest(db, devices, records, days, profiles, clock)
     val fit = FitImporter(ingest)
     val foodDatabase = OpenFoodFacts(http, db, clock, foodDatabaseUrls)

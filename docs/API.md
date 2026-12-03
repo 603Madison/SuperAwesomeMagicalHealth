@@ -418,6 +418,7 @@ asked), nothing without a module, and no page the viewer can't open; meals lose 
 | `GET /api/food/targets` · `PUT` | `NutrientTargets` / `NutrientTargetsChange`: each nutrient's reference intake, upper limit and the person's own target |
 | `POST /api/water` · `DELETE /api/water/{id}` | `WaterEntry` |
 | `GET /api/recent?hours=24&device=` | `RecentReadings`: the last hours as recorded (1–72, default 24), from one device or all: the nights and naps in it with their stages, and heart rate, blood oxygen, HRV, stress, breathing, temperature and steps (hourly), each with its points and a summary. Never shared |
+| `GET /api/temperature/likely?hours=24&device=` · `PUT` | `LikelyTemperature` / `LikelyTemperatureInput {show?, keep?}`: likely body temperature, an estimate from the ring's skin temperature and the person's own thermometer readings (see "Likely body temperature" below). Shared only where both Sleep and Vitals are (otherwise an empty answer); `PUT` is the person's own |
 | `GET /api/mealie` · `PUT` · `DELETE` | `MealieStatus` / `MealieConnect`: the person's Mealie (its address and an API token, checked with Mealie before it's saved; the token is never returned) |
 | `GET /api/mealie/recipes?q=` | `MealieRecipes`: recipes in Mealie (2+ characters, up to 10), each with one serving as a `Food` when it has nutrition there |
 | `GET /api/mealie/recipes/{slug}` | `MealieRecipe` |
@@ -886,6 +887,30 @@ thermometer is a sample (`GET /api/measurements?metric=BODY_TEMPERATURE`), share
 feature; samples of the
 `BLOOD_PRESSURE_*` and `BLOOD_GLUCOSE` metrics (from Health Connect) count too. Only readings
 entered by hand can be deleted.
+
+### Likely body temperature
+
+A ring reads the skin of a finger, a few degrees cooler than the body (more so by day). Each
+thermometer reading (`BODY_TEMPERATURE`, typed in or from a thermometer) is paired with the
+ring's skin readings within 40 minutes of it (the median of the nearest three, from that one
+device), leaving out workouts and the hour after them, and readings of 38 °C or more or 35 °C or
+under (a fever or a chill moves the body without the skin, and would bend the offset). The
+person's offset is the median of the newest 40 pairs from the last 180 days, after pairs more than
+three robust spreads (1.4826 × the median absolute deviation, at least 0.2 °C) from the median
+are left out. The night (10 pm to 8 am by their clock) and the day each get their own offset when
+both have 3 pairs or more on 2 days or more; otherwise one offset serves both. It's `ready` with 5
+pairs on 3 days (`needed` says how many more readings, on different days); `spread` (± °C, never
+under 0.2) is 1.4826 × the median distance of the pairs from their offset.
+
+`GET /api/temperature/likely` answers for the ring the latest skin reading came from (or
+`device`): `latest` is the estimate (°C) at the latest skin reading outside a workout (`skin`),
+`points` the window's estimates (`hours`, 1–72) for a dashed line, `offsets` each part of the
+day's. A new ring starts over; while it isn't ready and an earlier one is, `previous` names it, and
+`PUT {"keep":true}` pools the earlier ring's pairs with the new one's (`keptFrom`; `{"keep":false}`
+starts over). `PUT {"show":true}` is the person's choice to show it (sealed in their settings,
+`temperature.likely`), off until they turn it on. It's worked out on each look and kept nowhere:
+never a `BODY_TEMPERATURE` reading, never read by a health alert, the thermometer rules or the
+illness check, and always labelled as an estimate.
 
 ### Drinks (with food)
 
