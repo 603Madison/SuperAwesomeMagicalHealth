@@ -139,6 +139,8 @@ fun MedsRoute(onEdit: (String?) -> Unit, onOpen: ((String) -> Unit)? = null) {
     val hormonesOn = Module.HORMONES in com.health.app.ui.care.shownModules()
     val vm = viewModel { MedsViewModel(c) }
     val state by vm.state.collectAsState()
+    val asOf by c.offlineCache.asOf.collectAsState()
+    val viewing by c.viewing.collectAsState()
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
@@ -172,6 +174,7 @@ fun MedsRoute(onEdit: (String?) -> Unit, onOpen: ((String) -> Unit)? = null) {
             },
             hormones = onOpen?.takeIf { hormonesOn }?.let { go -> { go("hormones") } },
         ),
+        offlineAsOf = asOf.takeIf { viewing == null },
     )
 }
 
@@ -188,7 +191,7 @@ fun labSections(labs: List<LabResult>): List<ArrangeItem> =
     labs.sortedByDescending { it.at }.map { it.name }.distinctBy { it.lowercase() }.map { ArrangeItem(sectionId("lab", it), it) }.distinctBy { it.id }
 
 @Composable
-fun MedsScreen(state: MedsState, zone: ZoneId, actions: MedsActions, canNotify: Boolean = true, canBeExact: Boolean = true) {
+fun MedsScreen(state: MedsState, zone: ZoneId, actions: MedsActions, canNotify: Boolean = true, canBeExact: Boolean = true, offlineAsOf: Long? = null) {
     val readOnly = com.health.app.ui.care.LocalReadOnly.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenTitle("Medications", "Doses, reminders and results") {
@@ -201,6 +204,8 @@ fun MedsScreen(state: MedsState, zone: ZoneId, actions: MedsActions, canNotify: 
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SegmentedChoice(MedsTab.entries, state.tab, { it.label }, actions.tab)
+            // Showing the phone's kept copy (the server can't be reached): doses taken now still wait and go.
+            offlineAsOf?.let { com.health.app.ui.components.OfflineNote(it, zone) }
             when {
                 state.loading && state.day == null -> Loading()
                 state.error != null && state.day == null -> ErrorCard(state.error, actionLabel = "Try again", onAction = actions.retry)

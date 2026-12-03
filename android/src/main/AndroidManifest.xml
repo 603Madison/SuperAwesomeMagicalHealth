@@ -105,6 +105,18 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="s">
 
+        <!--
+            Satellite data (T-Mobile's T-Satellite and the like): this app is made for constrained
+            satellite networks, so Android lets it use one when it's the only network there is, and
+            lists it among the satellite-ready apps in Settings. The value is the app's own package
+            name, as SatelliteManager.PROPERTY_SATELLITE_DATA_OPTIMIZED asks (Android 16 QPR2, API
+            36.1; older versions ignore it). On such a link the app saves data (net/LowData.kt).
+            developer.android.com/develop/connectivity/satellite/constrained-networks
+        -->
+        <meta-data
+            android:name="android.telephony.PROPERTY_SATELLITE_DATA_OPTIMIZED"
+            android:value="${applicationId}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -73,6 +73,24 @@ object UrgentRules {
 
     const val EMERGENCY = "If you have chest pain or pressure, feel faint, are very short of breath, or your heart is racing and won't settle, call your local emergency number now."
 
+    /**
+     * What the phone has collected ([batches], as it sends them) as the rules' input: each device
+     * known by its kind and identifier, a chest strap's heart rate preferred where it measured.
+     */
+    fun inputOf(batches: List<IngestBatch>, settings: AlertSettings, now: Long): UrgentInput = UrgentInput(
+        now = now,
+        samples = batches.flatMap { b ->
+            val device = "${b.device.kind.name}:${b.device.identifier}"
+            val strap = b.device.kind == DeviceKind.HEART_RATE_STRAP
+            b.samples.map { UrgentSample(device, strap, it.metric, it.start, it.end, it.value) }
+        },
+        asleep = batches.flatMap { b -> b.sleep.map { it.start..it.end } },
+        workouts = batches.flatMap { b -> b.workouts.map { it.start..it.end } },
+        bloodPressure = batches.flatMap { it.bloodPressure },
+        glucose = batches.flatMap { it.glucose },
+        settings = settings,
+    )
+
     /** Every urgent alert in [i]; none with alerts off. Each extra alert only where the person turned it on. */
     fun check(i: UrgentInput): List<UrgentAlert> {
         if (!i.settings.enabled) return emptyList()

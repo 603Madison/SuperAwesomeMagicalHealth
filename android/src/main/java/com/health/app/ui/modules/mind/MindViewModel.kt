@@ -98,7 +98,7 @@ class MindViewModel(private val c: Container) : ViewModel() {
         }
     }
 
-    fun logMood(entry: MoodEntry) = act("Mood saved") { c.ui.addMood(entry) }
+    fun logMood(entry: MoodEntry) = c.queue(com.health.app.ui.log.Queued.mood(entry, c.zone()), "Mood saved")
 
     fun deleteMood(id: String) = act(null) { c.ui.deleteMood(id) }
 
@@ -108,7 +108,7 @@ class MindViewModel(private val c: Container) : ViewModel() {
 
     fun deleteJournal(id: String) = act("Entry deleted") { c.ui.deleteJournal(id) }
 
-    fun logSession(session: MindfulnessSession) = act("Nicely done") { c.ui.addMindSession(session) }
+    fun logSession(session: MindfulnessSession) = c.queue(com.health.app.ui.log.Queued.mindSession(session, c.zone()), "Nicely done")
 
     fun submitScreener(result: ScreenerResult) {
         viewModelScope.launch {

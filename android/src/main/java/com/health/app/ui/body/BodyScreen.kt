@@ -119,6 +119,8 @@ class BodyActions(
     val open: (String) -> Unit = {},
     val logWeight: (Double) -> Unit = {},
     val deleteWeight: (Long) -> Unit = {},
+    /** Low-data mode's "Do it anyway": the year loads now. */
+    val loadAnyway: () -> Unit = {},
 )
 
 /**
@@ -134,6 +136,9 @@ fun BodyRoute(open: (String) -> Unit, device: String? = null, onBack: (() -> Uni
     val profile by c.profile.collectAsState()
     val unseen by c.unseenAlerts.collectAsState()
     val alerts by c.alerts.collectAsState()
+    val asOf by c.offlineCache.asOf.collectAsState()
+    val viewing by c.viewing.collectAsState()
+    val net by c.net.collectAsState()
     LaunchedEffect(ask) {
         if (ask != null) {
             vm.span(ask)
@@ -144,7 +149,7 @@ fun BodyRoute(open: (String) -> Unit, device: String? = null, onBack: (() -> Uni
         state, settings.units, c.zone(),
         BodyActions(
             back = onBack, span = vm::span, choose = vm::choose, refresh = vm::refresh, retry = { vm.load() }, syncNow = vm::syncNow, open = open,
-            logWeight = { vm.logWeight(it) }, deleteWeight = { vm.deleteWeight(it) },
+            logWeight = { vm.logWeight(it) }, deleteWeight = { vm.deleteWeight(it) }, loadAnyway = vm::loadAnyway,
         ),
         goals = profile?.goals ?: Goals(),
         modules = com.health.app.ui.care.shownModules(),
@@ -153,6 +158,8 @@ fun BodyRoute(open: (String) -> Unit, device: String? = null, onBack: (() -> Uni
         micros = com.health.app.ui.food.showsMicros(),
         unseenAlerts = unseen,
         alerts = alerts,
+        offlineAsOf = asOf.takeIf { viewing == null },
+        net = net,
     )
 }
 
@@ -175,6 +182,10 @@ fun BodyScreen(
     unseenAlerts: Int = 0,
     alerts: HealthAlerts? = null,
     now: Long = System.currentTimeMillis(),
+    /** Showing the phone's kept copy (the server can't be reached): when it's from. */
+    offlineAsOf: Long? = null,
+    /** The connection: in low-data mode the year waits. */
+    net: com.health.app.net.NetState = com.health.app.net.NetState.NORMAL,
 ) {
     val readOnly = LocalReadOnly.current
     var weighing by remember { mutableStateOf(false) }
@@ -191,7 +202,10 @@ fun BodyScreen(
                 else ArrangeAction(FeatureScreens.TRENDS, "Body over time", trendsSections(modules, water, micros))
             }
             SpanSwitch(state.span, actions.span)
+            offlineAsOf?.let { com.health.app.ui.components.OfflineNote(it, zone) }
             when {
+                !day && state.deferred && state.trends?.days?.size != state.span.days ->
+                    com.health.app.ui.components.LowDataNote(com.health.app.net.Traffic.BIG_CHARTS, net, onAnyway = actions.loadAnyway)
                 day && readOnly -> EmptyState(Icons.Rounded.Lock, "Only for your own data", "The last 24 hours are only ever your own. Choose Week, Month or Year to see what's shared.")
                 day -> Day(state, readings, recentSections, units, zone, actions, now)
                 else -> {

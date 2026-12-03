@@ -2,9 +2,9 @@ package com.health.app.net
 
 import kotlinx.serialization.Serializable
 
-/** `GET /api/health`: whether the server is up, and its version ("0.3.0"). */
+/** `GET /api/health`: whether the server is up, its version ("0.3.0"), and what it takes that older ones don't ("gzip-ingest", "idempotency"). */
 @Serializable
-data class ServerHealth(val ok: Boolean = false, val version: String? = null)
+data class ServerHealth(val ok: Boolean = false, val version: String? = null, val features: List<String> = emptyList())
 
 suspend fun ServerApi.serverHealth(): ServerHealth = get("${base()}/api/health", ServerHealth.serializer(), auth = false)
 

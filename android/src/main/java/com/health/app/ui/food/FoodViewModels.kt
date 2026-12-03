@@ -21,7 +21,6 @@ import com.health.api.Meal
 import com.health.api.Nutrients
 import com.health.api.WaterEntry
 import com.health.app.Container
-import com.health.app.net.addDrink
 import com.health.app.net.clearFoods
 import com.health.app.net.aiStatus
 import com.health.app.net.deleteDrink
@@ -223,7 +222,10 @@ class FoodViewModel(private val c: Container) : ViewModel() {
 
     fun change(id: String, change: FoodEntryChange) = act(null) { c.ui.changeFood(id, change) }
 
-    fun addWater(ml: Int) = act("Added $ml ml of water") { c.ui.addWater(WaterEntry(_state.value.date.toString(), ml)) }
+    fun addWater(ml: Int) = c.queue(
+        com.health.app.ui.log.Queued.water(WaterEntry(_state.value.date.toString(), ml, at = drinkTime()), c.settings.value.units, c.zone()),
+        "Added $ml ml of water",
+    )
 
     fun deleteWater(id: String) = act(null) { c.ui.deleteWater(id) }
 
@@ -232,9 +234,11 @@ class FoodViewModel(private val c: Container) : ViewModel() {
         if (s.date == s.today) System.currentTimeMillis() else s.date.atTime(12, 0).atZone(c.zone()).toInstant().toEpochMilli()
     }
 
-    fun quickDrink(kind: DrinkKind) = act("${kind.label} logged") { c.api.addDrink(quickDrink(kind, drinkTime())) }
+    fun quickDrink(kind: DrinkKind) = c.queue(com.health.app.ui.log.Queued.drink(quickDrink(kind, drinkTime()), c.settings.value.units, c.zone()), "${kind.label} logged")
 
-    fun saveDrink(drink: Drink) = act("Saved") { if (drink.id == null) c.api.addDrink(drink) else c.api.updateDrink(drink) }
+    fun saveDrink(drink: Drink) =
+        if (drink.id == null) c.queue(com.health.app.ui.log.Queued.drink(drink, c.settings.value.units, c.zone()), "Saved")
+        else act("Saved") { c.api.updateDrink(drink) }
 
     fun deleteDrink(id: String) = act(null) { c.api.deleteDrink(id) }
 
@@ -265,6 +269,8 @@ data class AddFoodState(
     val mealieSearching: Boolean = false,
     /** Mealie is connected but paused in Where your data goes: it isn't asked, and the search says so. */
     val mealiePaused: Boolean = false,
+    /** Low-data mode: the search was of the person's own foods on the phone (food databases wait), with "Do it anyway". */
+    val searchedMine: Boolean = false,
 )
 
 class AddFoodViewModel(private val c: Container, val date: LocalDate, val meal: Meal) : ViewModel() {
@@ -272,6 +278,15 @@ class AddFoodViewModel(private val c: Container, val date: LocalDate, val meal: 
     val state: StateFlow<AddFoodState> = _state.asStateFlow()
     private var searchJob: Job? = null
     private var mealieJob: Job? = null
+
+    /** Low-data mode's "Do it anyway": food databases are searched on this page. */
+    private var anyway = false
+
+    /** "Do it anyway": what's typed is searched for in food databases now. */
+    fun searchAnyway() {
+        anyway = true
+        query(_state.value.query)
+    }
 
     init {
         viewModelScope.launch {
@@ -302,6 +317,14 @@ class AddFoodViewModel(private val c: Container, val date: LocalDate, val meal: 
             _state.update { it.copy(results = null, searching = false, mealie = null, mealieSearching = false) }
             return
         }
+        // Low-data mode (a satellite link): the person's own foods, searched on the phone; food databases wait.
+        if (com.health.app.net.LowData.defers(com.health.app.net.Traffic.FOOD_SEARCH, c.net.value, anyway)) {
+            mealieJob?.cancel()
+            val mine = com.health.app.net.LowData.searchMine(_state.value.recent, text) { it.name }
+            _state.update { it.copy(results = FoodSearch(mine, emptyList()), searching = false, searchedMine = true, mealie = null, mealieSearching = false) }
+            return
+        }
+        _state.update { it.copy(searchedMine = false) }
         // Mealie is asked alongside the server's own search, and each shows when it comes.
         searchMealie(text)
         searchJob = viewModelScope.launch {
@@ -381,10 +404,17 @@ class AddFoodViewModel(private val c: Container, val date: LocalDate, val meal: 
         }
     }
 
-    fun add(food: Food, servings: Double) = save { c.ui.addFood(FoodEntryInput(date.toString(), meal, servings, food = food)) }
+    /** Logs [servings] of [food]: kept on the phone and sent in order, with no connection too (Container.queue). */
+    fun add(food: Food, servings: Double) = queue(FoodEntryInput(date.toString(), meal, servings, food = food))
 
     fun quickAdd(name: String, nutrients: Nutrients) =
-        save { c.ui.addFood(FoodEntryInput(date.toString(), meal, 1.0, name = name.ifBlank { "Quick add" }, nutrients = nutrients)) }
+        queue(FoodEntryInput(date.toString(), meal, 1.0, name = name.ifBlank { "Quick add" }, nutrients = nutrients))
+
+    private fun queue(input: FoodEntryInput) {
+        val viewing = c.viewing.value != null
+        c.queue(com.health.app.ui.log.Queued.food(input, c.zone()), "Added to ${meal.label.lowercase()}")
+        if (!viewing) _state.update { it.copy(done = true, picked = null, unknownBarcode = null) }
+    }
 
     /** Saves a new food of the person's own, then logs [servings] of it. */
     fun create(food: Food, servings: Double) = save {

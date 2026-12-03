@@ -145,13 +145,14 @@ fun CareRoute(open: (String) -> Unit) {
         claims = viewing == null && claims?.connected == true,
         clock = { Format.timeOfDay(it, zone) },
     )
-    CareScreen(state, ctx, CareActions(open = open, take = vm::take, change = { changing = true }, retry = vm::load))
+    val asOf by c.offlineCache.asOf.collectAsState()
+    CareScreen(state, ctx, CareActions(open = open, take = vm::take, change = { changing = true }, retry = vm::load), offlineAsOf = asOf.takeIf { viewing == null })
     if (changing) ChangeSheet(onDismiss = { changing = false })
 }
 
 /** The tab itself, from [state] and [ctx]: drawn the same in the app and in screenshots. */
 @Composable
-fun CareScreen(state: CareState, ctx: CareContext, actions: CareActions) {
+fun CareScreen(state: CareState, ctx: CareContext, actions: CareActions, offlineAsOf: Long? = null) {
     var arranging by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<DueDose?>(null) }
     val areas = CareArea.shown(ctx.modules, ctx.meditation, ctx.claims)
@@ -170,6 +171,8 @@ fun CareScreen(state: CareState, ctx: CareContext, actions: CareActions) {
             if (areas.size > 1) ArrangeButton { arranging = true }
         }
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Showing the phone's kept copy (the server can't be reached).
+            offlineAsOf?.let { com.health.app.ui.components.OfflineNote(it, ctx.zone) }
             when {
                 areas.isEmpty() -> NothingTracked(ctx.viewing) { actions.open(CHOOSE_WHAT_YOU_TRACK) }
                 state.starting -> Loading()

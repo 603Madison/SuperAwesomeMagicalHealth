@@ -231,7 +231,16 @@ class RecordsViewModel(private val c: Container) : ViewModel() {
         }
     }
 
-    fun sync(c0: RecordConnection) = act(c0.id, "${c0.organization}: up to date") { c.api.syncRecords(c0.id) }
+    /** "Update now"; in low-data mode (a satellite link) it waits, with "Do it anyway" beside the note. */
+    fun sync(c0: RecordConnection, anyway: Boolean = false) {
+        // An insurer's connection brings claims; a portal's, medical records.
+        val what = if (c0.provider.insurer) com.health.app.net.Traffic.CLAIMS_SYNC else com.health.app.net.Traffic.RECORDS_SYNC
+        if (com.health.app.net.LowData.defers(what, c.net.value, anyway)) {
+            c.tell(com.health.app.net.LowData.deferredNote(what, c.net.value), "Do it anyway") { sync(c0, anyway = true) }
+            return
+        }
+        act(c0.id, "${c0.organization}: up to date") { c.api.syncRecords(c0.id) }
+    }
 
     fun disconnect(c0: RecordConnection, keep: Boolean) =
         act(c0.id, if (keep) "Disconnected ${c0.organization}; what it brought in is kept" else "Disconnected ${c0.organization}") { c.api.disconnectRecords(c0.id, keep) }
@@ -287,7 +296,7 @@ fun RecordsRoute(onBack: () -> Unit, onOpen: (String) -> Unit, onAddMedication: 
     RecordsScreen(
         state,
         RecordsActions(
-            back = onBack, retry = vm::load, search = vm::search, connect = vm::connect, sync = vm::sync, disconnect = vm::disconnect, remove = vm::remove,
+            back = onBack, retry = vm::load, search = vm::search, connect = vm::connect, sync = { vm.sync(it) }, disconnect = vm::disconnect, remove = vm::remove,
             addMedication = { onAddMedication(RecordsLogic.draft(it)) }, open = onOpen,
             openAdmin = { attempt { c.context.startActivity(Intent(Intent.ACTION_VIEW, "${settings.server.trimEnd('/')}/admin#records".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
         ),

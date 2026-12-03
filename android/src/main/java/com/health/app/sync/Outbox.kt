@@ -109,4 +109,13 @@ class Outbox(private val dir: File, private val limit: Int = 500) {
 
     /** Forgets what [account] has waiting (signing out when the person asks). */
     fun clear(account: String) = folders.clear(account)
+
+    /**
+     * The batches [account] has waiting that were kept in the last [withinMs] (newest [max] at
+     * most): what the phone checks for the most urgent alerts while the server can't be reached.
+     */
+    fun recent(account: String, withinMs: Long, max: Int = 60, now: Long = System.currentTimeMillis()): List<IngestBatch> =
+        files(account).filter { now - (it.name.substringBefore('-').toLongOrNull() ?: 0L) <= withinMs }.takeLast(max).mapNotNull { file ->
+            attempt { ApiJson.decodeFromString(IngestBatch.serializer(), file.readText()) }.getOrNull()
+        }
 }

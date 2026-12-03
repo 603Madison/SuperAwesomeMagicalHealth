@@ -27,6 +27,12 @@ import com.health.app.ui.alerts.Alerts
 class AlertNotices(private val context: Context, private val emergency: EmergencyAlarm = EmergencyAlarm(context)) {
     private val prefs = context.getSharedPreferences("health-alerts", Context.MODE_PRIVATE)
 
+    /**
+     * Whether the phone itself already told of [HealthAlert] (worked out on the phone while the
+     * server couldn't be reached: [PhoneAlerts]): the server's alert for it then sounds nothing.
+     */
+    var toldOnPhone: (HealthAlert) -> Boolean = { false }
+
     /** The alerts told of, oldest first ([Alerts.noticeKey]). */
     fun told(): List<String> = prefs.getString(KEY, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
 
@@ -36,13 +42,28 @@ class AlertNotices(private val context: Context, private val emergency: Emergenc
      */
     fun tell(result: HealthAlerts, canNotify: Boolean, discreet: Boolean = false): Int {
         if (!canNotify) return 0
-        val due = Alerts.toTell(result.alerts, result.settings, told().toSet())
+        val all = Alerts.toTell(result.alerts, result.settings, told().toSet())
+        // One the phone already told of (and maybe sounded) while offline: not again. Its alarm,
+        // if the person saw it, counts as seen for the server's one too.
+        val (onPhone, due) = all.partition(toldOnPhone)
+        if (onPhone.isNotEmpty()) {
+            onPhone.forEach { emergency.acknowledge(it.id, keep = false) }
+            prefs.edit { putString(KEY, Alerts.rememberTold(told(), onPhone.map(Alerts::noticeKey)).joinToString("\n")) }
+        }
         if (due.isEmpty()) return 0
         channels(context)
         // Oldest first, so the newest is on top.
         due.reversed().forEach { show(it, discreet) }
         prefs.edit { putString(KEY, Alerts.rememberTold(told(), due.map(Alerts::noticeKey)).joinToString("\n")) }
         return due.size
+    }
+
+    /** Tells of one alert the phone worked out itself (urgent: the emergency alarm where it's armed), as [tell] would. */
+    fun tellOne(alert: HealthAlert, canNotify: Boolean, discreet: Boolean) {
+        if (!canNotify) return
+        channels(context)
+        show(alert, discreet)
+        prefs.edit { putString(KEY, Alerts.rememberTold(told(), listOf(Alerts.noticeKey(alert))).joinToString("\n")) }
     }
 
     /** Takes [alert]'s notification away (it was put away), its alarm with it. */

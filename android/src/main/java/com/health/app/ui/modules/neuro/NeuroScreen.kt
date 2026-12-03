@@ -66,7 +66,6 @@ import com.health.app.HealthApp
 import com.health.app.MainActivity
 import com.health.app.attempt
 import com.health.app.data.DeviceChoices
-import com.health.app.net.addEnergyCheck
 import com.health.app.net.deleteEnergyCheck
 import com.health.app.net.energyDays
 import com.health.app.net.saveEnergyDay
@@ -177,7 +176,7 @@ fun NeuroRoute(open: (String) -> Unit) {
             },
             retry = { vm.load() },
             energy = EnergyFocusActions(
-                checkIn = { check -> vm.act("Thanks for checking in") { it.addEnergyCheck(check) } },
+                checkIn = { check -> c.queue(com.health.app.ui.log.Queued.energy(check, c.zone()), "Thanks for checking in") },
                 delete = { id -> vm.act("Check-in removed") { it.deleteEnergyCheck(id) } },
                 saveSettings = { settings -> vm.act("Saved") { it.saveEnergyFocusSettings(settings) } },
                 retry = { vm.load() },

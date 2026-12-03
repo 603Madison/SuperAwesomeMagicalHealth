@@ -79,7 +79,6 @@ import com.health.app.ui.modules.StepScale
 import com.health.app.ui.theme.AppTheme
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -447,11 +446,8 @@ fun ChangeSheet(onDismiss: () -> Unit) {
             WearText.changeDraft(d.wearing, d.settings, d.supplies, d.recent, System.currentTimeMillis()),
             FormContext(fields, d.settings, d.supplies, d.wearing), d.recent,
             onSave = { entry ->
-                c.scope.launch {
-                    attempt { c.ui.addContinence(entry) }
-                        .onSuccess { c.tell("Change logged"); c.dataChanged(); c.continenceChanged() }
-                        .onFailure { c.tell(it.message ?: "Couldn't save that") }
-                }
+                // Kept on the phone and sent in order, with no connection too; the next check's reminder follows once it's in.
+                c.queue(com.health.app.ui.log.Queued.continence(entry, c.zone()), "Change logged")
                 onDismiss()
             },
             onDelete = null,

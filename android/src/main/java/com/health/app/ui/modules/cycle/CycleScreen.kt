@@ -160,11 +160,8 @@ class CycleViewModel(private val c: Container) : ViewModel() {
 
     fun month(month: YearMonth) = _state.update { it.copy(month = month) }
 
-    fun save(day: CycleDay) = viewModelScope.launch {
-        attempt { c.ui.saveCycleDay(day) }
-            .onSuccess { c.tell("Saved"); c.dataChanged() }
-            .onFailure { c.tell(it.message ?: "Couldn't save that") }
-    }
+    /** Kept on the phone and sent in order, with no connection too (Container.queue). */
+    fun save(day: CycleDay) = c.queue(com.health.app.ui.log.Queued.cycleDay(day, c.zone()), "Saved")
 
     fun clear(date: LocalDate) = viewModelScope.launch {
         attempt { c.ui.deleteCycleDay(date.toString()) }

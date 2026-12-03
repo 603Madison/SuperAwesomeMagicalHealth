@@ -136,9 +136,10 @@ class VitalsViewModel(private val c: Container) : ViewModel() {
             .onFailure { c.tell(it.message ?: "That didn't work") }
     }
 
-    fun addBloodPressure(bp: BloodPressure) = act("Blood pressure saved") { c.ui.addBloodPressure(bp) }
+    // Kept on the phone and sent in order, with no connection too (Container.queue).
+    fun addBloodPressure(bp: BloodPressure) = c.queue(com.health.app.ui.log.Queued.bloodPressure(bp, c.zone()), "Blood pressure saved")
 
-    fun addGlucose(g: GlucoseReading) = act("Glucose saved") { c.ui.addGlucose(g) }
+    fun addGlucose(g: GlucoseReading) = c.queue(com.health.app.ui.log.Queued.glucose(g, c.profile.value?.vitalsTargets?.glucoseUnit ?: com.health.api.GlucoseUnit.MMOL_L, c.zone()), "Glucose saved")
 
     fun deleteBloodPressure(id: String) = act(null) { c.ui.deleteBloodPressure(id) }
 

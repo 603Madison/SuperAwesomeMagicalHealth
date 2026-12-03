@@ -92,6 +92,8 @@ class AddFoodActions(
     /** Removes one of the person's foods, or all of them (GradeUi.kt); the diary stays as it is. */
     val removeFood: (Food) -> Unit = {},
     val clearFoods: () -> Unit = {},
+    /** Low-data mode's "Do it anyway": food databases are searched now. */
+    val searchAnyway: () -> Unit = {},
 )
 
 @Composable
@@ -132,7 +134,9 @@ fun AddFoodRoute(date: LocalDate, meal: Meal, onDone: () -> Unit, onPrivacy: () 
             portion = { photo, pack, food, note -> c.api.portion(photo, pack, food, note) },
             removeFood = vm::removeFood,
             clearFoods = vm::clearFoods,
+            searchAnyway = vm::searchAnyway,
         ),
+        net = c.net.collectAsState().value,
         numbers = com.health.app.ui.components.foodNumbers(),
         micros = showsMicros(),
     )
@@ -145,7 +149,7 @@ fun AddFoodRoute(date: LocalDate, meal: Meal, onDone: () -> Unit, onPrivacy: () 
  * nutrition add like any food, the rest show quietly.
  */
 @Composable
-fun AddFoodScreen(meal: Meal, state: AddFoodState, actions: AddFoodActions, numbers: Boolean = true, micros: Boolean = false) {
+fun AddFoodScreen(meal: Meal, state: AddFoodState, actions: AddFoodActions, numbers: Boolean = true, micros: Boolean = false, net: com.health.app.net.NetState = com.health.app.net.NetState.NORMAL) {
     var quick by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf<String?>(null) }
     val readOnly = LocalReadOnly.current
@@ -177,6 +181,11 @@ fun AddFoodScreen(meal: Meal, state: AddFoodState, actions: AddFoodActions, numb
             PausedNote(WhereDataGoes.paused(FoodPhotoText.PAUSED_WHAT), Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 4.dp), onOpen = actions.privacy)
         }
         state.error?.let { ErrorCard(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        if (state.searchedMine) {
+            com.health.app.ui.components.LowDataNote(
+                com.health.app.net.Traffic.FOOD_SEARCH, net, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), onAnyway = actions.searchAnyway,
+            )
+        }
 
         val results = state.results
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -223,7 +232,10 @@ fun AddFoodScreen(meal: Meal, state: AddFoodState, actions: AddFoodActions, numb
                     item { SectionTitle(title) }
                     items(foods.size) { i -> CardItem(i, foods.size) { FoodRow(foods[i], numbers, micros) { actions.pick(foods[i]) } } }
                 }
-                if (results.online.isEmpty()) {
+                if (state.searchedMine) {
+                    // Low-data mode: food databases weren't asked (the note above says so), so nothing is said of them here.
+                    if (results.mine.isEmpty()) item { Hint("None of your own foods match. Try fewer words, or make it a new food.", Modifier.padding(horizontal = 20.dp)) }
+                } else if (results.online.isEmpty()) {
                     item { SectionTitle(FoodSources.NONE_TITLE) }
                     item { Hint(results.onlineError ?: "Nothing found. Try fewer words, or make it a new food.", Modifier.padding(horizontal = 20.dp)) }
                 } else {

@@ -199,8 +199,13 @@ class ContinenceViewModel(private val c: Container) : ViewModel() {
         }
     }
 
-    fun save(entry: ContinenceEntry) = viewModelScope.launch {
-        attempt { if (entry.id == null) c.ui.addContinence(entry) else c.ui.updateContinence(entry) }
+    fun save(entry: ContinenceEntry) {
+        // A new one is kept on the phone and sent in order, with no connection too (reminders follow once it's in).
+        if (entry.id == null) c.queue(com.health.app.ui.log.Queued.continence(entry, c.zone()), "${entry.kind.label} logged") else change(entry)
+    }
+
+    private fun change(entry: ContinenceEntry) = viewModelScope.launch {
+        attempt { c.ui.updateContinence(entry) }
             .onSuccess { c.tell("${it.kind.label} logged"); c.dataChanged(); if (it.kind == com.health.api.ContinenceKind.PAD_CHANGE) c.continenceChanged() }
             .onFailure { c.tell(it.message ?: "Couldn't save that") }
     }

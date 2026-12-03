@@ -10,14 +10,11 @@ import com.health.api.HabitTick
 import com.health.api.SymptomEntry
 import com.health.app.Container
 import com.health.app.attempt
-import com.health.app.net.addBloodPressure
-import com.health.app.net.addDrink
-import com.health.app.net.addGlucose
-import com.health.app.net.addSymptom
 import com.health.app.net.deleteDrink
 import com.health.app.net.tickHabit
 import com.health.app.net.updateDrink
 import kotlinx.coroutines.launch
+import com.health.app.ui.log.Queued
 
 /** What Today's tracking cards can do, as callbacks (so they can be drawn with sample data). */
 class TrackingTodayActions(
@@ -43,12 +40,15 @@ class TrackingTodayActions(
             }
             return TrackingTodayActions(
                 glucoseUnit = glucoseUnit,
-                logBloodPressure ={ bp -> act("Blood pressure saved") { c.ui.addBloodPressure(bp) } },
-                logGlucose = { g -> act("Glucose saved") { c.ui.addGlucose(g) } },
-                tickHabit = { s, n -> act(if (n >= s.habit.perDay && !s.done) "Nice: ${s.habit.name} done" else null) { c.ui.tickHabit(s.habit.id!!, HabitTick(s.date, n.coerceAtLeast(0))) } },
-                logSymptom = { e -> act("${e.symptom.replaceFirstChar { it.uppercase() }} logged") { c.ui.addSymptom(e) } },
-                quickDrink = { kind -> act("${kind.label} logged") { c.ui.addDrink(quickDrink(kind)) } },
-                saveDrink = { d -> act("Saved") { if (d.id == null) c.ui.addDrink(d) else c.ui.updateDrink(d) } },
+                // Logging new things waits on the phone with no connection (Container.queue); changing one already sent goes straight.
+                logBloodPressure = { bp -> c.queue(Queued.bloodPressure(bp, c.zone()), "Blood pressure saved") },
+                logGlucose = { g -> c.queue(Queued.glucose(g, glucoseUnit, c.zone()), "Glucose saved") },
+                tickHabit = { s, n ->
+                    c.queue(Queued.habit(s.habit.id!!, s.habit.name, HabitTick(s.date, n.coerceAtLeast(0)), c.zone()), if (n >= s.habit.perDay && !s.done) "Nice: ${s.habit.name} done" else null)
+                },
+                logSymptom = { e -> c.queue(Queued.symptom(e, c.zone()), "${e.symptom.replaceFirstChar { it.uppercase() }} logged") },
+                quickDrink = { kind -> c.queue(Queued.drink(quickDrink(kind), c.settings.value.units, c.zone()), "${kind.label} logged") },
+                saveDrink = { d -> if (d.id == null) c.queue(Queued.drink(d, c.settings.value.units, c.zone()), "Saved") else act("Saved") { c.ui.updateDrink(d) } },
                 deleteDrink = { id -> act(null) { c.ui.deleteDrink(id) } },
             )
         }

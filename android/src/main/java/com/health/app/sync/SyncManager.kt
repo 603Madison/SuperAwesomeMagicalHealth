@@ -48,9 +48,20 @@ class SyncManager(
      */
     var afterEach: (suspend () -> Unit)? = null
 
+    /**
+     * Runs after a sync whose readings had to wait in the outbox (the server couldn't be reached):
+     * the phone checks them for the most urgent alerts itself. Its failure is only logged.
+     */
+    var whenUnreachable: (suspend () -> Unit)? = null
+
+    @Volatile
+    private var unreachable = false
+
     /** Syncs every source that's set up, or only [onlyId]. Returns a line for people. */
     suspend fun sync(onlyId: String? = null): String {
+        unreachable = false
         val result = syncLocked(onlyId)
+        if (unreachable) whenUnreachable?.let { check -> attempt { check() }.onFailure { Log.w(TAG, "Checking readings on the phone", it) } }
         afterEach?.let { after -> attempt { after() }.onFailure { Log.w(TAG, "After a sync", it) } }
         return result
     }
@@ -108,6 +119,7 @@ class SyncManager(
                     if (!isTemporary(e) || account == null) throw e
                     outbox.add(account, batch)
                     queued++
+                    if (isUnreachable(e)) unreachable = true
                 }
             }
             store.setCursor(conduit.id, collected.cursor)
@@ -147,6 +159,9 @@ class SyncManager(
          * one that says 200), or the server's sign-in no longer being good.
          */
         fun isRefused(e: Exception, codes: Set<Int> = BATCH_REFUSED): Boolean = e is ServerException && e.fromServer && e.code in codes
+
+        /** Whether [e] means the server itself couldn't be reached (offline, down, a gateway or portal in the way), not its own refusal. */
+        fun isUnreachable(e: Exception): Boolean = e !is ServerException || !e.fromServer
 
         /** Whether trying again later may work: anything but the server refusing a batch as wrong. */
         fun isTemporary(e: Exception): Boolean = !isRefused(e)
