@@ -3345,7 +3345,9 @@ export type AlertLevel = "URGENT" | "DOCTOR" | "WATCH";
 export type AlertKind =
   | "HIGH_HEART_RATE" | "LOW_HEART_RATE" | "IRREGULAR_RHYTHM" | "LOW_OXYGEN" | "OXYGEN_DIPS" | "GETTING_SICK" | "RESTING_HEART_RISE"
   // Each of these is off until the person turns it on (ExtraAlerts).
-  | "POSSIBLE_FEVER" | "INFECTION_SIGNS" | "FAST_BREATHING" | "HIGH_BLOOD_PRESSURE" | "LOW_BLOOD_PRESSURE" | "LOW_GLUCOSE" | "HIGH_GLUCOSE" | "WEIGHT_GAIN";
+  | "POSSIBLE_FEVER" | "INFECTION_SIGNS" | "FAST_BREATHING" | "HIGH_BLOOD_PRESSURE" | "LOW_BLOOD_PRESSURE" | "LOW_GLUCOSE" | "HIGH_GLUCOSE" | "WEIGHT_GAIN"
+  // A thermometer's 35 °C (95 °F) or under (thermometer or fever on); a cuff's irregular-pulse flag on 2+ readings in 14 days (rhythm on).
+  | "LOW_TEMPERATURE" | "IRREGULAR_PULSE";
 
 /** The alerts that are off until the person turns them on (AlertSettings.extra). */
 export interface ExtraAlerts {
@@ -3356,6 +3358,8 @@ export interface ExtraAlerts {
   bloodPressure: boolean;
   glucose: boolean;
   weightGain: boolean;
+  /** Thermometer readings (also watched with fever on). An older server leaves it out: off. */
+  thermometer?: boolean;
 }
 
 /** Each one's name and what it watches for (ExtraAlert.label and .help), in the server's order. */
@@ -3363,7 +3367,12 @@ export const EXTRA_ALERTS: { key: keyof ExtraAlerts; label: string; help: string
   {
     key: "fever", label: "Possible fever",
     help: "When your skin temperature stays 1 °C (1.8 °F) above your usual for that time of day for 2 hours, or 0.6 °C (1.1 °F) with your resting heart rate and breathing up. " +
-      "A ring or watch can't measure a fever itself, so it asks you to check with a thermometer.",
+      "A ring or watch can't measure a fever itself, so it asks you to check with a thermometer. Your thermometer's readings are watched too.",
+  },
+  {
+    key: "thermometer", label: "Thermometer readings",
+    help: "When a thermometer reads 38 °C (100.4 °F) or more, a fever: 39.4 °C (103 °F) means calling a doctor now, and 40 °C (104 °F), or a fever with a fast heart rate and fast breathing, " +
+      "could need care now. 35 °C (95 °F) or under is too cold and could need care now. On with Possible fever too.",
   },
   { key: "infection", label: "Signs that can come with a serious infection", help: "When a raised skin temperature comes with a resting heart rate of 100 or more and 22 or more breaths a minute, in the same hours." },
   { key: "fastBreathing", label: "Fast breathing at rest", help: "When you take 24 or more breaths a minute, asleep or at rest, for half an hour or more, and more than you usually do." },

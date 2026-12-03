@@ -279,13 +279,13 @@ export function AlertSettingsForm({ initial, tuning = [], onSaved, onTuningReset
             {s.illness && (
               <IllnessTuning sensitivity={sensitivityOf(s)} onSensitivity={(illnessSensitivity) => set({ illnessSensitivity })} tuning={tuning} onReset={onTuningReset} />
             )}
-            <Toggle label="Heart rhythm" help="From a chest strap's beat-to-beat timing. A ring or watch can't tell." checked={s.rhythm} onChange={(rhythm) => set({ rhythm })} />
+            <Toggle label="Heart rhythm" help="From a chest strap's beat-to-beat timing, and a blood pressure monitor's irregular-pulse flag. A ring or watch can't tell." checked={s.rhythm} onChange={(rhythm) => set({ rhythm })} />
             <Toggle label="Tell me by notification" help="On your phone, and in your browser if its notifications are on. Off, they still show here and on Today." checked={s.notify} onChange={(notify) => set({ notify })} />
             <div className="alert-extra" role="group" aria-labelledby="alert-extra-title">
               <h3 id="alert-extra-title" className="field-label">More to watch for</h3>
               <p className="field-help">Each is off until you turn it on. They're a heads-up from your devices and readings, never a diagnosis.</p>
               {EXTRA_ALERTS.map((x) => (
-                <Toggle key={x.key} label={x.label} help={x.help} checked={extrasOf(s)[x.key]} onChange={(on) => set({ extra: { ...extrasOf(s), [x.key]: on } })} />
+                <Toggle key={x.key} label={x.label} help={x.help} checked={!!extrasOf(s)[x.key]} onChange={(on) => set({ extra: { ...extrasOf(s), [x.key]: on } })} />
               ))}
             </div>
             <EmergencyAlarmNote armed={s.emergencyAlarm ?? true} />

@@ -38,7 +38,11 @@ enum class AlertKind(val label: String) {
     RESTING_HEART_RISE("Resting heart rate has stayed up"),
     // The ones below are each off until the person turns them on (ExtraAlerts). LOW_OXYGEN also
     // covers readings at rest (ExtraAlert.OXYGEN_AT_REST).
-    /** Skin temperature well above the person's usual: a ring or watch can't measure a fever, so it says to check with a thermometer. */
+    /**
+     * Skin temperature well above the person's usual (a ring or watch can't measure a fever, so it
+     * says to check with a thermometer), or a thermometer's reading of 38 °C (100.4 °F) or more,
+     * which takes over an open skin-temperature one.
+     */
     POSSIBLE_FEVER("Possible fever"),
     /** A raised skin temperature with a fast resting heart rate and fast breathing in the same hours. */
     INFECTION_SIGNS("Signs that can come with a serious infection"),
@@ -48,6 +52,10 @@ enum class AlertKind(val label: String) {
     LOW_GLUCOSE("Low blood glucose"),
     HIGH_GLUCOSE("High blood glucose"),
     WEIGHT_GAIN("Quick weight gain"),
+    /** A thermometer's reading of 35 °C (95 °F) or under ([ExtraAlert.THERMOMETER], or with [ExtraAlert.FEVER]). */
+    LOW_TEMPERATURE("Low body temperature"),
+    /** A blood pressure monitor flagged an irregular pulse on two or more readings within 14 days (with [AlertSettings.rhythm]). Never called atrial fibrillation. */
+    IRREGULAR_PULSE("Irregular pulse noticed by a blood pressure monitor"),
 }
 
 /**
@@ -59,7 +67,12 @@ enum class ExtraAlert(val label: String, val help: String) {
     FEVER(
         "Possible fever",
         "When your skin temperature stays 1 °C (1.8 °F) above your usual for that time of day for 2 hours, or 0.6 °C (1.1 °F) with your resting heart rate and breathing up. " +
-            "A ring or watch can't measure a fever itself, so it asks you to check with a thermometer.",
+            "A ring or watch can't measure a fever itself, so it asks you to check with a thermometer. Your thermometer's readings are watched too.",
+    ),
+    THERMOMETER(
+        "Thermometer readings",
+        "When a thermometer reads 38 °C (100.4 °F) or more, a fever: 39.4 °C (103 °F) means calling a doctor now, and 40 °C (104 °F), or a fever with a fast heart rate and fast breathing, " +
+            "could need care now. 35 °C (95 °F) or under is too cold and could need care now. On with Possible fever too.",
     ),
     INFECTION(
         "Signs that can come with a serious infection",
@@ -85,9 +98,15 @@ data class ExtraAlerts(
     val bloodPressure: Boolean = false,
     val glucose: Boolean = false,
     val weightGain: Boolean = false,
+    /** Thermometer readings ([ExtraAlert.THERMOMETER]). Saved without it (by an older app), what was saved stays. */
+    val thermometer: Boolean? = null,
 ) {
+    /** Whether a thermometer's readings are watched: with [ExtraAlert.THERMOMETER], or [ExtraAlert.FEVER]. */
+    val thermometerReadings: Boolean get() = fever || thermometer == true
+
     fun on(a: ExtraAlert): Boolean = when (a) {
         ExtraAlert.FEVER -> fever
+        ExtraAlert.THERMOMETER -> thermometer == true
         ExtraAlert.INFECTION -> infection
         ExtraAlert.FAST_BREATHING -> fastBreathing
         ExtraAlert.OXYGEN_AT_REST -> oxygenAtRest
@@ -98,6 +117,7 @@ data class ExtraAlerts(
 
     fun with(a: ExtraAlert, on: Boolean): ExtraAlerts = when (a) {
         ExtraAlert.FEVER -> copy(fever = on)
+        ExtraAlert.THERMOMETER -> copy(thermometer = on)
         ExtraAlert.INFECTION -> copy(infection = on)
         ExtraAlert.FAST_BREATHING -> copy(fastBreathing = on)
         ExtraAlert.OXYGEN_AT_REST -> copy(oxygenAtRest = on)
@@ -211,7 +231,7 @@ data class AlertSettings(
     val lowOxygen: Int = 90,
     /** Watch for the signs of getting ill (resting heart rate, HRV, temperature and breathing together). */
     val illness: Boolean = true,
-    /** Watch a chest strap's rhythm. */
+    /** Watch a chest strap's rhythm, and a blood pressure monitor's irregular-pulse flag ([AlertKind.IRREGULAR_PULSE]). */
     val rhythm: Boolean = true,
     /** Tell the person by notification (the phone, and the browser if it's set up). */
     val notify: Boolean = true,

@@ -559,7 +559,7 @@ private fun SettingsCard(initial: AlertSettings, tuning: List<AlertTuning>, savi
                 NumberSetting("Low blood oxygen", "When readings stay at or below this (${Alerts.LOW_OXYGEN.text}).", s.lowOxygen, Alerts.LOW_OXYGEN) { s = s.copy(lowOxygen = it) }
                 LabeledSwitch("Signs of getting ill", s.illness, { s = s.copy(illness = it) }, subtitle = "Resting heart rate, HRV, temperature and breathing together, against your own usual.")
                 if (s.illness) IllnessTuning(s.sensitivity, { s = s.copy(illnessSensitivity = it) }, tuning, onResetTuning)
-                LabeledSwitch("Heart rhythm", s.rhythm, { s = s.copy(rhythm = it) }, subtitle = "From a chest strap's beat-to-beat timing. A ring or watch can't tell.")
+                LabeledSwitch("Heart rhythm", s.rhythm, { s = s.copy(rhythm = it) }, subtitle = "From a chest strap's beat-to-beat timing, and a blood pressure monitor's irregular-pulse flag. A ring or watch can't tell.")
                 LabeledSwitch(
                     "Tell me by notification", s.notify, { s = s.copy(notify = it) },
                     subtitle = "On this phone, and in your browser if its notifications are on. Off, they still show here and on Today.",

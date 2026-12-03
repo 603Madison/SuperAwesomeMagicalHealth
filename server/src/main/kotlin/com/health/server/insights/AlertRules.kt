@@ -97,7 +97,7 @@ object AlertRules {
         val tuning: IllnessTuning = IllnessTuning(),
         /** When the person's hormone therapy last changed (a dose or schedule, or one started), if they track it. */
         val hormoneChangeAt: Long? = null,
-        /** Blood pressure readings (monitors and entries) from the lookback, for [ExtraAlert.BLOOD_PRESSURE]. */
+        /** Blood pressure readings (monitors and entries): the lookback for [ExtraAlert.BLOOD_PRESSURE], a month for a cuff's irregular-pulse flags. */
         val bloodPressure: List<BloodPressure> = emptyList(),
         /** Glucose readings from the lookback, for [ExtraAlert.GLUCOSE]. */
         val glucose: List<GlucoseReading> = emptyList(),
@@ -106,10 +106,18 @@ object AlertRules {
         /** How the person reads temperatures and weights. */
         val units: Units = Units.METRIC,
         val glucoseUnit: GlucoseUnit = GlucoseUnit.MMOL_L,
+        /**
+         * The person's [AlertKind.POSSIBLE_FEVER] alerts from the last week or so, as kept: a
+         * thermometer's reading takes over a skin-temperature one that isn't put away (one key per spell).
+         */
+        val kept: List<Kept> = emptyList(),
     ) {
         /** Within [HORMONE_WINDOW_DAYS] of a change to the person's hormone therapy: the illness check asks for one more sign. */
         val hormonesAdjusting: Boolean get() = hormoneChangeAt != null && hormoneChangeAt <= now && now - hormoneChangeAt < HORMONE_WINDOW_DAYS * DAY
     }
+
+    /** An alert already kept, as a rule needs to know it: its key, when it was, and whether it's been put away. */
+    data class Kept(val key: String, val start: Long, val end: Long?, val putAway: Boolean)
 
     fun detect(i: Input): List<Candidate> {
         if (!i.settings.enabled) return emptyList()
@@ -119,10 +127,13 @@ object AlertRules {
         val oxygen = oxygen(i).filterNot { o ->
             o.kind == AlertKind.LOW_OXYGEN && atRest.any { r -> o.start <= (r.end ?: r.start) + 30 * MINUTE && (o.end ?: o.start) >= r.start - 30 * MINUTE }
         } + atRest
-        return highHeart(i) + lowHeart(i) + (if (i.settings.rhythm) rhythm(i) else emptyList()) + oxygen +
+        // A thermometer's readings (with either switch), taking over the skin's where they meet.
+        val temperature = if (x.thermometerReadings) ExtraRules.temperature(i, if (x.fever) ExtraRules.fever(i) else emptyList()) else emptyList()
+        // A measured fever with a fast heart and fast breathing already says what the skin's pattern would: one alert.
+        val infection = if (x.infection) ExtraRules.infection(i).filterNot { c -> temperature.any { ExtraRules.coversInfection(it, c) } } else emptyList()
+        return highHeart(i) + lowHeart(i) + (if (i.settings.rhythm) rhythm(i) + ExtraRules.irregularPulse(i) else emptyList()) + oxygen +
             (if (i.settings.illness) illness(i) + restingRise(i) else emptyList()) +
-            (if (x.fever) ExtraRules.fever(i) else emptyList()) +
-            (if (x.infection) ExtraRules.infection(i) else emptyList()) +
+            temperature + infection +
             (if (x.fastBreathing) ExtraRules.fastBreathing(i) else emptyList()) +
             (if (x.bloodPressure) ExtraRules.bloodPressure(i) else emptyList()) +
             (if (x.glucose) ExtraRules.glucose(i) else emptyList()) +
@@ -166,11 +177,36 @@ object AlertRules {
         Point(p.t, near[near.size / 2])
     }
 
-    /** Heart rate a minute at a time, a strap's alone where it measured; readings no heart makes left out. */
+    /**
+     * Heart rate a minute at a time, a strap's alone where it measured; readings no heart makes left
+     * out, and so are spot readings ([spot]: a fingertip oximeter's pulse, one typed in). Each is a
+     * single moment, so it never makes, or props up, a spell that has to last.
+     */
     fun heartLine(i: Input): List<Point> {
         val from = i.now - i.lookbackMs
-        val heart = i.samples.filter { it.metric == Metric.HEART_RATE && it.start >= from && it.value in 25.0..230.0 }
+        val spots = Combine.spots(i.devices)
+        val heart = i.samples.filter { it.metric == Metric.HEART_RATE && it.start >= from && it.value in 25.0..230.0 && !spot(it, spots) }
         return smoothed(Combine.line(heart, MINUTE, prefer = Combine.straps(i.devices)))
+    }
+
+    /**
+     * A reading someone took on purpose, at a moment: from a device that isn't worn
+     * ([Combine.SPOT_KINDS]: a fingertip pulse oximeter, a cuff, a thermometer) or typed in.
+     * [spots] is [Combine.spots] of the person's devices.
+     */
+    fun spot(s: StoredSample, spots: Set<String>): Boolean = s.manual || s.deviceId in spots
+
+    /**
+     * Blood oxygen readings (70–100%), oldest first. Where a spot reading (a fingertip oximeter's)
+     * was taken, a ring's or watch's within 2 minutes of it are left out: one moment is counted
+     * once, and the oximeter, held still on purpose, is the better reading of it.
+     */
+    fun oxygenReadings(i: Input): List<StoredSample> {
+        val spots = Combine.spots(i.devices)
+        val all = i.samples.filter { it.metric == Metric.SPO2 && it.value in 70.0..100.0 }.sortedBy { it.start }
+        val taken = all.filter { spot(it, spots) }
+        if (taken.isEmpty()) return all
+        return all.filter { r -> spot(r, spots) || taken.none { abs(it.start - r.start) <= 2 * MINUTE } }
     }
 
     /** Steps a minute over [range], spreading each count over its time. Null when no device counted any steps nearby. */
@@ -311,11 +347,12 @@ object AlertRules {
 
     fun oxygen(i: Input): List<Candidate> {
         val low = i.settings.lowOxygen.toDouble()
-        val readings = i.samples.filter { it.metric == Metric.SPO2 && it.value in 70.0..100.0 }.sortedBy { it.start }
+        val readings = oxygenReadings(i)
+        val spots = Combine.spots(i.devices)
         val out = mutableListOf<Candidate>()
-        // Awake: two low readings in a row, within half an hour.
+        // Awake: two low readings in a row, within half an hour. Someone taking a spot reading is awake, whatever a ring thought.
         val from = i.now - i.lookbackMs
-        val awake = readings.filter { it.start >= from && !asleepAt(i, it.start) }
+        val awake = readings.filter { it.start >= from && (spot(it, spots) || !asleepAt(i, it.start)) }
         awake.zipWithNext().filter { (a, b) -> a.value <= low - 2 && b.value <= low - 2 && b.start - a.start <= 30 * MINUTE }
             .distinctBy { (a, _) -> a.start / HOUR }
             .forEach { (a, b) ->
@@ -331,10 +368,10 @@ object AlertRules {
                     start = a.start, end = b.start, devices = names(i, listOf(a.deviceId, b.deviceId).distinct()),
                 )
             }
-        // Asleep: nights with several readings at or under the line.
+        // Asleep: nights with several readings at or under the line, from what was worn (a spot reading isn't a night's).
         val nights = i.sleep.filter { it.end - it.start >= 3 * HOUR }.sortedBy { it.start }
         val flagged = nights.mapNotNull { night ->
-            val during = readings.filter { it.start in night.start..night.end }
+            val during = readings.filter { it.start in night.start..night.end && !spot(it, spots) }
             val dips = during.filter { it.value <= low }
             if (dips.size >= 3 || (dips.size >= 2 && dips.size * 4 >= during.size)) Triple(night, during, dips) else null
         }

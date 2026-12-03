@@ -50,13 +50,14 @@ class AlertService(private val services: Services) : FeatureHooks {
 
     /** The person's settings, with the illness sensitivity and the alerts that start off always filled in. */
     suspend fun settings(userId: String): AlertSettings =
-        (services.userSettings.get(userId, KEY, AlertSettings.serializer()) ?: AlertSettings()).let { it.copy(illnessSensitivity = it.sensitivity, extra = it.extras, emergencyAlarm = it.alarmArmed) }
+        (services.userSettings.get(userId, KEY, AlertSettings.serializer()) ?: AlertSettings()).let { it.copy(illnessSensitivity = it.sensitivity, extra = it.extras.copy(thermometer = it.extras.thermometer == true), emergencyAlarm = it.alarmArmed) }
 
-    /** Saves [input], kept within its limits; without a sensitivity or [AlertSettings.extra] (an older app), the saved ones stay. */
+    /** Saves [input], kept within its limits; without a sensitivity, [AlertSettings.extra] or its `thermometer` (an older app), the saved ones stay. */
     suspend fun putSettings(userId: String, input: AlertSettings): AlertSettings {
         val before = settings(userId)
         val sensitivity = input.illnessSensitivity ?: before.sensitivity
-        val extra = input.extra ?: before.extras
+        // An app from before Thermometer readings sends its switches without it: the saved one stays.
+        val extra = input.extra?.let { e -> if (e.thermometer == null) e.copy(thermometer = before.extras.thermometer) else e } ?: before.extras
         val alarm = input.emergencyAlarm ?: before.alarmArmed
         val saved = services.userSettings.put(userId, KEY, input.clamped().copy(illnessSensitivity = sensitivity, extra = extra, emergencyAlarm = alarm), AlertSettings.serializer())
         checked.remove(userId)
@@ -104,7 +105,9 @@ class AlertService(private val services: Services) : FeatureHooks {
             records.samples(userId, now - 8 * DAY, now + MINUTE, listOf(Metric.SPO2)) +
             (if (x.fever || x.infection) records.samples(userId, now - LOOKBACK_MS - 29 * DAY, now + MINUTE, listOf(Metric.SKIN_TEMPERATURE)) else emptyList()) +
             (if (x.fever || x.infection || x.fastBreathing || x.glucose) records.samples(userId, now - LOOKBACK_MS - HOUR, now + MINUTE, listOf(Metric.RESPIRATORY_RATE)) else emptyList()) +
-            (if (x.weightGain) records.samples(userId, now - 9 * DAY, now + MINUTE, listOf(Metric.WEIGHT)) else emptyList())
+            (if (x.weightGain) records.samples(userId, now - 9 * DAY, now + MINUTE, listOf(Metric.WEIGHT)) else emptyList()) +
+            // A week of a thermometer's readings: a fever's spell can last days.
+            (if (x.thermometerReadings) records.samples(userId, now - 8 * DAY, now + MINUTE, listOf(Metric.BODY_TEMPERATURE)) else emptyList())
         val today = zone.today(now)
         val vitals = services.tracking.vitals
         val dizzy = if (x.bloodPressure && Module.SYMPTOMS in profile.modules) {
@@ -138,14 +141,30 @@ class AlertService(private val services: Services) : FeatureHooks {
             lookbackMs = LOOKBACK_MS,
             tuning = if (settings.illness) tuning(userId) else AlertRules.IllnessTuning(),
             hormoneChangeAt = if (settings.illness) hormoneChange(userId, profile, now) else null,
-            bloodPressure = if (x.bloodPressure) vitals.bloodPressure(userId, now - LOOKBACK_MS, now + MINUTE) else emptyList(),
+            // A month for a cuff's irregular-pulse flags (with the rhythm switch), the lookback for the rest.
+            bloodPressure = when {
+                settings.rhythm -> vitals.bloodPressure(userId, now - 30 * DAY, now + MINUTE)
+                x.bloodPressure -> vitals.bloodPressure(userId, now - LOOKBACK_MS, now + MINUTE)
+                else -> emptyList()
+            },
             glucose = if (x.glucose) vitals.glucose(userId, now - LOOKBACK_MS, now + MINUTE) else emptyList(),
             dizzy = dizzy,
             units = profile.units,
             glucoseUnit = profile.vitalsTargets.glucoseUnit,
+            kept = if (x.thermometerReadings) keptFevers(userId, now - 8 * DAY) else emptyList(),
         )
         return AlertRules.detect(input).mapNotNull { keep(userId, it, now) }
     }
+
+    /** The person's possible-fever alerts that began since [since], as the rules need them (a thermometer reading takes over an open skin one). */
+    private suspend fun keptFevers(userId: String, since: Long): List<AlertRules.Kept> = db.tx {
+        query(
+            "SELECT id, key, level, created_at, seen_at, dismissed_at, data FROM health_alerts WHERE user_id = ? AND kind = ? AND start_at >= ?",
+            userId, com.health.api.AlertKind.POSSIBLE_FEVER.name, since,
+        ) {
+            it.string("key") to Stored(it.string("id"), AlertLevel.valueOf(it.string("level")), it.long("created_at"), it.longOrNull("seen_at"), it.longOrNull("dismissed_at"), it.string("data"))
+        }
+    }.mapNotNull { (key, s) -> open(userId, s)?.let { AlertRules.Kept(key, it.start, it.end, it.dismissedAt != null) } }
 
     private class Stored(val id: String, val level: AlertLevel, val createdAt: Long, val seenAt: Long?, val dismissedAt: Long?, val data: String)
 
@@ -227,7 +246,8 @@ class AlertService(private val services: Services) : FeatureHooks {
             body = a.body.substringBefore(". ").let { if (it.endsWith(".")) it else "$it." },
             icon = when (a.kind) {
                 com.health.api.AlertKind.LOW_OXYGEN, com.health.api.AlertKind.OXYGEN_DIPS, com.health.api.AlertKind.FAST_BREATHING -> "wind"
-                com.health.api.AlertKind.GETTING_SICK, com.health.api.AlertKind.POSSIBLE_FEVER, com.health.api.AlertKind.INFECTION_SIGNS -> "thermometer"
+                com.health.api.AlertKind.GETTING_SICK, com.health.api.AlertKind.POSSIBLE_FEVER, com.health.api.AlertKind.INFECTION_SIGNS,
+                com.health.api.AlertKind.LOW_TEMPERATURE -> "thermometer"
                 else -> "heart-pulse"
             },
             link = AppPage.ALERTS,
@@ -286,9 +306,9 @@ class AlertService(private val services: Services) : FeatureHooks {
                 "Heart rhythm",
                 when {
                     !settings.rhythm -> "Turned off"
-                    rhythm.isNotEmpty() -> "From ${list(rhythm)}, while it records"
-                    straps.isNotEmpty() -> "From ${list(straps)}, while it records"
-                    else -> "Needs a chest strap: a ring or watch can't tell"
+                    rhythm.isNotEmpty() -> "From ${list(rhythm)}, while it records. A blood pressure monitor's irregular-pulse flag too"
+                    straps.isNotEmpty() -> "From ${list(straps)}, while it records. A blood pressure monitor's irregular-pulse flag too"
+                    else -> "Needs a chest strap: a ring or watch can't tell. A blood pressure monitor's irregular-pulse flag is watched too"
                 },
                 settings.rhythm && (rhythm.isNotEmpty() || straps.isNotEmpty()),
             ),
@@ -313,18 +333,22 @@ class AlertService(private val services: Services) : FeatureHooks {
         val x = settings.extras
         if (com.health.api.ExtraAlert.entries.none { x.on(it) }) return com.health.api.ExtraAlert.entries.map { AlertWatch(it.label, "Turned off. ${it.help}", false) }
         val now = clock()
-        val recent = services.records.samples(userId, now - 30 * DAY, now + MINUTE, listOf(Metric.SKIN_TEMPERATURE, Metric.RESPIRATORY_RATE, Metric.WEIGHT))
+        val recent = services.records.samples(userId, now - 30 * DAY, now + MINUTE, listOf(Metric.SKIN_TEMPERATURE, Metric.RESPIRATORY_RATE, Metric.WEIGHT, Metric.BODY_TEMPERATURE))
         fun from(metric: Metric, scale: Boolean = false) =
             recent.filter { it.metric == metric && (!scale || !it.manual) }.map { refs[it.deviceId]?.name ?: it.deviceName }.distinct()
         val skin = from(Metric.SKIN_TEMPERATURE)
         val breathing = from(Metric.RESPIRATORY_RATE)
         val scale = from(Metric.WEIGHT, scale = true)
+        val thermometer = from(Metric.BODY_TEMPERATURE)
         val bp = if (x.bloodPressure) services.tracking.vitals.bloodPressure(userId, now - 30 * DAY, now + MINUTE).isNotEmpty() else false
         val glucose = if (x.glucose) services.tracking.vitals.glucose(userId, now - 30 * DAY, now + MINUTE).isNotEmpty() else false
         fun list(names: List<String>) = "From ${names.joinToString(", ")}."
         return com.health.api.ExtraAlert.entries.map { a ->
             val (has, source) = when (a) {
-                com.health.api.ExtraAlert.FEVER -> skin.isNotEmpty() to (if (skin.isEmpty()) "Needs a ring or watch that measures skin temperature." else list(skin))
+                com.health.api.ExtraAlert.FEVER -> (skin.isNotEmpty() || thermometer.isNotEmpty()) to
+                    (if (skin.isEmpty() && thermometer.isEmpty()) "Needs a ring or watch that measures skin temperature, or a thermometer's readings." else list((skin + thermometer).distinct()))
+                com.health.api.ExtraAlert.THERMOMETER -> thermometer.isNotEmpty() to
+                    (if (thermometer.isEmpty()) "Needs a thermometer's readings: a Bluetooth thermometer, or entered by hand." else list(thermometer))
                 com.health.api.ExtraAlert.INFECTION -> (skin.isNotEmpty() && heart.isNotEmpty()) to
                     (if (skin.isEmpty() || heart.isEmpty()) "Needs a ring or watch that measures skin temperature and heart rate, and breathing." else list((skin + heart + breathing).distinct()))
                 com.health.api.ExtraAlert.FAST_BREATHING -> breathing.isNotEmpty() to (if (breathing.isEmpty()) "Needs a device that measures breathing rate." else list(breathing))
