@@ -92,10 +92,13 @@ object Recent {
 
     /**
      * Whether a kind of device records what the page shows (a night, heart rate, steps…), so its
-     * row on Devices opens its last 24 hours. Blood pressure monitors, glucose meters and what's
+     * row on Devices opens its last 24 hours. Blood pressure monitors, glucose meters, scales,
+     * thermometers and pulse oximeters (a reading now and then) and what's
      * entered by hand don't.
      */
-    fun records(kind: DeviceKind): Boolean = kind !in setOf(DeviceKind.BP_MONITOR, DeviceKind.GLUCOSE_METER, DeviceKind.MANUAL)
+    fun records(kind: DeviceKind): Boolean = kind !in setOf(
+        DeviceKind.BP_MONITOR, DeviceKind.GLUCOSE_METER, DeviceKind.SCALE, DeviceKind.THERMOMETER, DeviceKind.PULSE_OXIMETER, DeviceKind.MANUAL,
+    )
 
     /** When the chosen device last synced, or for all of them the latest any did; null if none ever has. */
     fun lastSync(readings: RecentReadings, known: List<Device>): Long? {

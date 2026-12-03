@@ -1757,7 +1757,7 @@ class McpServer(private val services: Services) {
     private fun combinedValue(metric: Metric, v: Double, units: Units, unit: Boolean): String = when (metric) {
         Metric.STEPS, Metric.FLOORS -> String.format(Locale.ROOT, "%,d", v.roundToInt())
         Metric.DISTANCE -> distance(v, units).let { if (unit) it else it.substringBefore(' ') }
-        Metric.RESPIRATORY_RATE, Metric.SKIN_TEMPERATURE -> String.format(Locale.ROOT, "%.1f", v) + if (unit) " ${metric.unit}" else ""
+        Metric.RESPIRATORY_RATE, Metric.SKIN_TEMPERATURE, Metric.BODY_TEMPERATURE, Metric.MUSCLE_MASS -> String.format(Locale.ROOT, "%.1f", v) + if (unit) " ${metric.unit}" else ""
         Metric.TEMPERATURE_DEVIATION -> Scoring.signed(v) + if (unit) " °C" else ""
         Metric.HEART_RATE, Metric.RESTING_HEART_RATE, Metric.STRESS -> v.roundToInt().toString()
         else -> v.roundToInt().toString() + if (unit && metric.unit.isNotEmpty()) (if (metric.unit == "%") "%" else " ${metric.unit}") else ""

@@ -569,6 +569,11 @@ object Schema {
         );
         CREATE INDEX passkeys_user ON passkeys(user_id);
         """,
+        // A blood pressure monitor's "irregular pulse" (Bluetooth's Blood Pressure profile): 1 when
+        // it noticed one, 0 when it checked and didn't, empty where it can't tell (entered by hand).
+        """
+        ALTER TABLE vitals ADD COLUMN irregular INTEGER;
+        """,
     )
 
     /** The schema version this server's migrations make. */

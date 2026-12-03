@@ -180,8 +180,11 @@ export function badgeText(count: number | null | undefined): string | null {
   return count > 9 ? "9+" : String(count);
 }
 
-/** Devices whose readings Body's 24 hours and Compare devices don't use (blood pressure and glucose have pages of their own). */
-export const NO_READINGS: DeviceKind[] = ["MANUAL", "BP_MONITOR", "GLUCOSE_METER"];
+/**
+ * Devices whose readings Body's 24 hours and Compare devices don't use: blood pressure and glucose
+ * have pages of their own, and a scale, thermometer or pulse oximeter takes a reading now and then.
+ */
+export const NO_READINGS: DeviceKind[] = ["MANUAL", "BP_MONITOR", "GLUCOSE_METER", "SCALE", "THERMOMETER", "PULSE_OXIMETER"];
 
 /** Whether Compare devices is offered: two or more devices with readings to set side by side. */
 export function compareOffered(devices: { kind: DeviceKind }[] | null | undefined): boolean {

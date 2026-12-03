@@ -209,8 +209,8 @@ object SharedView {
         Metric.STEPS, Metric.DISTANCE, Metric.ACTIVE_CALORIES, Metric.FLOORS, Metric.HEART_RATE, Metric.STRESS -> Module.ACTIVITY
         Metric.RESTING_HEART_RATE, Metric.HRV, Metric.SPO2, Metric.RESPIRATORY_RATE, Metric.SKIN_TEMPERATURE, Metric.TEMPERATURE_DEVIATION -> Module.SLEEP
         Metric.WEIGHT, Metric.BODY_FAT, Metric.WAIST, Metric.HIPS, Metric.CHEST, Metric.BUST, Metric.UNDERBUST, Metric.SHOULDERS,
-        Metric.NECK, Metric.UPPER_ARM, Metric.THIGH, Metric.CALF -> Module.BODY
-        Metric.BLOOD_PRESSURE_SYSTOLIC, Metric.BLOOD_PRESSURE_DIASTOLIC, Metric.BLOOD_GLUCOSE, Metric.IRREGULAR_RHYTHM -> Module.VITALS
+        Metric.NECK, Metric.UPPER_ARM, Metric.THIGH, Metric.CALF, Metric.MUSCLE_MASS, Metric.BODY_WATER -> Module.BODY
+        Metric.BLOOD_PRESSURE_SYSTOLIC, Metric.BLOOD_PRESSURE_DIASTOLIC, Metric.BLOOD_GLUCOSE, Metric.IRREGULAR_RHYTHM, Metric.BODY_TEMPERATURE -> Module.VITALS
     }
 
     /** Checks a request that carries the header: only reading, and only what can be shared. */

@@ -1,15 +1,18 @@
 package com.health.app.ui.devices
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bloodtype
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.health.api.DeviceKind
@@ -25,6 +28,9 @@ object DeviceKinds {
         DeviceKind.PHONE -> Icons.Rounded.Smartphone
         DeviceKind.BP_MONITOR -> Icons.Rounded.Speed
         DeviceKind.GLUCOSE_METER -> Icons.Rounded.Bloodtype
+        DeviceKind.SCALE -> Icons.Rounded.MonitorWeight
+        DeviceKind.THERMOMETER -> Icons.Rounded.Thermostat
+        DeviceKind.PULSE_OXIMETER -> Icons.Rounded.Air
         DeviceKind.MANUAL -> Icons.Rounded.EditNote
         DeviceKind.OTHER, null -> Icons.Rounded.DevicesOther
     }
