@@ -103,8 +103,9 @@ class UrgentRulesAgreeTest {
         assertEquals(ExtraRules.GLUCOSE_LOW, UrgentRules.GLUCOSE_LOW, 0.0)
         assertEquals(ExtraRules.GLUCOSE_SEVERE_LOW, UrgentRules.GLUCOSE_SEVERE_LOW, 0.0)
         assertEquals(AlertRules.EMERGENCY, UrgentRules.EMERGENCY)
-        // The phone's own thermometer line is past the server's "call now" line in its advice (39.4 °C).
-        assertTrue(UrgentRules.FEVER_EMERGENCY_C >= ExtraRules.THERMOMETER_EMERGENCY_C)
+        assertEquals(ExtraRules.THERMOMETER_FEVER_C, UrgentRules.THERMOMETER_FEVER_C, 0.0)
+        assertEquals(ExtraRules.THERMOMETER_URGENT_C, UrgentRules.THERMOMETER_URGENT_C, 0.0)
+        assertEquals(ExtraRules.THERMOMETER_LOW_C, UrgentRules.THERMOMETER_LOW_C, 0.0)
     }
 
     @Test
@@ -151,12 +152,23 @@ class UrgentRulesAgreeTest {
         assertTrue(54 / 18.016 < UrgentRules.GLUCOSE_SEVERE_LOW + 0.01)
     }
 
+    private val thermometer = DeviceRef("t", "Thermometer", DeviceKind.THERMOMETER)
+    private fun temp(hoursAgo: Double, c: Double) = s(Metric.BODY_TEMPERATURE, now - (hoursAgo * hour).toLong(), c, thermometer)
+
     @Test
-    fun `a thermometer's 40 degrees is the phone's own, and says when to call`() {
-        val hot = listOf(s(Metric.BODY_TEMPERATURE, now - hour, 40.3, DeviceRef("t", "Thermometer", DeviceKind.THERMOMETER)))
-        val phone = UrgentRules.check(UrgentInput(now, hot.map { UrgentSample(it.deviceId, false, it.metric, it.start, it.end, it.value) }, settings = all))
-        assertEquals(1, phone.size)
+    fun `a thermometer is urgent at 40 degrees or more, or 35 or under, as on the server`() {
+        // A fever that reaches 40 °C: one alert from its first reading, as the server keys it.
+        agree(listOf(temp(5.0, 38.4), temp(3.0, 40.3), temp(1.0, 39.0)), urgent = 1)
+        agree(listOf(temp(1.0, 40.3)), urgent = 1)
+        // A fever under 40 °C is the server's to raise, more gently.
+        agree(listOf(temp(3.0, 39.2), temp(1.0, 39.6)), urgent = 0)
+        // Too cold: urgent, and two readings a few hours apart are one alert.
+        agree(listOf(temp(4.0, 34.6), temp(2.0, 34.9)), urgent = 1)
+        agree(listOf(temp(1.0, 36.8)), urgent = 0)
+        // Only with thermometer readings (or a possible fever) turned on.
+        agree(listOf(temp(1.0, 40.5)), settings = all.copy(extra = ExtraAlerts()), urgent = 0)
+        agree(listOf(temp(1.0, 40.5), temp(1.5, 34.0)), settings = all.copy(extra = ExtraAlerts(thermometer = true)), urgent = 2)
+        val phone = UrgentRules.check(UrgentInput(now, listOf(UrgentSample("t", false, Metric.BODY_TEMPERATURE, now - hour, null, 40.3)), settings = all))
         assertTrue(phone.single().advice.contains("emergency number now"))
-        assertTrue(UrgentRules.check(UrgentInput(now, listOf(UrgentSample("t", false, Metric.BODY_TEMPERATURE, now - hour, null, 39.2)), settings = all)).isEmpty())
     }
 }

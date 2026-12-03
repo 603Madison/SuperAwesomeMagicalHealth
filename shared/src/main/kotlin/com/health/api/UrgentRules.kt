@@ -10,8 +10,8 @@ import kotlin.math.roundToInt
  * These are the server's own urgent rules (server/…/insights/AlertRules.kt and ExtraRules.kt),
  * kept apart from them on purpose and checked against them by the server's UrgentRulesAgreeTest:
  * the same thresholds, the same spells, the same keys. Only "could need care now" is here (the
- * emergency alarm's level); everything gentler waits for the server. One rule is the phone's own:
- * a thermometer's reading of [FEVER_EMERGENCY_C] or more (the server has no thermometer alert).
+ * emergency alarm's level); everything gentler waits for the server. A fever with a fast heart
+ * rate and fast breathing is left to the server (it needs the night's resting rate).
  */
 
 /** One reading as the phone has it: from which device (and whether it's a chest strap, whose heart rate is used where it measured). */
@@ -68,8 +68,20 @@ object UrgentRules {
     /** Under 3.0 mmol/L (54 mg/dL): a severe low. */
     const val GLUCOSE_SEVERE_LOW = 3.0
 
-    /** The phone's own: a thermometer reading this high could need care now (hyperpyrexia starts about here). */
-    const val FEVER_EMERGENCY_C = 40.0
+    /** A thermometer's fever (ExtraRules.THERMOMETER_FEVER_C): a spell of readings this high or more. */
+    const val THERMOMETER_FEVER_C = 38.0
+
+    /** A fever that reaches this could need care now (ExtraRules.THERMOMETER_URGENT_C). */
+    const val THERMOMETER_URGENT_C = 40.0
+
+    /** This low or under is too cold for the body (ExtraRules.THERMOMETER_LOW_C). */
+    const val THERMOMETER_LOW_C = 35.0
+
+    /** Fever readings further apart than this are two fevers (ExtraRules.FEVER_GAP_MS). */
+    const val FEVER_GAP_MS = 24 * HOUR
+
+    /** Low readings further apart than this are two alerts (ExtraRules.LOW_GAP_MS). */
+    const val LOW_GAP_MS = 12 * HOUR
 
     const val EMERGENCY = "If you have chest pain or pressure, feel faint, are very short of breath, or your heart is racing and won't settle, call your local emergency number now."
 
@@ -99,7 +111,7 @@ object UrgentRules {
             (if (x.oxygenAtRest) oxygenAtRest(i) else emptyList()) +
             (if (x.bloodPressure) bloodPressure(i) else emptyList()) +
             (if (x.glucose) glucose(i) else emptyList()) +
-            (if (x.fever) temperature(i) else emptyList())
+            (if (x.thermometerReadings) temperature(i) else emptyList())
     }
 
     // ---- The server's helpers, as they are there ----
@@ -273,23 +285,43 @@ object UrgentRules {
         }
     }
 
-    // ---- A thermometer's reading of 40 °C or more (the phone's own) ----
+    // ---- What a thermometer says: a fever reaching 40 °C, or 35 °C or under ----
+
+    private fun c(v: Double) = "%.1f".format(java.util.Locale.ROOT, v)
+    private fun both(v: Double) = "${c(v)} °C (${c(v * 1.8 + 32)} °F)"
 
     fun temperature(i: UrgentInput): List<UrgentAlert> {
         val from = i.now - i.lookbackMs
-        val high = i.samples.filter { it.metric == Metric.BODY_TEMPERATURE && it.start >= from && it.value in FEVER_EMERGENCY_C..45.0 }
-        return runs(high, { it.start }, HOUR).map { run ->
-            val highest = run.maxOf { it.value }
+        val readings = i.samples.filter { it.metric == Metric.BODY_TEMPERATURE && it.value in 30.0..45.0 }.sortedBy { it.start }
+        val fevers = runs(readings.filter { it.value >= THERMOMETER_FEVER_C }, { it.start }, FEVER_GAP_MS).mapNotNull { run ->
+            val first = run.first()
+            val latest = readings.last { it.start in first.start..run.last().start + FEVER_GAP_MS }
+            val highest = run.maxBy { it.value }
+            if (latest.start < from || highest.value < THERMOMETER_URGENT_C) return@mapNotNull null
             UrgentAlert(
-                key = "temperature-high:${run.first().start / HOUR}",
+                key = "temperature:${first.start / (30 * MINUTE)}",
                 kind = AlertKind.POSSIBLE_FEVER,
                 title = "Your temperature read very high",
-                body = "A thermometer read ${"%.1f".format(java.util.Locale.ROOT, highest)} °C (${"%.1f".format(java.util.Locale.ROOT, highest * 1.8 + 32)} °F).",
-                advice = "Call your local emergency number now if you also have a stiff neck, confusion, a rash that doesn't fade when you press a glass on it, trouble breathing, chest pain or a seizure. " +
-                    "Otherwise, get medical help now (a doctor, a nurse line, or urgent care): ${FEVER_EMERGENCY_C.roundToInt()} °C or more needs care today.",
+                body = "A thermometer read ${both(highest.value)}.",
+                advice = "If it still reads ${both(THERMOMETER_URGENT_C)} or more when you re-check straight away, or you have a stiff neck, confusion, a rash that doesn't fade when you press a glass on it, trouble breathing, chest pain or a seizure, or feel very drowsy, call your local emergency number now. " +
+                    "If the re-check is lower and you otherwise feel all right, call a doctor or a nurse line now. Meanwhile, rest, drink plenty and take off extra layers.",
+                start = first.start, end = latest.start.takeIf { it != first.start },
+            )
+        }
+        val lows = runs(readings.filter { it.value <= THERMOMETER_LOW_C }, { it.start }, LOW_GAP_MS).filter { it.last().start >= from }.map { run ->
+            val lowest = run.minBy { it.value }
+            UrgentAlert(
+                key = "temperature-low:${run.first().start / (30 * MINUTE)}",
+                kind = AlertKind.LOW_TEMPERATURE,
+                title = "Your temperature read very low",
+                body = "A thermometer read ${both(lowest.value)}. A thermometer can read low under the arm, on a cold forehead, or just after a cold drink.",
+                advice = "If you're confused, very drowsy, slurring your words, breathing slowly, or shivering hard and can't warm up, call your local emergency number now. " +
+                    "Otherwise, get somewhere warm, change out of anything wet, wrap up and have a warm (not hot) drink, then re-check the same way in 15 minutes. " +
+                    "If it still reads ${both(THERMOMETER_LOW_C)} or under, get medical help now: call your local emergency number or go to an emergency department.",
                 start = run.first().start, end = run.last().start.takeIf { run.size > 1 },
             )
         }
+        return fevers + lows
     }
 
     // ---- Telling the same alert apart ----
