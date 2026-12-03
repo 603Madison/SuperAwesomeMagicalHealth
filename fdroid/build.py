@@ -142,6 +142,12 @@ def main():
     shutil.copytree(repo, out / "fdroid" / "repo", ignore=shutil.ignore_patterns("status"))
     shutil.copy2(HERE / "repo-icon.png", out / "icon.png")
     (out / ".nojekyll").write_text("")
+    # The listing's screenshots, for the page too.
+    shots_dir = HERE / "metadata" / APP_ID / "en-US" / "images" / "phoneScreenshots"
+    shots = sorted(shots_dir.glob("*.png"), key=lambda f: int(f.stem) if f.stem.isdigit() else 0)
+    (out / "screenshots").mkdir()
+    for f in shots:
+        shutil.copy2(f, out / "screenshots" / f.name)
 
     add = f"{REPO_URL}?fingerprint={fp}"
     import qrcode  # comes with fdroidserver
@@ -159,6 +165,8 @@ def main():
         "WATCH": args.watch or RELEASES,
     }.items():
         page = page.replace("{{" + key + "}}", html.escape(value, quote=True))
+    page = page.replace("{{SCREENSHOTS}}", "".join(
+        f'<img src="screenshots/{f.name}" alt="A screen from the app" loading="lazy" width="200">' for f in shots))
     (out / "index.html").write_text(page)
     print(f"Built {out}: {len(apks)} APK(s), fingerprint {fp}")
 

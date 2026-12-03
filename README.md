@@ -283,7 +283,7 @@ and other carriers' direct-to-phone satellite data) carefully.
 - **The most urgent readings are checked on the phone** when your server can't be reached: a
   racing heart at rest (from a chest strap, or two devices agreeing), blood oxygen of 88% or under
   at rest, 180/120 or more from a cuff, glucose under 3.0 mmol/L (54 mg/dL) from a meter, and a
-  thermometer's 40 °C or more, using the server's own thresholds (the alerts you've turned on). The
+  thermometer's 40 °C or more (or 35 °C or under), using the server's own thresholds (the alerts you've turned on). The
   emergency alarm sounds as it would for your server's alert; when the server sees the same thing
   later, it doesn't sound again.
 - **Satellite and other slow links: low-data mode.** The app says it's made for constrained

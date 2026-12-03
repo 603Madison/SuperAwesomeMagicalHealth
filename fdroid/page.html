@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SuperAwesomeMagicalHealth for F-Droid</title>
-<meta name="description" content="Add the SuperAwesomeMagicalHealth repository to F-Droid to install the app and get its updates.">
+<meta name="description" content="SuperAwesomeMagicalHealth: your health, on your own server. Add its repository to F-Droid to install the app and get its updates.">
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,6 +56,12 @@
     padding: 10px 12px; border-radius: 12px; overflow-wrap: anywhere;
   }
   .links { display: flex; flex-wrap: wrap; gap: 10px; }
+  .features { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .features li { margin: 0; }
+  .features b { font-weight: 600; }
+  .shots { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 2px 10px; margin: 0 -2px; }
+  .shots img { flex: none; width: 200px; height: auto; border-radius: 18px; border: 1px solid var(--line); scroll-snap-align: start; background: var(--chip); }
+  .note { border-left: 3px solid var(--accent); padding-left: 12px; }
   a { color: var(--accent); }
   footer { text-align: center; margin-top: 28px; }
   @media (max-width: 560px) {
@@ -72,9 +78,27 @@
     <img src="icon.png" alt="">
     <div>
       <h1>SuperAwesome<wbr>Magical<wbr>Health</h1>
-      <p class="lede">Get the app with F-Droid, and every update after.</p>
+      <p class="lede">Your health, on your own server. Get the app with F-Droid, and every update after.</p>
     </div>
   </header>
+
+  <section class="card" aria-labelledby="what">
+    <h2 id="what">What it does</h2>
+    <ul class="features">
+      <li><b>Your devices, paired straight to the app.</b> <span class="muted">Colmi rings, chest straps, and Bluetooth blood pressure cuffs, glucose meters, scales, thermometers and pulse oximeters; Pebble, Garmin through Gadgetbridge, and Health Connect.</span></li>
+      <li><b>Scores against your own usual.</b> <span class="muted">Readiness, sleep and activity, stress and resilience, and trends.</span></li>
+      <li><b>Health alerts.</b> <span class="muted">A heads-up when readings look out of the ordinary for you; only what could need care now sounds a loud alarm. Never a diagnosis.</span></li>
+      <li><b>Log what matters.</b> <span class="muted">Food, drinks, weight, workouts and mood, and, if you want them, your cycle, medications, hormone therapy, a bladder and bowel diary, Autism and ADHD, transition, and guided meditation.</span></li>
+      <li><b>Works with no signal.</b> <span class="muted">Logging, reminders and the most urgent alerts keep working offline, and a satellite connection gets only what matters.</span></li>
+      <li><b>Private by design.</b> <span class="muted">Everything goes to your own server, encrypted there, with a switch for every way anything could leave it.</span></li>
+    </ul>
+  </section>
+
+  <section class="card" aria-labelledby="look">
+    <h2 id="look">A look inside</h2>
+    <div class="shots">{{SCREENSHOTS}}</div>
+    <p class="small muted note">This app isn't HIPAA compliant: use your best judgement about what you put in it.</p>
+  </section>
 
   <section class="card add" aria-labelledby="add">
     <div>
