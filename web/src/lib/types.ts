@@ -3331,7 +3331,35 @@ export interface DataPathChange {
 export type AlertLevel = "URGENT" | "DOCTOR" | "WATCH";
 
 export type AlertKind =
-  | "HIGH_HEART_RATE" | "LOW_HEART_RATE" | "IRREGULAR_RHYTHM" | "LOW_OXYGEN" | "OXYGEN_DIPS" | "GETTING_SICK" | "RESTING_HEART_RISE";
+  | "HIGH_HEART_RATE" | "LOW_HEART_RATE" | "IRREGULAR_RHYTHM" | "LOW_OXYGEN" | "OXYGEN_DIPS" | "GETTING_SICK" | "RESTING_HEART_RISE"
+  // Each of these is off until the person turns it on (ExtraAlerts).
+  | "POSSIBLE_FEVER" | "INFECTION_SIGNS" | "FAST_BREATHING" | "HIGH_BLOOD_PRESSURE" | "LOW_BLOOD_PRESSURE" | "LOW_GLUCOSE" | "HIGH_GLUCOSE" | "WEIGHT_GAIN";
+
+/** The alerts that are off until the person turns them on (AlertSettings.extra). */
+export interface ExtraAlerts {
+  fever: boolean;
+  infection: boolean;
+  fastBreathing: boolean;
+  oxygenAtRest: boolean;
+  bloodPressure: boolean;
+  glucose: boolean;
+  weightGain: boolean;
+}
+
+/** Each one's name and what it watches for (ExtraAlert.label and .help), in the server's order. */
+export const EXTRA_ALERTS: { key: keyof ExtraAlerts; label: string; help: string }[] = [
+  {
+    key: "fever", label: "Possible fever",
+    help: "When your skin temperature stays 1 °C (1.8 °F) above your usual for that time of day for 2 hours, or 0.6 °C (1.1 °F) with your resting heart rate and breathing up. " +
+      "A ring or watch can't measure a fever itself, so it asks you to check with a thermometer.",
+  },
+  { key: "infection", label: "Signs that can come with a serious infection", help: "When a raised skin temperature comes with a resting heart rate of 100 or more and 22 or more breaths a minute, in the same hours." },
+  { key: "fastBreathing", label: "Fast breathing at rest", help: "When you take 24 or more breaths a minute, asleep or at rest, for half an hour or more, and more than you usually do." },
+  { key: "oxygenAtRest", label: "Low blood oxygen at rest", help: "When three readings within an hour, awake and still, are 92% or under. 88% or under could need care now." },
+  { key: "bloodPressure", label: "Blood pressure out of range", help: "180/120 or higher, or under 90/60 with dizziness noted or a fast heart rate." },
+  { key: "glucose", label: "Blood glucose out of range", help: "Under 3.9 mmol/L (70 mg/dL), and under 3.0 (54) could need care now; over 16.7 (300), or over 13.9 (250) twice." },
+  { key: "weightGain", label: "Quick weight gain", help: "1 kg (2 lb) in a day, or 2 kg (5 lb) in a week, from a scale's weigh-ins (not ones entered by hand)." },
+];
 
 /** What the person said about an alert when putting it away. */
 export type AlertFeedback = "ACTIVE" | "EXPECTED" | "DEVICE" | "DOCTOR" | "OTHER";
@@ -3426,6 +3454,10 @@ export interface AlertSettings {
   notify: boolean;
   /** How readily the signs of getting ill raise an alert (the server always sends it). */
   illnessSensitivity?: IllnessSensitivity;
+  /** The alerts that are off until turned on (the server always sends it). */
+  extra?: ExtraAlerts;
+  /** Whether the phone's emergency alarm is armed, as the phone last said (it lives on the phone). */
+  emergencyAlarm?: boolean;
 }
 
 /** What the alerts can watch with the person's devices: "Heart rhythm" · "Needs a chest strap…". */

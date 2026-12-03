@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import com.health.api.AlertLevel
 import com.health.api.HealthAlert
 import com.health.api.HealthAlerts
+import com.health.api.isEmergency
 import com.health.app.MainActivity
 import com.health.app.R
 import com.health.app.ui.alerts.Alerts
@@ -19,10 +20,11 @@ import com.health.app.ui.alerts.Alerts
  * Health alerts as the phone's own notifications, with no push service: after each sync the app
  * asks the server for the last two days' alerts, and tells the person of each one it hasn't told
  * of yet, at its level (one that gets more serious is told again). Which ones it has told of is
- * kept here. One that could need care now is loud and stays until it's swiped away; the rest are
- * ordinary. A locked screen shows only "A health alert".
+ * kept here. One that could need care now sounds the emergency alarm ([EmergencyAlarm]) where it's
+ * armed, and otherwise is loud; either stays until it's swiped away. The rest are ordinary. A
+ * locked screen shows only "A health alert".
  */
-class AlertNotices(private val context: Context) {
+class AlertNotices(private val context: Context, private val emergency: EmergencyAlarm = EmergencyAlarm(context)) {
     private val prefs = context.getSharedPreferences("health-alerts", Context.MODE_PRIVATE)
 
     /** The alerts told of, oldest first ([Alerts.noticeKey]). */
@@ -36,23 +38,37 @@ class AlertNotices(private val context: Context) {
         if (!canNotify) return 0
         val due = Alerts.toTell(result.alerts, result.settings, told().toSet())
         if (due.isEmpty()) return 0
-        channels()
+        channels(context)
         // Oldest first, so the newest is on top.
         due.reversed().forEach { show(it, discreet) }
         prefs.edit { putString(KEY, Alerts.rememberTold(told(), due.map(Alerts::noticeKey)).joinToString("\n")) }
         return due.size
     }
 
-    /** Takes [alert]'s notification away (it was put away, or seen). */
-    fun cancel(alert: HealthAlert) = NotificationManagerCompat.from(context).cancel(id(alert))
+    /** Takes [alert]'s notification away (it was put away), its alarm with it. */
+    fun cancel(alert: HealthAlert) {
+        emergency.acknowledge(alert.id, keep = false)
+        NotificationManagerCompat.from(context).cancel(id(alert))
+    }
 
-    /** Takes away the notifications of [alerts] that aren't urgent (they've been seen; an urgent one stays until swiped). */
-    fun seen(alerts: List<HealthAlert>) = alerts.filter { it.level != AlertLevel.URGENT }.forEach(::cancel)
+    /**
+     * [alerts] have been seen: an alarm sounding for one stops (it stays, quiet, until it's swiped
+     * away, as an urgent one does), and the notifications of the rest go.
+     */
+    fun seen(alerts: List<HealthAlert>) {
+        alerts.filter { it.level.isEmergency }.forEach { emergency.acknowledge(it.id) }
+        alerts.filter { it.level != AlertLevel.URGENT }.forEach(::cancel)
+    }
 
     /** Forgets what was told (signing out). */
     fun clear() = prefs.edit { remove(KEY) }
 
     private fun show(alert: HealthAlert, discreet: Boolean) {
+        // The emergency level, armed, and not seen before: the alarm.
+        if (emergency.sounds(alert)) {
+            emergency.post(alert, discreet)
+            return
+        }
         val urgent = alert.level == AlertLevel.URGENT
         val channel = if (urgent) CHANNEL_URGENT else CHANNEL
         val open = PendingIntent.getActivity(
@@ -84,24 +100,6 @@ class AlertNotices(private val context: Context) {
         NotificationManagerCompat.from(context).notify(id(alert), notification)
     }
 
-    private fun channels() {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Health alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "When your readings look out of the ordinary for you: worth keeping an eye on, or a doctor's look."
-                },
-            )
-        }
-        if (manager.getNotificationChannel(CHANNEL_URGENT) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_URGENT, "Urgent health alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "When a reading could need care now."
-                },
-            )
-        }
-    }
-
     companion object {
         private const val KEY = "told"
         const val PRIVATE_TEXT = "Open the app to see it"
@@ -110,5 +108,24 @@ class AlertNotices(private val context: Context) {
 
         /** One notification an alert, replaced when it gets more serious. */
         fun id(alert: HealthAlert): Int = ("health-alert:" + alert.id).hashCode()
+
+        /** The ordinary and urgent channels, made where they aren't yet. */
+        fun channels(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(CHANNEL) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(CHANNEL, "Health alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                        description = "When your readings look out of the ordinary for you: worth keeping an eye on, or a doctor's look."
+                    },
+                )
+            }
+            if (manager.getNotificationChannel(CHANNEL_URGENT) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(CHANNEL_URGENT, "Urgent health alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = "When a reading could need care now (and the emergency alarm is off or quiet)."
+                    },
+                )
+            }
+        }
     }
 }

@@ -667,6 +667,32 @@ needs one more sign (3 of 4, or all 4 with fewer alerts), the resting rise also 
 temperature or breathing past the usual on the latest night, and both say "Your body's still
 adjusting to a recent change in your hormone therapy, so your usual may shift."
 
+### Alerts that start off
+
+`AlertSettings.extra` (`ExtraAlerts`) holds a switch for each of these, all off until the person
+turns them on (saved without `extra`, by an older app, what was saved stays). Each is listed in
+`watching` with what it watches for, on or not ("Turned off. …" while off, then what it reads from
+or still needs). `ExtraAlert` has each one's name and words; `insights/ExtraRules.kt` has the
+cut-offs with their sources.
+
+| Switch (`ExtraAlerts`) | `AlertKind` | When | Level |
+|---|---|---|---|
+| `fever` | `POSSIBLE_FEVER` | Skin temperature (`SKIN_TEMPERATURE`) 1.0 °C over the person's usual for that time of day (the median within an hour of it on at least 7 of the four weeks before) for 2 hours, or 0.6 °C with last night's resting heart rate and breathing both past the usual; or the night's own deviation (`TEMPERATURE_DEVIATION`) at the same lines. Not during a workout or the hour after; in the luteal phase, only with HRV or breathing too. Says "Check with a thermometer": a thermometer's 38 °C / 100.4 °F is a fever (NHS, CDC), 39.4 °C / 103 °F or red-flag symptoms mean emergency services (MedlinePlus, NHS) | `WATCH` |
+| `infection` | `INFECTION_SIGNS` | A 0.6 °C skin temperature rise (or the night's deviation) with a heart rate at rest of 100 or more and 22 or more breaths a minute in the same hours (Sepsis-3 qSOFA breathing; SIRS and NICE NG51 heart rate). Says doctors check for sepsis when they see these together; never names it | `URGENT` |
+| `fastBreathing` | `FAST_BREATHING` | 24 or more breaths a minute (and past the usual by the larger of 3 or two spreads), asleep or at rest, for 30 minutes, or a night's average (NHS 12–20 normal; NEWS2; NICE NG51) | `DOCTOR` |
+| `oxygenAtRest` | `LOW_OXYGEN` | Three readings of 92% or under within an hour, awake and at rest (readings outside 70–100% left out, as at night); 88% or under: urgent (NHS pulse oximetry; BTS). One alert where the awake rule sees the same readings | `DOCTOR` / `URGENT` |
+| `bloodPressure` | `HIGH_BLOOD_PRESSURE`, `LOW_BLOOD_PRESSURE` | 180 systolic or 120 diastolic or higher (AHA hypertensive crisis), re-check after 5 minutes; under 90/60 (NHS) with dizziness or faintness noted in Symptoms within 3 hours, or a heart rate of 100 or more | `URGENT`; `DOCTOR` |
+| `glucose` | `LOW_GLUCOSE`, `HIGH_GLUCOSE` | Under 3.0 mmol/L (54 mg/dL): urgent; under 3.9 (70): treat now (ADA level 2 and 1, the 15-15 rule). Over 16.7 (300), or over 13.9 (250) twice: the care team; urgent with fast breathing recorded (ADA ketones; NHS DKA). In the person's unit (`VitalsTargets.glucoseUnit`) | `URGENT` / `DOCTOR` |
+| `weightGain` | `WEIGHT_GAIN` | 1 kg (2 lb) in a day or 2 kg (5 lb) in a week, from a scale (not entries typed in) (AHA heart failure self-check) | `WATCH` |
+
+Temperatures and weights are in the person's units (`Profile.units`). Every `URGENT` alert's
+`advice` starts with when to call emergency services: that's the emergency level
+(`AlertLevel.isEmergency`, `URGENT` alone), the only one the phone's emergency alarm sounds for.
+`AlertSettings.emergencyAlarm` mirrors whether the alarm is armed on the person's phone (it lives
+there: `reminders/EmergencyAlarm.kt`); on to start, and the web shows it but doesn't change it.
+While a tab is open, the web shows an unseen urgent alert at the top of every page, with a short
+sound the first time.
+
 ## Health modules
 
 Each person turns modules on and off in `Profile.modules` (`ACTIVITY`, `SLEEP`, `NUTRITION`,

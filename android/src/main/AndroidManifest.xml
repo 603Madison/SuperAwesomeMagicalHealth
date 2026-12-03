@@ -57,6 +57,16 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!--
+        The emergency alarm (reminders/EmergencyAlarm.kt), for an alert whose advice says to call
+        emergency services now: a full-screen page over the lock screen (Android 14 and later ask
+        the person, in Health alerts), a strong vibration, and Do Not Disturb access, which only
+        the person can give from Android's own screen (offered in Health alerts, never asked silently).
+    -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
+    <!--
         Wave 3: the voice pitch meter (the microphone, asked for only when the meter opens; audio
         never leaves the phone), progress photos (the camera), and writing to Health Connect what
         the person picks in Settings › Export (each asked for only when that kind is turned on).
@@ -170,6 +180,19 @@
         </receiver>
         <receiver
             android:name=".reminders.FocusReceiver"
+            android:exported="false" />
+
+        <!-- The emergency alarm: its full-screen page (over the lock screen), and "I've seen this" and its two-minute cap. -->
+        <activity
+            android:name=".reminders.EmergencyAlertActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true" />
+        <receiver
+            android:name=".reminders.EmergencyAlarmReceiver"
             android:exported="false" />
 
         <!-- Voice trainer: the practice reminder's alarm, set again after a restart. -->

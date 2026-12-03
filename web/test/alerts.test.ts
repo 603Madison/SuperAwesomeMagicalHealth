@@ -5,10 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ALERT_LEVEL_TEXT, ALERT_SECTIONS, DEFAULT_ALERT_SETTINGS, ILLNESS_SENSITIVITIES, alertWhen, awayText, clampAlertNumber, clampAlertSettings, devicesText, emptyText, isAway,
-  alertsLine, isAboutIllness, newestFirst, sensitivityOf, replaceAlert, settingsChanged, stepAlertNumber, unseenIds, watchState,
+  alertsLine, extrasOf, isAboutIllness, isEmergency, urgentUnseen, newestFirst, sensitivityOf, replaceAlert, settingsChanged, stepAlertNumber, unseenIds, watchState,
 } from "../src/lib/alerts.ts";
 import { clockTime, dateIn } from "../src/lib/today.ts";
-import { ALERT_FEEDBACK_LABELS, ILLNESS_FEEDBACK_LABELS, ILLNESS_SENSITIVITY, type AlertWatch, type HealthAlert } from "../src/lib/types.ts";
+import { ALERT_FEEDBACK_LABELS, EXTRA_ALERTS, ILLNESS_FEEDBACK_LABELS, ILLNESS_SENSITIVITY, type AlertWatch, type HealthAlert } from "../src/lib/types.ts";
 
 const H = 3_600_000;
 const ZONE = "America/New_York";
@@ -127,4 +127,29 @@ test("alerts on getting ill: their own three answers, the sensitivity, and what 
   assert.equal(sensitivityOf(older), "BALANCED");
   assert.equal(settingsChanged(older, DEFAULT_ALERT_SETTINGS), false);
   assert.equal(settingsChanged(DEFAULT_ALERT_SETTINGS, { ...DEFAULT_ALERT_SETTINGS, illnessSensitivity: "FEWER" }), true);
+});
+
+test("the alerts that start off: all off, each with what it watches for, and a change to save", () => {
+  assert.deepEqual(EXTRA_ALERTS.map((x) => x.key), ["fever", "infection", "fastBreathing", "oxygenAtRest", "bloodPressure", "glucose", "weightGain"]);
+  assert.ok(EXTRA_ALERTS.every((x) => !extrasOf(DEFAULT_ALERT_SETTINGS)[x.key] && x.help.length > 20));
+  assert.ok(EXTRA_ALERTS[0].help.includes("check with a thermometer"));
+  // An older server sends none: all off, and nothing to save.
+  assert.deepEqual(extrasOf({ ...DEFAULT_ALERT_SETTINGS, extra: undefined }), DEFAULT_ALERT_SETTINGS.extra);
+  assert.equal(settingsChanged({ ...DEFAULT_ALERT_SETTINGS, extra: undefined }, DEFAULT_ALERT_SETTINGS), false);
+  assert.equal(settingsChanged(DEFAULT_ALERT_SETTINGS, { ...DEFAULT_ALERT_SETTINGS, extra: { ...extrasOf(DEFAULT_ALERT_SETTINGS), fever: true } }), true);
+  // The phone's alarm is the phone's to change.
+  assert.equal(settingsChanged(DEFAULT_ALERT_SETTINGS, { ...DEFAULT_ALERT_SETTINGS, emergencyAlarm: false }), false);
+});
+
+test("the banner's alert: the newest that could need care now, not seen or put away", () => {
+  assert.equal(isEmergency({ level: "URGENT" }), true);
+  assert.equal(isEmergency({ level: "DOCTOR" }), false);
+  const list = [
+    alert("old", { level: "URGENT", createdAt: 1 }),
+    alert("new", { level: "URGENT", createdAt: 3 }),
+    alert("seen", { level: "URGENT", createdAt: 5, seenAt: 6 }),
+    alert("doctor", { level: "DOCTOR", createdAt: 7 }),
+  ];
+  assert.equal(urgentUnseen(list)?.id, "new");
+  assert.equal(urgentUnseen([alert("doctor", { level: "DOCTOR" })]), null);
 });

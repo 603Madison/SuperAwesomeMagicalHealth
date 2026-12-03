@@ -49,11 +49,11 @@ class AlertNoticesTest {
         assertEquals("A health alert", n.publicVersion.extras.getString(Notification.EXTRA_TITLE))
         assertTrue(n.flags and Notification.FLAG_AUTO_CANCEL != 0)
 
-        // Worse now: told again, in the same place, loud, and it stays until swiped away.
+        // Worse now: told again, in the same place, with the emergency alarm (armed to start), and it stays until swiped away.
         assertEquals(1, notices.tell(HealthAlerts(listOf(watch.copy(level = AlertLevel.URGENT))), canNotify = true))
         assertEquals(1, posted().size)
         val urgent = posted().single()
-        assertEquals(AlertNotices.CHANNEL_URGENT, urgent.channelId)
+        assertEquals(EmergencyAlarm.CHANNEL, urgent.channelId)
         assertEquals("An urgent health alert", urgent.publicVersion.extras.getString(Notification.EXTRA_TITLE))
         assertEquals(0, urgent.flags and Notification.FLAG_AUTO_CANCEL)
         assertEquals(listOf("a1:WATCH", "a1:URGENT"), notices.told())

@@ -1,4 +1,4 @@
-import type { AlertKind, AlertLevel, AlertSettings, AlertWatch, HealthAlert, HealthAlerts, IllnessSensitivity } from "./types";
+import type { AlertKind, AlertLevel, AlertSettings, AlertWatch, ExtraAlerts, HealthAlert, HealthAlerts, IllnessSensitivity } from "./types";
 
 /*
  * Health alerts (GET /api/alerts, pages/Alerts.tsx), the parts that don't need React (npm test
@@ -24,7 +24,23 @@ export const ALERT_LEVEL_TEXT: Record<AlertLevel, string> = {
 /** The settings as the server starts them (AlertSettings()). */
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   enabled: true, highHeartRate: 120, lowHeartRate: 40, lowOxygen: 90, illness: true, rhythm: true, notify: true, illnessSensitivity: "BALANCED",
+  extra: { fever: false, infection: false, fastBreathing: false, oxygenAtRest: false, bloodPressure: false, glucose: false, weightGain: false },
+  emergencyAlarm: true,
 };
+
+/** The settings' alerts that start off, all off where an older server didn't send them. */
+export const extrasOf = (s: Pick<AlertSettings, "extra">): ExtraAlerts => s.extra ?? DEFAULT_ALERT_SETTINGS.extra!;
+
+/** The emergency level: an alert whose advice says to call emergency services now (URGENT, and only that). */
+export const isEmergency = (a: Pick<HealthAlert, "level">): boolean => a.level === "URGENT";
+
+/**
+ * The alert that could need care now and hasn't been seen or put away (the newest), for the
+ * banner and its sound while a tab is open; null without one.
+ */
+export function urgentUnseen(alerts: HealthAlert[]): HealthAlert | null {
+  return alerts.filter((a) => isEmergency(a) && a.seenAt == null && a.dismissedAt == null).sort((x, y) => y.createdAt - x.createdAt)[0] ?? null;
+}
 
 /** The sensitivities in the order they're offered: fewer, balanced (the default), earlier. */
 export const ILLNESS_SENSITIVITIES: IllnessSensitivity[] = ["FEWER", "BALANCED", "EARLIER"];
@@ -69,7 +85,13 @@ export function stepAlertNumber(key: AlertNumber, value: number, direction: 1 | 
 
 /** Whether two settings differ (for the Save button). */
 export function settingsChanged(a: AlertSettings, b: AlertSettings): boolean {
-  return (Object.keys(DEFAULT_ALERT_SETTINGS) as (keyof AlertSettings)[]).some((k) => (k === "illnessSensitivity" ? sensitivityOf(a) !== sensitivityOf(b) : a[k] !== b[k]));
+  return (Object.keys(DEFAULT_ALERT_SETTINGS) as (keyof AlertSettings)[]).some((k) => {
+    if (k === "illnessSensitivity") return sensitivityOf(a) !== sensitivityOf(b);
+    if (k === "extra") return (Object.keys(extrasOf(a)) as (keyof ExtraAlerts)[]).some((x) => extrasOf(a)[x] !== extrasOf(b)[x]);
+    // The phone's alarm is set on the phone: shown here, not saved from here.
+    if (k === "emergencyAlarm") return false;
+    return a[k] !== b[k];
+  });
 }
 
 /**

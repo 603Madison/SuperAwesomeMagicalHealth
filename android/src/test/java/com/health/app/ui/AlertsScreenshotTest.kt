@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +38,12 @@ import com.health.api.Point
 import com.health.api.Units
 import com.health.app.data.Palette
 import com.health.app.data.ThemeMode
+import com.health.app.reminders.EmergencyAlertPage
+import com.health.app.reminders.EmergencyLogic
+import com.health.app.reminders.EmergencyPage
+import com.health.app.reminders.EmergencyPageActions
+import com.health.app.ui.alerts.AlarmActions
+import com.health.app.ui.alerts.AlarmState
 import com.health.app.ui.alerts.Alerts
 import com.health.app.ui.alerts.AlertsActions
 import com.health.app.ui.alerts.AlertsScreen
@@ -217,6 +224,48 @@ class AlertsScreenshotTest {
         compose.onNodeWithText("125").assertExists()
         compose.onNodeWithText("Undo changes").assertExists()
         save("alerts_settings_dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h4200dp-xxhdpi")
+    fun alertsEmergencyAlarmSettings() {
+        val alarm = AlarmState(armed = true, status = "On", dnd = false, fullScreen = false, asksFullScreen = true)
+        var tested = 0
+        var quiet: EmergencyLogic.Quiet? = null
+        render { AlertsScreen(state(emptyList()).copy(alarm = alarm), zone, AlertsActions(alarm = AlarmActions(test = { tested++ }, quiet = { quiet = it })), today) }
+        compose.onNodeWithText("Possible fever").assertExists()
+        compose.onNodeWithText("Through Do Not Disturb").assertExists()
+        compose.onNodeWithText("Full screen over the lock screen").assertExists()
+        save("alerts_emergency_alarm_settings")
+        compose.onNodeWithText("Test the alarm").performClick()
+        assertEquals(1, tested)
+        compose.onNodeWithText("For 8 hours").performClick()
+        assertEquals(EmergencyLogic.Quiet.EIGHT_HOURS, quiet)
+    }
+
+    @Test
+    fun emergencyPage() {
+        render { EmergencyAlertPage(EmergencyPage.of(urgent, discreet = false, number = "911"), EmergencyPageActions()) }
+        compose.onNodeWithText("Call emergency services (911)").assertExists()
+        compose.onNodeWithText("I've seen this").assertExists()
+        save("emergency_page")
+    }
+
+    @Test
+    fun emergencyPageTest() {
+        render(dark = true) { EmergencyAlertPage(EmergencyPage.of(null, discreet = false, number = "911"), EmergencyPageActions()) }
+        compose.onNodeWithText("This is a test of the emergency alarm").assertExists()
+        compose.onNodeWithText("Call emergency services (not in a test)").assertIsNotEnabled()
+        save("emergency_page_test")
+    }
+
+    @Test
+    fun emergencyPageLocked() {
+        render { EmergencyAlertPage(EmergencyPage.of(urgent, discreet = true, number = "999"), EmergencyPageActions()) }
+        // Over a locked screen, nothing about what was found.
+        compose.onNodeWithText(urgent.title).assertDoesNotExist()
+        compose.onNodeWithText("Unlock to see what was found").assertExists()
+        save("emergency_page_locked")
     }
 
     @Test

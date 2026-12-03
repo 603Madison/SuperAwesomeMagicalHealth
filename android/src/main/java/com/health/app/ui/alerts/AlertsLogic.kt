@@ -33,6 +33,7 @@ object Alerts {
         ArrangeItem("alerts", "Alerts"),
         ArrangeItem("watching", "What it's watching"),
         ArrangeItem("settings", "Settings"),
+        ArrangeItem("emergency", "Emergency alarm"),
     )
 
     /** How soon to act, in the words the badge uses. */

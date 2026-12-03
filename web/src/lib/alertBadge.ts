@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api } from "./api";
+import { urgentUnseen } from "./alerts";
 import { unseenCount } from "./nav";
+import type { HealthAlert } from "./types";
 import { useSession } from "./session";
 import { useViewing } from "./viewing";
 
@@ -12,7 +14,8 @@ import { useViewing } from "./viewing";
  * seen. Only ever the person's own: never while viewing someone's share.
  */
 
-const useBadge = create<{ count: number; user: string | null }>(() => ({ count: 0, user: null }));
+/** The unseen count, and the newest alert that could need care now (not seen or put away), for the banner. */
+export const useBadge = create<{ count: number; user: string | null; urgent: HealthAlert | null }>(() => ({ count: 0, user: null, urgent: null }));
 
 const AGAIN_MS = 60_000;
 const EVERY_MS = 5 * 60_000;
@@ -24,7 +27,7 @@ async function ask(userId: string) {
   last = Date.now();
   try {
     const alerts = await api.alerts(30);
-    if (mine === asking) useBadge.setState({ count: unseenCount(alerts.alerts), user: userId });
+    if (mine === asking) useBadge.setState({ count: unseenCount(alerts.alerts), user: userId, urgent: urgentUnseen(alerts.alerts) });
   } catch {
     // An older server without alerts, or offline: no badge.
   }
@@ -33,7 +36,7 @@ async function ask(userId: string) {
 /** Every alert is seen now (Health alerts has marked them). */
 export function clearAlertBadge() {
   asking++;
-  useBadge.setState((s) => ({ ...s, count: 0 }));
+  useBadge.setState((s) => ({ ...s, count: 0, urgent: null }));
 }
 
 /** Keeps the count up to date: called once, by the app's frame. */

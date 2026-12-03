@@ -205,6 +205,6 @@ class AlertsLogicTest {
     fun `the page's arrangement is saved under stable ids`() {
         assertEquals("android.alerts", FeatureScreens.ALERTS)
         assertTrue(FeatureScreens.ALERTS in FeatureScreens.ALL)
-        assertEquals(listOf("alerts", "watching", "settings"), Alerts.SECTIONS.map { it.id })
+        assertEquals(listOf("alerts", "watching", "settings", "emergency"), Alerts.SECTIONS.map { it.id })
     }
 }

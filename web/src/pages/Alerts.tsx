@@ -1,18 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { HeartPulse, Info, Minus, Phone, Plus, Radar, SlidersHorizontal, Sparkles } from "lucide-react";
+import { HeartPulse, Info, Minus, Phone, Plus, Radar, SlidersHorizontal, Siren, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { clearAlertBadge } from "../lib/alertBadge";
 import {
   ALERT_DAYS, ALERT_LEVEL_TEXT, ALERT_RANGES, ILLNESS_SENSITIVITIES, alertWhen, awayText, clampAlertNumber, clampAlertSettings, devicesText, emptyText,
-  isAboutIllness, isAway, newestFirst, replaceAlert, sensitivityOf, settingsChanged, stepAlertNumber, unseenIds, watchState, WATCH_STATE_TEXT,
+  extrasOf, isAboutIllness, isAway, newestFirst, replaceAlert, sensitivityOf, settingsChanged, stepAlertNumber, unseenIds, watchState, WATCH_STATE_TEXT,
   type AlertClock, type AlertNumber,
 } from "../lib/alerts";
 import { dayLabel } from "../lib/format";
 import { useSession } from "../lib/session";
 import { clockTime, dateIn } from "../lib/today";
 import {
-  ALERT_FEEDBACK_LABELS, ILLNESS_FEEDBACK_LABELS, ILLNESS_SENSITIVITY, layoutKey, type AlertFeedback, type AlertSettings, type AlertTuning, type AlertWatch,
+  ALERT_FEEDBACK_LABELS, EXTRA_ALERTS, ILLNESS_FEEDBACK_LABELS, ILLNESS_SENSITIVITY, layoutKey, type AlertFeedback, type AlertSettings, type AlertTuning, type AlertWatch,
   type HealthAlert, type HealthAlerts, type IllnessFeedback, type IllnessSensitivity,
 } from "../lib/types";
 import { useReadOnly } from "../lib/viewing";
@@ -250,7 +250,8 @@ export function AlertSettingsForm({ initial, tuning = [], onSaved, onTuningReset
   const save = async () => {
     setBusy(true);
     try {
-      const next = await api.saveAlertSettings(clampAlertSettings(s));
+      // The emergency alarm is the phone's to set: left out, the server keeps what the phone said.
+      const next = await api.saveAlertSettings({ ...clampAlertSettings(s), emergencyAlarm: undefined });
       setSaved(next);
       setS(next);
       toast("Saved");
@@ -280,6 +281,14 @@ export function AlertSettingsForm({ initial, tuning = [], onSaved, onTuningReset
             )}
             <Toggle label="Heart rhythm" help="From a chest strap's beat-to-beat timing. A ring or watch can't tell." checked={s.rhythm} onChange={(rhythm) => set({ rhythm })} />
             <Toggle label="Tell me by notification" help="On your phone, and in your browser if its notifications are on. Off, they still show here and on Today." checked={s.notify} onChange={(notify) => set({ notify })} />
+            <div className="alert-extra" role="group" aria-labelledby="alert-extra-title">
+              <h3 id="alert-extra-title" className="field-label">More to watch for</h3>
+              <p className="field-help">Each is off until you turn it on. They're a heads-up from your devices and readings, never a diagnosis.</p>
+              {EXTRA_ALERTS.map((x) => (
+                <Toggle key={x.key} label={x.label} help={x.help} checked={extrasOf(s)[x.key]} onChange={(on) => set({ extra: { ...extrasOf(s), [x.key]: on } })} />
+              ))}
+            </div>
+            <EmergencyAlarmNote armed={s.emergencyAlarm ?? true} />
           </>
         )}
         <div className="button-row">
@@ -288,6 +297,20 @@ export function AlertSettingsForm({ initial, tuning = [], onSaved, onTuningReset
         </div>
       </div>
     </>
+  );
+}
+
+/** The emergency alarm lives on the phone: where it stands, and that a browser can't be relied on to sound one. */
+function EmergencyAlarmNote({ armed }: { armed: boolean }) {
+  return (
+    <p className="alert-alarm-note" role="note">
+      <Siren size={18} aria-hidden="true" />
+      <span>
+        <strong>Emergency alarm: {armed ? "on" : "off"} on your phone.</strong>{" "}
+        For an alert that could need care now, the phone app sounds a loud alarm, even on silent, until you've seen it. Test it, or turn it off for a while,
+        in the phone app's Health alerts. A browser can't be relied on to do that: while this page is open, it shows the alert at the top with a short sound.
+      </span>
+    </p>
   );
 }
 
