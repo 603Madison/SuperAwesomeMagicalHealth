@@ -574,6 +574,21 @@ object Schema {
         """
         ALTER TABLE vitals ADD COLUMN irregular INTEGER;
         """,
+        // A change sent again with the same Idempotency-Key (the phone's offline outbox retrying
+        // after a timeout, or after the main changed) is done once (platform/Idempotency.kt): the
+        // key the app made, whose it is, and how it went (0 while it's being done, else the HTTP
+        // status it was answered with). Nothing of what was sent is kept. Copied to a standby, so a
+        // retry that reaches a new main isn't done twice; trimmed after a week.
+        """
+        CREATE TABLE idempotency_keys (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            key TEXT NOT NULL,
+            state INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (user_id, key)
+        );
+        CREATE INDEX idempotency_keys_created ON idempotency_keys(created_at);
+        """,
     )
 
     /** The schema version this server's migrations make. */

@@ -621,6 +621,10 @@ private fun EmergencyAlarmCard(alarm: AlarmState, actions: AlarmActions) {
                     "(two minutes at most). Off or quiet, it's still an urgent notification.",
             )
             Text("Now: ${alarm.status}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column {
+                Text(Alerts.OFFLINE_TITLE, style = MaterialTheme.typography.bodyLarge)
+                Text(Alerts.OFFLINE_TEXT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (alarm.armed) {
                 Text("Somewhere it mustn't go off? Keep it quiet:", style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

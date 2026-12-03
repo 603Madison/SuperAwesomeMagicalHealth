@@ -126,15 +126,11 @@ class MeasurementsViewModel(private val c: Container) : ViewModel() {
         }
     }
 
+    /** Each kept on the phone and sent in order, with no connection too (Container.queue); one word for them all. */
     fun save(inputs: List<MeasurementInput>) {
-        c.scope.launch {
-            try {
-                inputs.forEach { c.ui.addMeasurement(it) }
-                c.tell(if (inputs.size == 1) "Measurement saved" else "${inputs.size} measurements saved")
-                c.dataChanged()
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                c.tell(e.message ?: "That didn't save")
-            }
+        val message = if (inputs.size == 1) "Measurement saved" else "${inputs.size} measurements saved"
+        inputs.forEachIndexed { n, input ->
+            c.queue(com.health.app.ui.log.Queued.measurement(input, c.settings.value.units, c.zone()), message.takeIf { n == inputs.lastIndex })
         }
     }
 }

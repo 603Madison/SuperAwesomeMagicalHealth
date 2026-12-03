@@ -66,7 +66,19 @@ import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 
 @Serializable
-data class Health(val ok: Boolean, val version: String)
+data class Health(
+    val ok: Boolean,
+    val version: String,
+    /**
+     * What this server takes that older ones don't, for the apps to check before using it:
+     * [FEATURE_GZIP_INGEST] (`POST /api/ingest` with `Content-Encoding: gzip`) and
+     * [FEATURE_IDEMPOTENCY] (`Idempotency-Key` on changes).
+     */
+    val features: List<String> = listOf(FEATURE_GZIP_INGEST, FEATURE_IDEMPOTENCY),
+)
+
+const val FEATURE_GZIP_INGEST = "gzip-ingest"
+const val FEATURE_IDEMPOTENCY = "idempotency"
 
 private val log = LoggerFactory.getLogger("samh")
 
@@ -119,8 +131,9 @@ val SECURITY_HEADERS: List<Pair<String, String>> = listOf(
 /**
  * Answers compressed where it helps: JSON, text, scripts and styles (gzip, or deflate). Not what's
  * compressed already (recordings, which are also served in byte ranges, photos, zips, PDFs, fonts)
- * nor sealed or other binary files: squeezing them again only costs time. Requests are never
- * unpacked: a compressed request could unpack to gigabytes before anything else looks at it.
+ * nor sealed or other binary files: squeezing them again only costs time. Requests aren't
+ * unpacked here: a compressed request could unpack to gigabytes before anything else looks at it.
+ * Only device data (`POST /api/ingest`) takes gzip, unpacked by its route a stream at a time up to a cap.
  */
 fun Application.compression() {
     install(Compression) {
@@ -176,6 +189,8 @@ fun Application.module(services: Services) {
     httpsOnly(services)
     // High availability: role and term on every answer; a standby refuses changes (409 "standby").
     haGuard(services)
+    // A change sent again with the same Idempotency-Key is done once (the phone's offline outbox: platform/Idempotency.kt).
+    com.health.server.platform.Idempotency.install(this, services)
     install(DefaultHeaders) {
         SECURITY_HEADERS.forEach { (name, value) -> header(name, value) }
     }

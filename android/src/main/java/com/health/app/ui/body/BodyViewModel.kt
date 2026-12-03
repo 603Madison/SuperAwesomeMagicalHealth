@@ -52,6 +52,8 @@ data class BodyState(
     val error: String? = null,
     /** The chosen device isn't on the server any more. */
     val gone: Boolean = false,
+    /** Low-data mode (a satellite link): the year waits until a faster connection, or "Do it anyway". */
+    val deferred: Boolean = false,
 )
 
 /**
@@ -66,6 +68,9 @@ class BodyViewModel(private val c: Container, device: String? = null, span: Body
     private var job: Job? = null
     private var extras = false
 
+    /** "Do it anyway": the year loads on a constrained link too, while this page is open. */
+    private var anyway = false
+
     init {
         load()
         // After a sync (here, from Devices or in the background) brings something in.
@@ -76,6 +81,11 @@ class BodyViewModel(private val c: Container, device: String? = null, span: Body
         val s = _state.value
         job?.cancel()
         if (s.span == BodySpan.DAY && c.viewing.value != null) return _state.update { it.copy(loading = false, refreshing = false) }
+        // Low-data mode: the year's chart (a big load) waits; the day and the week are small and go as ever.
+        if (s.span == BodySpan.YEAR && com.health.app.net.LowData.defers(com.health.app.net.Traffic.BIG_CHARTS, c.net.value, anyway)) {
+            return _state.update { it.copy(loading = false, refreshing = false, deferred = true) }
+        }
+        if (s.deferred) _state.update { it.copy(deferred = false) }
         val shown = if (s.span == BodySpan.DAY) s.readings != null else s.trends?.days?.size == s.span.days
         _state.update { it.copy(loading = !quiet || !shown, error = null) }
         job = viewModelScope.launch {
@@ -118,6 +128,13 @@ class BodyViewModel(private val c: Container, device: String? = null, span: Body
         }
     }
 
+    /** Low-data mode's "Do it anyway": the year loads now. */
+    fun loadAnyway() {
+        anyway = true
+        _state.update { it.copy(deferred = false) }
+        load()
+    }
+
     /** Shows [span]; the week, month and year each load their own days. */
     fun span(span: BodySpan) {
         if (span == _state.value.span) return
@@ -153,11 +170,8 @@ class BodyViewModel(private val c: Container, device: String? = null, span: Body
         }
     }
 
-    fun logWeight(kg: Double) = viewModelScope.launch {
-        attempt { c.ui.addMeasurement(MeasurementInput(Metric.WEIGHT, kg, System.currentTimeMillis())) }
-            .onSuccess { c.tell("Weight saved"); c.dataChanged() }
-            .onFailure { c.tell(it.message ?: "Couldn't save that") }
-    }
+    fun logWeight(kg: Double) =
+        c.queue(com.health.app.ui.log.Queued.measurement(MeasurementInput(Metric.WEIGHT, kg, System.currentTimeMillis()), c.settings.value.units, c.zone()), "Weight saved")
 
     fun deleteWeight(id: Long) = viewModelScope.launch {
         attempt { c.ui.deleteMeasurement(id) }

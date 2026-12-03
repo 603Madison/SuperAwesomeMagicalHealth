@@ -130,6 +130,13 @@ object Alerts {
         val text: String get() = if (unit == "%") "$min–$max%" else "$min–$max $unit"
     }
 
+    /** The emergency alarm's note on what the phone checks itself (reminders/PhoneAlerts.kt). */
+    const val OFFLINE_TITLE = "Works offline for the most urgent readings"
+
+    const val OFFLINE_TEXT = "When your server can't be reached, this phone checks the readings it just collected for what could need care now " +
+        "(a racing heart at rest, very low blood oxygen, blood pressure of 180/120 or more, very low glucose, a temperature of 40 °C or more) " +
+        "and sounds the alarm itself. When your server sees the same thing later, it doesn't sound again."
+
     val HIGH_HEART_RATE = Range(100, 180, 5, "bpm")
     val LOW_HEART_RATE = Range(30, 60, 1, "bpm")
     val LOW_OXYGEN = Range(85, 94, 1, "%")

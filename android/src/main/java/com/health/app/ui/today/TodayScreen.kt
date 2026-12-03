@@ -83,6 +83,9 @@ fun TodayRoute(onOpen: (String) -> Unit) {
     val alerts by c.alerts.collectAsState()
     val revision by c.revision.collectAsState()
     LaunchedEffect(readOnly, revision) { if (!readOnly) c.refreshAlerts() }
+    // With no connection: the phone's kept copy, and what was logged here waiting to be sent.
+    val asOf by c.offlineCache.asOf.collectAsState()
+    val waiting by c.logs.pending.collectAsState()
     val now = System.currentTimeMillis()
     val modules = com.health.app.ui.care.shownModules()
     val log = remember(c) { com.health.app.ui.log.LogActions.of(c) }
@@ -107,6 +110,8 @@ fun TodayRoute(onOpen: (String) -> Unit) {
         now = now,
         alerts = if (readOnly) 0 else unseen,
         alert = if (readOnly) null else Alerts.mostSerious(alerts, now),
+        offlineAsOf = asOf.takeIf { !readOnly },
+        waiting = if (readOnly) emptyList() else waiting,
     )
 }
 
@@ -132,6 +137,10 @@ fun TodayScreen(
     now: Long = System.currentTimeMillis(),
     alerts: Int = 0,
     alert: HealthAlert? = null,
+    /** Showing the phone's kept copy (the server can't be reached): when it's from. */
+    offlineAsOf: Long? = null,
+    /** What was logged on this phone and is waiting to be sent: in the day, marked. */
+    waiting: List<com.health.app.sync.QueuedLog> = emptyList(),
 ) {
     val readOnly = LocalReadOnly.current
     var changing by remember { mutableStateOf(false) }
@@ -153,11 +162,17 @@ fun TodayScreen(
                 state.date, state.today, hour, alerts, bell = !readOnly,
                 onPickDay = { picking = true }, onToday = { actions.go(state.today) }, onBell = { actions.open("alerts") },
             )
+            offlineAsOf?.let { com.health.app.ui.components.OfflineNote(it, zone, today = state.today) }
             serverNotice?.let { com.health.app.ui.components.ServerUpdateNotice(it) }
             alert?.let { AlertCard(it) { actions.open("alerts") } }
             when {
                 state.loading && summary == null -> Loading()
-                state.error != null && summary == null -> ErrorCard(state.error, actionLabel = "Try again", onAction = actions.retry)
+                state.error != null && summary == null -> {
+                    ErrorCard(state.error, actionLabel = "Try again", onAction = actions.retry)
+                    // Nothing kept to show, but what was logged here is: it waits on the phone.
+                    val mine = com.health.app.ui.components.OfflineText.withWaiting(emptyList(), waiting, state.date.toString())
+                    if (mine.isNotEmpty()) DayCard(mine, null, isToday, zone, routeOf = { null }, onOpen = actions.open)
+                }
                 summary != null -> {
                     state.error?.let { ErrorCard(it, actionLabel = "Try again", onAction = actions.retry) }
                     val nowItems = if (isToday) TodayRows.now(state.feed?.now.orEmpty(), alert) else emptyList()
@@ -191,11 +206,12 @@ fun TodayScreen(
                                     }
                                     // Part of the day is locked with someone's own key: said, so what shows isn't taken for all of it.
                                     if (state.feed?.locked == true) com.health.app.ui.components.Hint(TodayRows.lockedDay(readOnly))
+                                    val dayItems = com.health.app.ui.components.OfflineText.withWaiting(state.feed?.items.orEmpty(), waiting, state.date.toString())
                                     DayCard(
-                                        state.feed?.items.orEmpty(), TodayRows.nowLine(summary, now), isToday, zone,
+                                        dayItems, TodayRows.nowLine(summary, now), isToday, zone,
                                         routeOf = { TodayRows.route(it, modules, measurements) }, onOpen = actions.open,
                                         stagesOf = { TodayRows.stages(it, summary) },
-                                        error = state.feedError.takeIf { state.feed == null }, onRetry = actions.retry,
+                                        error = state.feedError.takeIf { state.feed == null && dayItems.isEmpty() }, onRetry = actions.retry,
                                     )
                                 }
                                 TodaySection.INSIGHTS -> {

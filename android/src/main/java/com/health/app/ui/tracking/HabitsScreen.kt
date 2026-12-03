@@ -62,7 +62,6 @@ import com.health.app.attempt
 import com.health.app.net.addHabit
 import com.health.app.net.deleteHabit
 import com.health.app.net.habitsToday
-import com.health.app.net.tickHabit
 import com.health.app.net.updateHabit
 import com.health.app.ui.components.AppCard
 import com.health.app.ui.components.ErrorCard
@@ -122,9 +121,10 @@ class HabitsViewModel(private val c: Container) : ViewModel() {
             .onFailure { c.tell(it.message ?: "That didn't work") }
     }
 
-    fun tick(status: HabitStatus, count: Int) = act(if (count >= status.habit.perDay && !status.done) "Nice: ${status.habit.name} done" else null) {
-        c.ui.tickHabit(status.habit.id!!, HabitTick(status.date, count.coerceAtLeast(0)))
-    }
+    fun tick(status: HabitStatus, count: Int) = c.queue(
+        com.health.app.ui.log.Queued.habit(status.habit.id!!, status.habit.name, HabitTick(status.date, count.coerceAtLeast(0)), c.zone()),
+        if (count >= status.habit.perDay && !status.done) "Nice: ${status.habit.name} done" else null,
+    )
 
     fun save(habit: Habit) = act(if (habit.id == null) "Habit added" else "Saved") {
         if (habit.id == null) c.ui.addHabit(habit) else c.ui.updateHabit(habit)

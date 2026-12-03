@@ -107,6 +107,33 @@ class Container(val context: Context) {
         ),
     )
 
+    /**
+     * The connection: offline, low-data (a satellite link such as T-Satellite, one Android marks
+     * bandwidth-constrained, or a very slow one) or ordinary (net/NetworkState.kt). Watched from
+     * [start]; the app's own requests go over whatever Android gives it, satellite included.
+     */
+    val network = com.health.app.net.NetworkWatch(context)
+
+    /** [network]'s state: You's "Low-data mode (satellite)" note, and what waits (net/LowData.kt). */
+    val net: StateFlow<com.health.app.net.NetState> get() = network.state
+
+    private val _features = MutableStateFlow<Set<String>>(emptySet())
+
+    /** What the server says it takes (`/api/health`): "gzip-ingest", "idempotency". Empty until known (or with an older server). */
+    val serverFeatures: StateFlow<Set<String>> = _features.asStateFlow()
+
+    /**
+     * The sealed copies of Today, Body, Care and the medications, shown with no connection
+     * ("Offline · as of …"): only the person's own, signed in and not locked with their own key
+     * (data/OfflineCache.kt). Sealed with the phone's keystore, or not kept at all.
+     */
+    val offlineCache = com.health.app.data.OfflineCache(
+        File(context.noBackupFilesDir, "offline-cache"),
+        com.health.app.data.KeystoreSealer("samh.offline-cache"),
+        account = { settings.value.account },
+        allowed = { settings.value.signedIn && _viewing.value == null && !_keyLocked.value },
+    )
+
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -125,6 +152,8 @@ class Container(val context: Context) {
         http, { settings.value.server }, { settings.value.token },
         onSignedOut = { scope.launch { signOut(requested = false) } },
         onLocked = { keyLockedNow() },
+        offline = offlineCache,
+        gzipIngest = { com.health.app.net.LowData.gzipBatches(FEATURE_GZIP_INGEST in _features.value) },
     )
 
     /** The phone's passkeys (Credential Manager, Android 14+): offered only where it can use them. */
@@ -137,6 +166,13 @@ class Container(val context: Context) {
 
     val syncStore = SyncStore(context)
     val outbox = Outbox(File(context.filesDir, "outbox"))
+
+    /**
+     * What the person logged (+ and each page's own logging), in the order it was logged, sent
+     * with its own key so a retry is done once; it waits with no connection, on a standby, or
+     * while this sign-in is locked with the person's own key (sync/LogOutbox.kt).
+     */
+    val logs = com.health.app.sync.LogOutbox(File(context.filesDir, "log-outbox"), com.health.app.data.KeystoreSealer("samh.log-outbox"))
     val colmi = ColmiConduit(context, syncStore, zone = ::zone)
     val healthConnect = HealthConnectConduit(context, syncStore)
     val gadgetbridge = GadgetbridgeConduit(context, syncStore)
@@ -218,6 +254,8 @@ class Container(val context: Context) {
             _unseenAlerts.value = unseenKnown.size
             _alerts.value = result
         }
+        // Kept for checking the most urgent readings on the phone while the server can't be reached.
+        attempt { phoneAlerts.rememberSettings(result.settings) }
     }
 
     /** [changed] as it now is (put away): Today's card and Body's row follow. */
@@ -239,6 +277,22 @@ class Container(val context: Context) {
     suspend fun checkAlerts() {
         val result = refreshAlerts(Alerts.RECENT_DAYS) ?: return
         alertNotices.tell(result, reminders.canNotify(), discreet = appLock.discreet())
+    }
+
+    /**
+     * The most urgent alerts, worked out on the phone (reminders/PhoneAlerts.kt), for when the
+     * server can't be reached: after a sync whose readings had to wait in the outbox, the readings
+     * waiting are checked against the server's own urgent rules, and the emergency alarm sounds for
+     * one as it would for the server's. The server telling of the same one later sounds nothing.
+     */
+    val phoneAlerts = com.health.app.reminders.PhoneAlerts(context, alertNotices)
+
+    /** A sync couldn't reach the server: the readings waiting are checked on the phone. */
+    suspend fun checkAlertsOffline() {
+        val account = settings.value.account ?: return
+        if (!settings.value.signedIn) return
+        val batches = kotlinx.coroutines.withContext(Dispatchers.IO) { outbox.recent(account, com.health.app.reminders.PhoneAlerts.LOOKBACK_MS) }
+        phoneAlerts.check(batches, System.currentTimeMillis(), reminders.canNotify(), discreet = appLock.discreet())
     }
 
     // ---- Security (ui/security): the app's lock, two-factor still to set up, the first-run notice ----
@@ -322,16 +376,22 @@ class Container(val context: Context) {
 
     private fun asksKey(): Boolean = keyKnownOn || _keyLocked.value
 
-    /** A sealed area answered 423 "locked": this sign-in is locked. */
+    /** A sealed area answered 423 "locked": this sign-in is locked (and the phone's copies go: nothing beyond what it can see now). */
     fun keyLockedNow() {
-        if (settings.value.signedIn && !_keyLocked.value) _keyLocked.value = true
+        if (settings.value.signedIn && !_keyLocked.value) {
+            _keyLocked.value = true
+            offlineCache.clear()
+        }
     }
 
     /** `Me.locked` as the server said it; locked until now and not any more: what waited goes on. */
     private fun keyLockLoaded(locked: Boolean) {
         val was = _keyLocked.value
         _keyLocked.value = locked
-        if (locked) keyKnownOn = true
+        if (locked) {
+            keyKnownOn = true
+            if (!was) offlineCache.clear()
+        }
         if (was && !locked) keyUnlocked()
     }
 
@@ -350,6 +410,7 @@ class Container(val context: Context) {
         _unlock.value = com.health.app.ui.security.UnlockState()
         scope.launch {
             attempt { flushDoses() }
+            attempt { flushLogs() }
             attempt { refreshReminders() }
             dataChanged()
             attempt { sync.sync() }
@@ -511,6 +572,7 @@ class Container(val context: Context) {
             checkSecurity()
             checkOwnKey()
         }
+        sync.whenUnreachable = { checkAlertsOffline() }
     }
 
     /** One voice sender at a time, however many of the trainer's pages are open (ui/modules/transition/voice). */
@@ -645,9 +707,12 @@ class Container(val context: Context) {
     /** The server's version (`GET /api/health`), once known: Today and Settings say when it's older than the app. */
     val serverVersion: StateFlow<String?> = _serverVersion.asStateFlow()
 
-    /** Asks the server its version: after signing in, and each time the app starts. */
+    /** Asks the server its version (and what it takes): after signing in, and each time the app starts. */
     suspend fun refreshServerVersion() {
-        attempt { api.serverHealth().version }.onSuccess { _serverVersion.value = it }.onFailure { Log.w(TAG, "Couldn't ask the server its version", it) }
+        attempt { api.serverHealth() }.onSuccess {
+            _serverVersion.value = it.version
+            _features.value = it.features.toSet()
+        }.onFailure { Log.w(TAG, "Couldn't ask the server its version", it) }
     }
 
     fun dataChanged() {
@@ -746,6 +811,53 @@ class Container(val context: Context) {
         reminders.reschedule()
     }
 
+    /**
+     * Logs [item] (from + or a page's own logging): kept on the phone first, in order, then sent
+     * through the outbox (sync/LogOutbox.kt). Today shows it at once, "waiting to send" until it's
+     * gone. [message] is said once it's sent; if it has to wait, the person is told it's safe on
+     * the phone. Refused while viewing someone else's data, as any change is.
+     */
+    fun queue(item: com.health.app.sync.QueuedLog, message: String?) {
+        if (_viewing.value != null) {
+            tell(com.health.app.net.ServerApi.VIEWING_MESSAGE)
+            return
+        }
+        val account = settings.value.account ?: run {
+            tell("Sign in first")
+            return
+        }
+        scope.launch {
+            val kept = kotlinx.coroutines.withContext(Dispatchers.IO) { attempt { logs.add(account, item) } }
+            if (kept.isFailure) {
+                tell("Couldn't keep that on the phone")
+                return@launch
+            }
+            dataChanged()
+            val flushed = attempt { flushLogs() }.getOrNull()
+            val waiting = kotlinx.coroutines.withContext(Dispatchers.IO) { logs.items(account).any { it.id == item.id } }
+            if (!waiting) message?.let(::tell) else tell(QueueWords.waiting(flushed?.stopped))
+        }
+    }
+
+    /** Sends what was logged and is waiting (the signed-in account's only), in order. */
+    suspend fun flushLogs(): com.health.app.sync.LogFlush? {
+        val account = settings.value.account ?: return null
+        if (!settings.value.signedIn) return null
+        if (kotlinx.coroutines.withContext(Dispatchers.IO) { logs.size(account) } == 0) {
+            logs.refresh(account)
+            return null
+        }
+        val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            logs.flush(
+                account,
+                send = { api.sendQueued(it.method, it.path, it.body, it.id) },
+                dropped = { item, why -> tell("Couldn't save ${item.title.lowercase()}: $why") },
+            )
+        }
+        if (result.sent > 0) dataChanged()
+        return result
+    }
+
     /** Sends doses marked from notifications while offline (the signed-in account's only). */
     suspend fun flushDoses() {
         val account = settings.value.account ?: return
@@ -773,12 +885,14 @@ class Container(val context: Context) {
                 // Signed out too: the orchestrator's sign-in may name either server.
                 attempt { refreshHa() }
                 if (signedIn) {
+                    settings.value.account?.let { account -> kotlinx.coroutines.withContext(Dispatchers.IO) { logs.refresh(account) } }
                     attempt { refreshSecurity() }
                     attempt { refreshServerVersion() }
                     attempt { refreshClaims() }
                     loadProfile()
                     attempt { refreshReminders() }
                     attempt { flushDoses() }
+                    attempt { flushLogs() }
                 } else {
                     _profile.value = null
                     _fields.value = null
@@ -788,6 +902,17 @@ class Container(val context: Context) {
             }
         }
         startCare()
+        // The connection: watched without waiting on it. Back online, what waited goes, and the pages load fresh.
+        network.start()
+        scope.launch {
+            net.map { it.online }.distinctUntilChanged().drop(1).collect { online ->
+                if (online && settings.value.signedIn) {
+                    attempt { flushDoses() }
+                    attempt { flushLogs() }
+                    dataChanged()
+                }
+            }
+        }
         // Android watches for the paired health devices waking after a reading (devices/vitals/MonitorWatch).
         scope.launch { monitors.monitors.map { list -> list.map { it.address }.toSet() }.distinctUntilChanged().collect { MonitorWatch.update(context, monitors.monitors.value) } }
     }
@@ -851,6 +976,7 @@ class Container(val context: Context) {
         lastQuietSync = now
         scope.launch {
             attempt { flushDoses() }
+            attempt { flushLogs() }
             attempt { sync.sync() }
         }
     }
@@ -878,7 +1004,12 @@ class Container(val context: Context) {
         if (requested && account != null) {
             outbox.clear(account)
             doseOutbox.clear(account)
+            logs.clear(account)
         }
+        logs.refresh(null)
+        // The phone's copies of the pages, and what it worked out of its own: nothing personal stays.
+        offlineCache.clear()
+        phoneAlerts.clear()
         // The practice reminder, and what the voice trainer kept (recordings too; unsent sessions as above).
         com.health.app.ui.modules.transition.voice.VoiceReminders.forget(context, dropUnsentOf = account.takeIf { requested })
         // Snoozed doses' alarms are found from the reminders kept, so they go first.
@@ -1015,5 +1146,17 @@ class Container(val context: Context) {
 
     companion object {
         private const val TAG = "Health"
+
+        /** `features` in `/api/health`: the server takes gzipped device data. */
+        const val FEATURE_GZIP_INGEST = "gzip-ingest"
+    }
+}
+
+/** What the person is told when something they logged has to wait on the phone. */
+object QueueWords {
+    fun waiting(stopped: com.health.app.sync.LogOutbox.Stop?): String = when (stopped) {
+        com.health.app.sync.LogOutbox.Stop.LOCKED -> "Saved on this phone. It'll be sent once this sign-in has your key."
+        com.health.app.sync.LogOutbox.Stop.STANDBY -> "Saved on this phone. It'll be sent when your main server answers."
+        else -> "Saved on this phone. It'll be sent when you're back online."
     }
 }

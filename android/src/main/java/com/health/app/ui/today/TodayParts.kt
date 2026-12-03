@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
@@ -386,10 +387,13 @@ fun DayCard(
             items.forEach { item ->
                 if (!first) RowDivider()
                 first = false
+                // Logged here and not sent yet: shown as it will be, marked, and not opened (it isn't on the server yet).
+                val waiting = com.health.app.ui.components.OfflineText.isWaiting(item)
                 TimelineRow(
                     if (item.allDay) "All day" else Format.timeOfDay(item.at, zone),
-                    dayColor(item.kind), item.title, item.detail, routeOf(item)?.let { r -> { onOpen(r) } },
-                    stages = stagesOf(item),
+                    dayColor(item.kind), item.title, item.detail, if (waiting) null else routeOf(item)?.let { r -> { onOpen(r) } },
+                    stages = if (waiting) emptyList() else stagesOf(item),
+                    waiting = waiting,
                 )
             }
         }
@@ -405,6 +409,7 @@ private fun TimelineRow(
     onClick: (() -> Unit)?,
     timeColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     stages: List<StageSpan> = emptyList(),
+    waiting: Boolean = false,
 ) {
     Row(
         Modifier
@@ -419,7 +424,15 @@ private fun TimelineRow(
             Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
         }
         Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleSmall)
+            if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                if (waiting) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Rounded.CloudUpload, null,
+                        Modifier.padding(start = 6.dp).size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (stages.isNotEmpty()) StageStrip(stages, Modifier.padding(top = 6.dp))
         }

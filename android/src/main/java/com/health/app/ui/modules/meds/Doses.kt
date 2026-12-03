@@ -12,14 +12,21 @@ import kotlinx.coroutines.launch
  */
 object Doses {
     fun mark(c: Container, log: DoseLog, message: String) {
+        // Its key, made now: if the server can't be reached it waits in the outbox with the same
+        // one, so an answer lost on the way never makes the dose twice.
+        val key = com.health.app.sync.QueuedLog.newId()
         c.scope.launch {
-            attempt { c.ui.logDose(log) }
+            attempt { c.ui.logDose(log, key) }
                 .onSuccess { saved ->
                     c.dataChanged()
                     val id = saved.id
                     if (id == null) c.tell(message) else c.tell(message, "Undo") { undo(c, id) }
                 }
-                .onFailure { c.tell(it.message ?: "That didn't save") }
+                .onFailure { e ->
+                    val waits = e is Exception && com.health.app.sync.LogOutbox.stopOf(e) != null && c.viewing.value == null
+                    if (waits) c.queue(com.health.app.ui.log.Queued.dose(log, message, key, c.zone()), message)
+                    else c.tell(e.message ?: "That didn't save")
+                }
         }
     }
 

@@ -106,6 +106,14 @@ class ServerApi(
     private val viewAs: () -> String? = { null },
     /** Told when the server says this sign-in doesn't have the person's own key (its own 423 "locked"). */
     private val onLocked: () -> Unit = {},
+    /**
+     * The phone's sealed copies of Today, Body, Care and the medications (data/OfflineCache.kt): a
+     * read in its list that can't reach the server is answered from it (marking pages "as of"), and
+     * each fresh answer is kept. Never used while viewing a share.
+     */
+    private val offline: com.health.app.data.OfflineCache? = null,
+    /** Whether the server takes gzipped device data (`features` in `/api/health`). */
+    private val gzipIngest: () -> Boolean = { false },
 ) {
     // ---- Accounts ----
 
@@ -237,8 +245,12 @@ class ServerApi(
 
     suspend fun ingest(batch: IngestBatch): IngestResult = ingestJson(ApiJson.encodeToString(IngestBatch.serializer(), batch))
 
-    /** Sends a batch already turned into JSON (from the outbox). */
-    suspend fun ingestJson(json: String): IngestResult = send("POST", "${base()}/api/ingest", json, IngestResult.serializer())
+    /**
+     * Sends a batch already turned into JSON (from the outbox): gzipped where the server takes it
+     * (a few times smaller: what matters on a satellite link), plain otherwise.
+     */
+    suspend fun ingestJson(json: String): IngestResult =
+        send("POST", "${base()}/api/ingest", json, IngestResult.serializer(), gzip = gzipIngest())
 
     // ---- Mind ----
 
@@ -318,6 +330,13 @@ class ServerApi(
 
     suspend fun logDose(dose: DoseLog): DoseLog = post("/api/meds/doses", dose, DoseLog.serializer())
 
+    /**
+     * Logs [dose] with [key] as its Idempotency-Key: if the answer is lost and it waits in the
+     * outbox with the same key, the server still makes it once.
+     */
+    suspend fun logDose(dose: DoseLog, key: String): DoseLog =
+        send("POST", "${base()}/api/meds/doses", ApiJson.encodeToString(DoseLog.serializer(), dose), DoseLog.serializer(), idempotencyKey = key)
+
     /** Sends a dose already turned into JSON (from the reminders' outbox). */
     suspend fun logDoseJson(json: String): DoseLog = send("POST", "${base()}/api/meds/doses", json, DoseLog.serializer())
 
@@ -338,21 +357,75 @@ class ServerApi(
 
     internal suspend fun delete(path: String) = send("DELETE", "${base()}$path", null, Unit.serializer())
 
-    internal suspend fun <T> send(method: String, url: String, body: String?, serializer: KSerializer<T>, auth: Boolean = true): T =
+    internal suspend fun <T> send(
+        method: String, url: String, body: String?, serializer: KSerializer<T>, auth: Boolean = true, gzip: Boolean = false, idempotencyKey: String? = null,
+    ): T =
         withContext(Dispatchers.IO) {
             if (method != "GET" && viewAs() != null) throw ServerException(403, VIEWING_MESSAGE)
+            // A read the phone keeps a copy of (the person's own, signed in): kept fresh, and shown when the server can't be reached.
+            val cache = offline?.takeIf { method == "GET" && auth && viewAs() == null }
+            val key = cache?.keyOf(url, base())
             val response = try {
-                http.newCall(request(method, url, body, auth)).execute()
+                http.newCall(request(method, url, body, auth, gzip = gzip, idempotencyKey = idempotencyKey)).execute()
             } catch (e: IOException) {
+                if (key != null) cache.load(key)?.let { copy -> return@withContext fromCopy(cache, copy, serializer) }
                 throw ServerException(0, "Can't reach the server (${e.message ?: e.javaClass.simpleName})")
             }
-            response.use { parse(it, serializer, auth) }
+            response.use {
+                // A gateway saying the server is down (not the server's own word): as good as unreachable.
+                if (key != null && it.code in 502..504) {
+                    cache.load(key)?.let { copy -> return@withContext fromCopy(cache, copy, serializer) }
+                }
+                parse(it, serializer, auth) { text ->
+                    if (key != null) {
+                        cache.save(key, text)
+                        cache.reached()
+                    }
+                }
+            }
         }
 
-    private fun request(method: String, url: String, body: String?, auth: Boolean): Request {
-        val requestBody = body?.toRequestBody(JSON) ?: if (method == "GET" || method == "DELETE") null else "{}".toRequestBody(JSON)
+    /** [copy], kept on the phone, read as [serializer]; pages say "as of" its time. */
+    private fun <T> fromCopy(cache: com.health.app.data.OfflineCache, copy: com.health.app.data.OfflineCache.Copy, serializer: KSerializer<T>): T {
+        @Suppress("UNCHECKED_CAST")
+        if (serializer == Unit.serializer()) return Unit as T
+        val value = try {
+            AppJson.decodeFromString(serializer, copy.body)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            throw ServerException(0, "Can't reach the server")
+        }
+        cache.served(copy.savedAt)
+        return value
+    }
+
+    /**
+     * Sends one thing from the outbox ([com.health.app.sync.LogOutbox]): [path] on the server, with
+     * [key] as its Idempotency-Key (the server does it once however often it arrives), through the
+     * same client (so the HA router sends it to the main). The answer isn't read: only whether it
+     * was taken. Refused while viewing a share.
+     */
+    internal suspend fun sendQueued(method: String, path: String, body: String?, key: String): Unit = withContext(Dispatchers.IO) {
+        if (viewAs() != null) throw ServerException(403, VIEWING_MESSAGE)
+        val request = request(method, "${base()}$path", body, auth = true, idempotencyKey = key)
+        val response = try {
+            http.newCall(request).execute()
+        } catch (e: IOException) {
+            throw ServerException(0, "Can't reach the server (${e.message ?: e.javaClass.simpleName})")
+        }
+        response.use { parse(it, Unit.serializer(), auth = true) }
+    }
+
+    private fun request(method: String, url: String, body: String?, auth: Boolean, gzip: Boolean = false, idempotencyKey: String? = null): Request {
+        val requestBody = when {
+            body != null && gzip -> gzipped(body).toRequestBody(JSON)
+            body != null -> body.toRequestBody(JSON)
+            method == "GET" || method == "DELETE" -> null
+            else -> "{}".toRequestBody(JSON)
+        }
         return Request.Builder().url(url).method(method, requestBody).apply {
             if (auth) token()?.let { header("Authorization", "Bearer $it") }
+            if (body != null && gzip) header("Content-Encoding", "gzip")
+            idempotencyKey?.let { header(IDEMPOTENCY_HEADER, it) }
             // Only reads ever carry the owner's id.
             if (method == "GET") viewAs()?.let { header(VIEW_HEADER, it) }
         }.build()
@@ -403,16 +476,19 @@ class ServerApi(
         response.use { parse(it, serializer, auth = true) }
     }
 
-    private fun <T> parse(response: okhttp3.Response, serializer: KSerializer<T>, auth: Boolean): T {
+    private fun <T> parse(response: okhttp3.Response, serializer: KSerializer<T>, auth: Boolean, fresh: (String) -> Unit = {}): T {
         val text = response.body.string()
         if (!response.isSuccessful) throw failure(response.code, text, auth, viaOther = response.header(HaRouting.VIA_OTHER) != null)
         @Suppress("UNCHECKED_CAST")
         if (serializer == Unit.serializer()) return Unit as T
-        return try {
+        val value = try {
             AppJson.decodeFromString(serializer, text)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             throw ServerException(response.code, "The server's answer didn't make sense (${e.message?.substringBefore('\n')})")
         }
+        // Only an answer that made sense is kept (never a captive portal's page that said 200).
+        fresh(text)
+        return value
     }
 
     /**
@@ -455,6 +531,14 @@ class ServerApi(
 
         /** The header that asks for a shared account's data (GET only). */
         const val VIEW_HEADER = "X-SAMH-View"
+
+        /** The outbox's key for each thing it sends, so a resend is done once (docs/API.md, "Sending again safely"). */
+        const val IDEMPOTENCY_HEADER = "Idempotency-Key"
+
+        /** [text] gzipped (device batches, for a server that takes them). */
+        fun gzipped(text: String): ByteArray = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.GZIPOutputStream(out).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        }.toByteArray()
 
         const val VIEWING_MESSAGE = "You're viewing someone else's data, which you can't change"
 

@@ -91,6 +91,8 @@ class Scheduler(private val services: Services) {
         // Each person's own key leaves memory once its time is up.
         step("Keys in memory") { services.keys.tick() }
         step("Clearing old reminders") { services.db.tx { update("DELETE FROM reminders_sent WHERE at < ?", now - 14 * 86_400_000L) } }
+        // Keys of changes sent with an Idempotency-Key, kept a week (platform/Idempotency.kt).
+        step("Clearing old idempotency keys") { Idempotency.trim(services, now) }
         // Medical records with lasting access, brought up to date once a day (in the background).
         step("The medical records round") { services.medicalRecords.startDailyRound(now) }
         // The access history: trimmed to 400 days, and medical records brought up to date in the background noted.

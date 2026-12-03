@@ -11,11 +11,22 @@ sites' pages can't add it). The Android app sends `Authorization: Bearer <token>
 
 Errors come back as `{"error": "A message meant for people"}` with a fitting status.
 
+**Sending again safely.** Any change (POST, PUT, PATCH, DELETE under `/api/`) may carry
+`Idempotency-Key: <key>` (16–100 letters, digits, `-` or `_`, made by the client). The server
+does it once for each person and key, however many times it arrives: the first answer is the
+route's own; the same key again after a success is answered `200 {}` with
+`Idempotency-Replayed: true` and nothing is done; while the first is still being done, `409`
+with code `in_progress` (try again later). A failure (4xx or 5xx, or `423 locked`) lets the key go,
+so sending it again does it then. Only the key, whose it is and how it went are kept (never what
+was sent), for a week, copied to a standby so a retry that reaches a new main isn't done twice.
+The phone app sends everything logged through its outbox this way, each with a key it made when it
+was logged. A bad key is a `400`; with no key, nothing changes.
+
 ## Accounts
 
 | | |
 |---|---|
-| `GET /api/health` | `{ok, version}` |
+| `GET /api/health` | `{ok, version, features}`: `features` lists what this server takes that older ones don't, for the apps to check first: `gzip-ingest` (`POST /api/ingest` gzipped), `idempotency` (`Idempotency-Key` above) |
 | `GET /api/auth/config` | `AuthConfig`: server name, whether passwords are offered, the SSO button, `orchestrator` (whether tickets are taken), `passkeyRpId` (where passkeys sign in; null: not offered) |
 | `POST /api/auth/passkey/options` | `PasskeySignInStart` `{username?}` → `PasskeyOptions` (see Security › Passkeys) |
 | `POST /api/auth/passkey` | `PasskeySignIn` `{token, credential, app, deviceName}` → `SignedIn`, in place of the password and the code |
@@ -514,7 +525,10 @@ disorder recovery, or through a share (`/api/foods`, `/api/mealie` and `/api/sho
 
 `POST /api/ingest` is idempotent: a sample is identified by device, metric and start time, a
 sleep session and a workout by device and start time, so the app can resend a whole day
-whenever it likes. Batches over 20,000 samples are refused; send them in parts. A device's `kind`
+whenever it likes. It also takes the batch gzipped (`Content-Encoding: gzip`, the JSON inside;
+`features` in `/api/health` says so), which the phone sends wherever the server takes it (a few
+times smaller, which matters on a satellite link): unpacked a stream at a time, never past 32 MB
+(`413` when it would be, however small the packed body), any other encoding `415`. Batches over 20,000 samples are refused; send them in parts. A device's `kind`
 is a `DeviceKind`: `COLMI_RING`, `PEBBLE`, `GARMIN`, `HEALTH_CONNECT`, `GADGETBRIDGE`, `FIT_FILE`,
 `PHONE`, `HEART_RATE_STRAP` (any standard Bluetooth heart rate strap, worn on the chest),
 `BP_MONITOR`, `GLUCOSE_METER`, `SCALE`, `THERMOMETER`, `PULSE_OXIMETER` (devices using Bluetooth's

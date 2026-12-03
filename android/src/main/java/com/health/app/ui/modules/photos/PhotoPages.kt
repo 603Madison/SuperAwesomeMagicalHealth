@@ -15,6 +15,9 @@ import com.health.app.net.uploadPhoto
 import com.health.app.ui.components.BackBar
 import com.health.app.ui.components.Loading
 import com.health.app.ui.components.appContainer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 
 /**
  * Progress photos' pages, by [page]: "" (albums and the grid), "photo" ([id]), "compare"
@@ -27,6 +30,9 @@ fun PhotosPage(page: String, id: String?, album: String?, onBack: () -> Unit, op
         val c = appContainer()
         val vm = viewModel { PhotosViewModel(c) }
         val state by vm.state.collectAsState()
+        val net by c.net.collectAsState()
+        val anyway by com.health.app.net.LowDataAnyway.chosen.collectAsState()
+        val photosWait = com.health.app.net.LowData.defers(com.health.app.net.Traffic.PHOTOS, net, com.health.app.net.Traffic.PHOTOS in anyway)
         val profile by c.profile.collectAsState()
         val viewProfile by c.viewProfile.collectAsState()
         val viewing by c.viewing.collectAsState()
@@ -59,10 +65,22 @@ fun PhotosPage(page: String, id: String?, album: String?, onBack: () -> Unit, op
                 }
             }
             "add" -> PhotoAddPage(id ?: "camera", album, state.photos, state.albums, NetworkPhoto, onBack) { picked, details ->
-                vm.act("Photo saved") { it.uploadPhoto(picked.bytes, picked.type, details) }
+                // Low-data mode: the picture (in memory only, never kept on the phone) goes once the
+                // connection is faster, or straight away after "Do it anyway".
+                if (photosWait) c.tell("Low-data mode: your photo will upload on a faster connection.")
+                vm.act("Photo saved") {
+                    c.net.first { n -> !com.health.app.net.LowData.defers(com.health.app.net.Traffic.PHOTOS, n, com.health.app.net.LowDataAnyway.allowed(com.health.app.net.Traffic.PHOTOS)) }
+                    it.uploadPhoto(picked.bytes, picked.type, details)
+                }
                 onBack()
             }
             else -> {
+                if (photosWait) {
+                    com.health.app.ui.components.LowDataNote(
+                        com.health.app.net.Traffic.PHOTOS, net, androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        onAnyway = { com.health.app.net.LowDataAnyway.allow(com.health.app.net.Traffic.PHOTOS) },
+                    )
+                }
                 var shownAlbum by rememberSaveable { mutableStateOf(album) }
                 PhotosHome(state, shownAlbum, { shownAlbum = it }, NetworkPhoto, PhotosActions(onBack, open) { vm.load() })
             }

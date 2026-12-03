@@ -61,7 +61,6 @@ import com.health.api.SymptomsSummary
 import com.health.app.Container
 import com.health.app.attempt
 import com.health.app.net.addMigraine
-import com.health.app.net.addSymptom
 import com.health.app.net.deleteMigraine
 import com.health.app.net.deleteSymptom
 import com.health.app.net.migraines
@@ -145,8 +144,10 @@ class SymptomsViewModel(private val c: Container) : ViewModel() {
             .onFailure { c.tell(it.message ?: "That didn't work") }
     }
 
-    fun save(entry: SymptomEntry) = act("${entry.symptom.replaceFirstChar { it.uppercase() }} logged") {
-        if (entry.id == null) c.ui.addSymptom(entry) else c.ui.updateSymptom(entry)
+    fun save(entry: SymptomEntry) {
+        val message = "${entry.symptom.replaceFirstChar { it.uppercase() }} logged"
+        // A new one is kept on the phone and sent in order, with no connection too; a change goes straight.
+        if (entry.id == null) c.queue(com.health.app.ui.log.Queued.symptom(entry, c.zone()), message) else act(message) { c.ui.updateSymptom(entry) }
     }
 
     fun delete(id: String) = act(null) { c.ui.deleteSymptom(id) }

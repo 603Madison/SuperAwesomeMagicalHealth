@@ -68,8 +68,6 @@ import com.health.api.Units
 import com.health.api.WaterEntry
 import com.health.api.Workout
 import com.health.app.Container
-import com.health.app.attempt
-import com.health.app.net.addEnergyCheck
 import com.health.app.ui.components.ArrangeItem
 import com.health.app.ui.components.ArrangeSheet
 import com.health.app.ui.components.appContainer
@@ -94,7 +92,6 @@ import com.health.app.ui.tracking.GlucoseDialog
 import com.health.app.ui.tracking.SymptomForm
 import com.health.app.ui.tracking.TrackingTodayActions
 import com.health.app.ui.tracking.quickDrink
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /*
@@ -103,37 +100,34 @@ import java.time.LocalDate
  * four across, in the person's order (today.quick). Each opens the log flow it always has.
  */
 
-/** Logging from anywhere: each goes to the server in the app's scope (closing the sheet can't stop it), then the app reloads. */
+/**
+ * Logging from anywhere: each is kept on the phone first and sent through the outbox in the app's
+ * scope (closing the sheet can't stop it), in the order logged, with no connection too: Today shows
+ * it at once, waiting to send until it's gone (Container.queue).
+ */
 class LogActions(private val c: Container) {
-    private fun act(message: String?, block: suspend () -> Unit) {
-        c.scope.launch {
-            attempt { block() }
-                .onSuccess { message?.let(c::tell); c.dataChanged() }
-                .onFailure { c.tell(it.message ?: "That didn't work") }
-        }
-    }
-
     private fun today(): LocalDate = LocalDate.now(c.zone())
 
-    fun addWater(ml: Int) = act("Added $ml ml of water") { c.ui.addWater(WaterEntry(today().toString(), ml)) }
+    private val units get() = c.settings.value.units
 
-    fun logWeight(kg: Double) = act("Weight saved") { c.ui.addMeasurement(MeasurementInput(Metric.WEIGHT, kg, System.currentTimeMillis())) }
+    fun addWater(ml: Int) = c.queue(Queued.water(WaterEntry(today().toString(), ml), units, c.zone()), "Added $ml ml of water")
 
-    fun logWorkout(workout: Workout) = act("Workout saved") { c.ui.addWorkout(workout) }
+    fun logWeight(kg: Double) = c.queue(Queued.measurement(MeasurementInput(Metric.WEIGHT, kg, System.currentTimeMillis()), units, c.zone()), "Weight saved")
 
-    fun logSleep(session: SleepSession) = act("Sleep saved") { c.ui.addSleep(session) }
+    fun logWorkout(workout: Workout) = c.queue(Queued.workout(workout, c.zone()), "Workout saved")
 
-    fun saveCheckIn(checkIn: CheckIn) = act("Thanks for checking in") { c.ui.saveCheckIn(checkIn) }
+    fun logSleep(session: SleepSession) = c.queue(Queued.sleep(session, c.zone()), "Sleep saved")
 
-    fun quickMood(mood: Int) = act("Mood saved") { c.ui.addMood(MoodEntry(System.currentTimeMillis(), mood)) }
+    fun saveCheckIn(checkIn: CheckIn) = c.queue(Queued.checkIn(checkIn, c.zone()), "Thanks for checking in")
+
+    fun quickMood(mood: Int) = c.queue(Queued.mood(MoodEntry(System.currentTimeMillis(), mood), c.zone()), "Mood saved")
 
     /** An energy and focus check-in (Autism & ADHD). */
-    fun saveEnergyCheck(check: EnergyCheck) = act("Thanks for checking in") { c.ui.addEnergyCheck(check) }
+    fun saveEnergyCheck(check: EnergyCheck) = c.queue(Queued.energy(check, c.zone()), "Thanks for checking in")
 
     /** A one-tap bladder or bowel log: an accident is in what's on now ([wearing]). */
-    fun logContinence(kind: ContinenceKind, wearing: ContinenceWearing?) = act("${kind.label} noted") {
-        c.ui.addContinence(ContinenceEntry(System.currentTimeMillis(), kind, supplyId = WearText.quickSupply(kind, wearing)))
-    }
+    fun logContinence(kind: ContinenceKind, wearing: ContinenceWearing?) =
+        c.queue(Queued.continence(ContinenceEntry(System.currentTimeMillis(), kind, supplyId = WearText.quickSupply(kind, wearing)), c.zone()), "${kind.label} noted")
 
     companion object {
         fun of(c: Container) = LogActions(c)

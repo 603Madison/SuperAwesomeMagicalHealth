@@ -146,8 +146,12 @@ fun rememberPhoto(id: String?, thumb: Boolean): ImageBitmap? {
     val viewing by c.viewing.collectAsState()
     val key = "${viewing?.ownerId ?: "me"}:$id"
     var image by remember(key, thumb) { mutableStateOf(PhotoMemory.get(key, thumb)?.asImageBitmap()) }
-    LaunchedEffect(key, thumb) {
-        if (image != null || id == null) return@LaunchedEffect
+    // Low-data mode (a satellite link): pictures wait for a faster connection, or "Do it anyway".
+    val net by c.net.collectAsState()
+    val anyway by com.health.app.net.LowDataAnyway.chosen.collectAsState()
+    val deferred = com.health.app.net.LowData.defers(com.health.app.net.Traffic.PHOTOS, net, com.health.app.net.Traffic.PHOTOS in anyway)
+    LaunchedEffect(key, thumb, deferred) {
+        if (image != null || id == null || deferred) return@LaunchedEffect
         val bitmap = attempt {
             val bytes = if (thumb) c.ui.photoThumb(id) else c.ui.photoImage(id)
             withContext(Dispatchers.Default) { PhotoMemory.decode(bytes, if (thumb) 400 else 1600) }

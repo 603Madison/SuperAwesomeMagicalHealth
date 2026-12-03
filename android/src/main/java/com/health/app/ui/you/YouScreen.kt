@@ -89,6 +89,8 @@ data class YouState(
     val serverVersion: String? = null,
     /** Security in a line ("Two-factor on · locks after 1 hour away"); null until known. */
     val security: String? = null,
+    /** The connection: low-data mode (a satellite link) shows a small note of what still goes. */
+    val net: com.health.app.net.NetState = com.health.app.net.NetState.NORMAL,
 )
 
 class YouActions(
@@ -135,6 +137,7 @@ fun YouRoute(open: (String) -> Unit) {
             otherServer = c.ha.note.collectAsState().value,
             serverVersion = c.serverVersion.collectAsState().value,
             security = if (own) SecurityText.youLine(security, lockMinutes, c.ownKey.collectAsState().value) else null,
+            net = c.net.collectAsState().value,
         ),
         YouActions(
             open = open,
@@ -167,6 +170,8 @@ fun YouScreen(state: YouState, actions: YouActions, now: Long = System.currentTi
         BigTitle("You", Modifier.padding(top = 8.dp, bottom = 4.dp))
         state.serverNotice?.let { ServerUpdateNotice(it) }
         state.otherServer?.let { com.health.app.ui.components.OtherServerNote(it) }
+        // A satellite link (or another constrained one): small, calm, and what still goes.
+        com.health.app.ui.components.LowDataCard(state.net)
         if (!readOnly) Devices(state, actions, now, zone)
         AppCard(padding = 0.dp) {
             LinkRow("Your week", state.week ?: "This week against the one before", onClick = { actions.open("digest") })

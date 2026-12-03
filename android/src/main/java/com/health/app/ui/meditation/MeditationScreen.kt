@@ -287,11 +287,15 @@ fun MeditationRoute(play: String?, onBack: () -> Unit) {
             sound = { vm.setSound(sound = it) },
             level = { vm.setSound(level = it) },
         ),
+        net = c.net.collectAsState().value,
     )
 }
 
 @Composable
-fun MeditationScreen(state: MeditationPageState, zone: ZoneId, today: LocalDate, readOnly: Boolean, actions: MeditationActions) {
+fun MeditationScreen(
+    state: MeditationPageState, zone: ZoneId, today: LocalDate, readOnly: Boolean, actions: MeditationActions,
+    net: com.health.app.net.NetState = com.health.app.net.NetState.NORMAL,
+) {
     val sections = MeditationSections.of(readOnly)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         BackBar(actions.back, "Meditation", subtitle = "Guided, for winding down at night") {
@@ -303,6 +307,10 @@ fun MeditationScreen(state: MeditationPageState, zone: ZoneId, today: LocalDate,
                 ErrorCard(state.error, Modifier.padding(horizontal = 16.dp), actionLabel = "Try again", onAction = actions.retry)
             else -> Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 state.error?.let { ErrorCard(it, actionLabel = "Try again", onAction = actions.retry) }
+                // A satellite link: recordings aren't fetched (what's on the phone plays, or its own voice).
+                if (com.health.app.net.LowData.defers(com.health.app.net.Traffic.MEDITATION_AUDIO, net)) {
+                    com.health.app.ui.components.LowDataNote(com.health.app.net.Traffic.MEDITATION_AUDIO, net)
+                }
                 Sections(arrangedIn(FeatureScreens.MEDITATION, sections)) { id ->
                     when (id) {
                         MeditationSections.SUMMARY -> SummaryCard(state.summary, state.sessions, today)

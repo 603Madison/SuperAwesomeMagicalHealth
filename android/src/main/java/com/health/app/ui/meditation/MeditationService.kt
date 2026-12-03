@@ -251,6 +251,9 @@ class MeditationService : Service() {
             if (saved != null) {
                 MeditationPlayback.saved(saved)
                 c.dataChanged()
+            } else {
+                // Still no connection: kept on the phone and sent with the rest of what was logged.
+                c.queue(com.health.app.ui.log.Queued.meditation(session, c.zone()), null)
             }
         }
     }
