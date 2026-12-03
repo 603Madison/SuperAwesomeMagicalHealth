@@ -1476,6 +1476,11 @@ input[type="range"] { width: 100%; accent-color: var(--primary); min-height: 28p
 .alert-settings .stepper { display: flex; align-items: center; gap: 6px; }
 .alert-settings .stepper input { width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper-unit { color: var(--muted); min-width: 30px; }
+.alert-sensitivity .tabs { flex-wrap: wrap; }
+.alert-tuned { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.alert-tuned > svg { flex: none; margin-top: 3px; color: var(--primary); }
+.alert-tuned ul { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.alert-tuned .btn { flex: none; }
 @media (max-width: 560px) {
   .alert-card { padding: 16px 16px 12px; }
   .alert-urgent { padding: 12px 14px; }

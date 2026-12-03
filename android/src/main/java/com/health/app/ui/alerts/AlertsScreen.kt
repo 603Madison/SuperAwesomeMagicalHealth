@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Phone
@@ -56,17 +57,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.health.api.AlertFeedback
+import com.health.api.AlertDismiss
 import com.health.api.AlertLevel
 import com.health.api.AlertSettings
+import com.health.api.AlertTuning
 import com.health.api.AlertWatch
 import com.health.api.HealthAlert
 import com.health.api.HealthAlerts
+import com.health.api.IllnessSensitivity
 import com.health.app.Container
 import com.health.app.attempt
 import com.health.app.net.alerts
 import com.health.app.net.alertsSeen
 import com.health.app.net.dismissAlert
+import com.health.app.net.resetAlertTuning
 import com.health.app.net.saveAlertSettings
 import com.health.app.ui.care.LocalReadOnly
 import com.health.app.ui.components.BackBar
@@ -76,6 +80,7 @@ import com.health.app.ui.components.InfoCard
 import com.health.app.ui.components.LabeledSwitch
 import com.health.app.ui.components.Loading
 import com.health.app.ui.components.Pill
+import com.health.app.ui.components.SegmentedChoice
 import com.health.app.ui.components.appContainer
 import com.health.app.ui.modules.ArrangeAction
 import com.health.app.ui.modules.FeatureScreens
@@ -148,10 +153,11 @@ class AlertsViewModel(private val c: Container) : ViewModel() {
         c.scope.launch { attempt { c.api.alertsSeen() }.onFailure { Log.w(TAG, "Couldn't mark the alerts seen: ${it.javaClass.simpleName}") } }
     }
 
-    fun putAway(alert: HealthAlert, feedback: AlertFeedback?) {
+    /** Puts [alert] away with what the person said ([answer]; null: without saying). */
+    fun putAway(alert: HealthAlert, answer: AlertDismiss?) {
         viewModelScope.launch {
             try {
-                val changed = c.api.dismissAlert(alert.id, feedback)
+                val changed = c.api.dismissAlert(alert.id, answer?.feedback, answer?.illness)
                 _state.update { it.copy(alerts = Alerts.replace(it.alerts, changed)) }
                 c.alertsSeen(alert.id)
                 c.alertChanged(changed)
@@ -179,6 +185,19 @@ class AlertsViewModel(private val c: Container) : ViewModel() {
         }
     }
 
+    /** Lets go of what the person's answers taught the illness check: each sign back as it started. */
+    fun resetTuning() {
+        viewModelScope.launch {
+            try {
+                val data = c.api.resetAlertTuning(Alerts.DAYS)
+                _state.update { it.copy(data = it.data?.copy(tuning = data.tuning) ?: data) }
+                c.tell("Back to how it started")
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                c.tell(e.message ?: "Couldn't reset it")
+            }
+        }
+    }
+
     /** Pull to refresh: brings in the devices' latest, then looks again. */
     fun refresh() {
         _state.update { it.copy(refreshing = true) }
@@ -196,8 +215,9 @@ class AlertsViewModel(private val c: Container) : ViewModel() {
 /** What the page can do, as callbacks (so it can be drawn with sample data). */
 class AlertsActions(
     val back: () -> Unit = {},
-    val putAway: (HealthAlert, AlertFeedback?) -> Unit = { _, _ -> },
+    val putAway: (HealthAlert, AlertDismiss?) -> Unit = { _, _ -> },
     val saveSettings: (AlertSettings) -> Unit = {},
+    val resetTuning: () -> Unit = {},
     val refresh: () -> Unit = {},
     val retry: () -> Unit = {},
 )
@@ -207,7 +227,10 @@ fun AlertsRoute(onBack: () -> Unit) {
     val c = appContainer()
     val vm = viewModel { AlertsViewModel(c) }
     val state by vm.state.collectAsState()
-    AlertsScreen(state, c.zone(), AlertsActions(back = onBack, putAway = vm::putAway, saveSettings = vm::saveSettings, refresh = vm::refresh, retry = { vm.load() }))
+    val actions = AlertsActions(
+        back = onBack, putAway = vm::putAway, saveSettings = vm::saveSettings, resetTuning = vm::resetTuning, refresh = vm::refresh, retry = { vm.load() },
+    )
+    AlertsScreen(state, c.zone(), actions)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -231,7 +254,7 @@ fun AlertsScreen(state: AlertsState, zone: ZoneId, actions: AlertsActions, today
                         when (id) {
                             "alerts" -> AlertList(data, state.alerts, state.fresh, zone, today, actions.putAway)
                             "watching" -> WatchingCard(data.watching)
-                            "settings" -> SettingsCard(data.settings, state.saving, actions.saveSettings)
+                            "settings" -> SettingsCard(data.settings, data.tuning, state.saving, actions.saveSettings, actions.resetTuning)
                         }
                     }
                 }
@@ -253,7 +276,7 @@ private fun Limits(text: String) {
 }
 
 @Composable
-private fun AlertList(data: HealthAlerts, alerts: List<HealthAlert>, fresh: Set<String>, zone: ZoneId, today: LocalDate, putAway: (HealthAlert, AlertFeedback?) -> Unit) {
+private fun AlertList(data: HealthAlerts, alerts: List<HealthAlert>, fresh: Set<String>, zone: ZoneId, today: LocalDate, putAway: (HealthAlert, AlertDismiss?) -> Unit) {
     if (alerts.isEmpty()) {
         InfoCard(null) {
             EmptyState(Icons.Rounded.MonitorHeart, "Nothing out of the ordinary", Alerts.emptyText(data.settings, data.watching)) {
@@ -268,7 +291,7 @@ private fun AlertList(data: HealthAlerts, alerts: List<HealthAlert>, fresh: Set<
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        alerts.forEach { a -> AlertCard(a, a.id in fresh, zone, today) { feedback -> putAway(a, feedback) } }
+        alerts.forEach { a -> AlertCard(a, a.id in fresh, zone, today) { answer -> putAway(a, answer) } }
     }
 }
 
@@ -283,7 +306,7 @@ private fun levelColor(level: AlertLevel, away: Boolean): Color = when {
 
 /** One alert: how soon to act, what happened and when, the readings behind it, and what to do. */
 @Composable
-private fun AlertCard(a: HealthAlert, isNew: Boolean, zone: ZoneId, today: LocalDate, onPutAway: (AlertFeedback?) -> Unit) {
+private fun AlertCard(a: HealthAlert, isNew: Boolean, zone: ZoneId, today: LocalDate, onPutAway: (AlertDismiss?) -> Unit) {
     val away = Alerts.isAway(a)
     val urgent = a.level == AlertLevel.URGENT && !away
     var showDetails by remember(a.id) { mutableStateOf(false) }
@@ -312,7 +335,7 @@ private fun AlertCard(a: HealthAlert, isNew: Boolean, zone: ZoneId, today: Local
             Spacer(Modifier.height(10.dp))
             Details(a, advice = !urgent)
             Spacer(Modifier.height(6.dp))
-            PutAway(a.title, onPutAway)
+            PutAway(a, onPutAway)
         }
     }
 }
@@ -363,9 +386,10 @@ private fun Details(a: HealthAlert, advice: Boolean) {
     }
 }
 
-/** Put away, with why (or without saying). */
+/** Put away, with why (or without saying): on getting ill, "I felt fine", "I was getting sick" or "Something else explains it". */
 @Composable
-private fun PutAway(title: String, onPutAway: (AlertFeedback?) -> Unit) {
+private fun PutAway(a: HealthAlert, onPutAway: (AlertDismiss?) -> Unit) {
+    val title = a.title
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { open = true }) { Text("Put away") }
@@ -374,7 +398,7 @@ private fun PutAway(title: String, onPutAway: (AlertFeedback?) -> Unit) {
                 "Why are you putting “$title” away?", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            AlertFeedback.entries.forEach { f -> DropdownMenuItem(text = { Text(f.label) }, onClick = { open = false; onPutAway(f) }) }
+            Alerts.putAwayChoices(a).forEach { (label, answer) -> DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPutAway(answer) }) }
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Put it away without saying") }, onClick = { open = false; onPutAway(null) })
         }
@@ -419,7 +443,7 @@ private fun NumberSetting(title: String, help: String, value: Int, range: Alerts
 
 /** The person's alert settings, saved together. */
 @Composable
-private fun SettingsCard(initial: AlertSettings, saving: Boolean, onSave: (AlertSettings) -> Unit) {
+private fun SettingsCard(initial: AlertSettings, tuning: List<AlertTuning>, saving: Boolean, onSave: (AlertSettings) -> Unit, onResetTuning: () -> Unit) {
     var s by remember(initial) { mutableStateOf(initial) }
     val changed = s != initial
     InfoCard("Settings", icon = Icons.Rounded.Tune) {
@@ -436,6 +460,7 @@ private fun SettingsCard(initial: AlertSettings, saving: Boolean, onSave: (Alert
                 ) { s = s.copy(lowHeartRate = it) }
                 NumberSetting("Low blood oxygen", "When readings stay at or below this (${Alerts.LOW_OXYGEN.text}).", s.lowOxygen, Alerts.LOW_OXYGEN) { s = s.copy(lowOxygen = it) }
                 LabeledSwitch("Signs of getting ill", s.illness, { s = s.copy(illness = it) }, subtitle = "Resting heart rate, HRV, temperature and breathing together, against your own usual.")
+                if (s.illness) IllnessTuning(s.sensitivity, { s = s.copy(illnessSensitivity = it) }, tuning, onResetTuning)
                 LabeledSwitch("Heart rhythm", s.rhythm, { s = s.copy(rhythm = it) }, subtitle = "From a chest strap's beat-to-beat timing. A ring or watch can't tell.")
                 LabeledSwitch(
                     "Tell me by notification", s.notify, { s = s.copy(notify = it) },
@@ -445,6 +470,28 @@ private fun SettingsCard(initial: AlertSettings, saving: Boolean, onSave: (Alert
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { onSave(s.clamped()) }, enabled = changed && !saving) { Text(if (saving) "Saving…" else "Save") }
                 if (changed) TextButton(onClick = { s = initial }) { Text("Undo changes") }
+            }
+        }
+    }
+}
+
+/** How readily the signs of getting ill raise an alert, and what the person's answers have tuned, with Reset (at once, not with Save). */
+@Composable
+private fun IllnessTuning(sensitivity: IllnessSensitivity, onSensitivity: (IllnessSensitivity) -> Unit, tuning: List<AlertTuning>, onReset: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("How soon to tell you", style = MaterialTheme.typography.bodyLarge)
+        SegmentedChoice(Alerts.SENSITIVITIES, sensitivity, { it.label }, onSensitivity)
+        Text(sensitivity.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (tuning.isNotEmpty()) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        tuning.forEach { Text(it.text, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    TextButton(onClick = onReset) { Text("Reset") }
+                }
             }
         }
     }

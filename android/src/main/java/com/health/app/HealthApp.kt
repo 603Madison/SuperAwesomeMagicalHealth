@@ -3,7 +3,8 @@ package com.health.app
 import android.app.Application
 import androidx.work.Configuration
 
-class HealthApp : Application(), Configuration.Provider {
+/** The app; open so a test can start it as a phone does with something of its own first (StartupTest). */
+open class HealthApp : Application(), Configuration.Provider {
     lateinit var container: Container
         private set
 

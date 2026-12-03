@@ -604,10 +604,11 @@ the choices.
 
 | | |
 |---|---|
-| `GET /api/alerts?days=30` | `HealthAlerts`: the last 1–400 days' `HealthAlert`s, newest first (after a fresh look at the readings), the person's `AlertSettings`, what it's `watching` (`AlertWatch`: what, how, and whether it can), and `limits`, what alerts can and can't do. Never shared |
-| `PUT /api/alerts/settings` | `AlertSettings` → `AlertSettings`, kept within its limits (high heart rate 100–180 bpm, low 30–60 bpm, low blood oxygen 85–94%) |
+| `GET /api/alerts?days=30` | `HealthAlerts`: the last 1–400 days' `HealthAlert`s, newest first (after a fresh look at the readings), the person's `AlertSettings`, what it's `watching` (`AlertWatch`: what, how, and whether it can), `limits`, what alerts can and can't do, and `tuning` (`AlertTuning`s: what the person's answers have tuned, below). Never shared |
+| `PUT /api/alerts/settings` | `AlertSettings` → `AlertSettings`, kept within its limits (high heart rate 100–180 bpm, low 30–60 bpm, low blood oxygen 85–94%). Without `illnessSensitivity` (an older app), the saved one stays; the answer always has it |
 | `POST /api/alerts/seen` · `POST /api/alerts/{id}/seen` | Marks every alert, or one, seen |
-| `POST /api/alerts/{id}/dismiss` | `AlertDismiss` (`{feedback}`, an `AlertFeedback` or none) → `HealthAlert`: put away, with why. It stays in the list |
+| `POST /api/alerts/{id}/dismiss` | `AlertDismiss` (`{feedback, illness}`: an `AlertFeedback`, or for an alert on getting ill an `IllnessFeedback`, or none) → `HealthAlert`: put away, with why. It stays in the list |
+| `DELETE /api/alerts/tuning` | Lets go of what the person's answers taught the illness check: every sign back as it started. → `HealthAlerts` |
 
 The server watches what the devices send for a heart rate that stays high at rest or low while
 awake, an irregular rhythm from a chest strap (`IRREGULAR_RHYTHM`, the share of a five-minute
@@ -623,6 +624,48 @@ Today's `/api/day` puts the active ones (not put away, from the last day and a h
 becomes more serious, goes out once by notification (with `AlertSettings.notify`; it opens
 `/alerts`) and to webhooks subscribed to `HEALTH_ALERT` (its level only, unless the hook includes
 details). Appointments suggest asking about urgent and doctor's-look alerts not explained away.
+
+### Signs of getting ill
+
+`GETTING_SICK` compares last night's resting heart rate, HRV, temperature and breathing with the
+four weeks before (the median, and how far values usually stray: 1.4826 × the median absolute
+deviation, the "spread"; at least 7 nights). A sign counts when it's past both its floor and a
+number of spreads; `RESTING_HEART_RISE` is the resting heart rate up three days running.
+`AlertSettings.illnessSensitivity` (`IllnessSensitivity`) sets how readily:
+
+| | Signs together | Resting heart rate up | HRV down | Temperature up | Breathing up | Spreads | Resting rise, 3 days |
+|---|---|---|---|---|---|---|---|
+| `FEWER` ("Fewer alerts") | 3 of 4 | 3 bpm | 15% | 0.3 °C | 1.0 a minute | 2 | 12 bpm |
+| `BALANCED` (the default, as before) | 2 of 4 | 3 bpm | 15% | 0.3 °C | 1.0 a minute | 2 | 10 bpm |
+| `EARLIER` ("Earlier") | 2 of 4 | 2.5 bpm | 12% | 0.25 °C | 0.8 a minute | 1.75 | 8 bpm |
+
+(Each sign is past the larger of its floor and that many spreads; HRV's spread is taken as a share
+of its median.) In the second half of a cycle, a warmer, faster heart counts only with HRV or
+breathing too.
+
+**What the person says.** An alert on getting ill (`HealthAlert.aboutIllness`: `GETTING_SICK` and
+`RESTING_HEART_RISE`) keeps the signs behind it (`signs`, `IllnessSign`s) and is put away with
+`AlertDismiss.illness` (kept as `illnessFeedback`, apart from `feedback` so an older app still reads
+the list): `FELT_FINE` "I felt fine", `GETTING_SICK` "I was getting sick" or `SOMETHING_ELSE`
+"Something else explains it (alcohol, workout, stress…)". Per sign, per person:
+
+- "I felt fine" is counted for each sign behind the alert; from the second time, each raises that
+  sign's floor and spreads (and, for resting heart rate, the three-day rise) by 0.1 × the default,
+  up to 1.5 ×.
+- "I was getting sick" takes each of its signs a step (0.1) back toward the default; back there,
+  the sign's counts are let go.
+- "Something else explains it" changes nothing; neither does the same answer given twice.
+
+`HealthAlerts.tuning` lists each sign that's tuned (`AlertTuning`: `sign`, `factor` 1.1–1.5,
+`feltFine`, `gettingSick`, and `text`, "Tuned to you: temperature counts a little less (3 alerts
+you said you felt fine)"); `DELETE /api/alerts/tuning` resets them all. It's kept sealed in the
+person's own settings (`alerts.tuning`, under their own key where they have one).
+
+**Hormone therapy.** With Hormone therapy on, for 14 days after a change to it (a dose or schedule
+change, or a hormone medication started: `DoseChange.at`, not one still to come), the illness check
+needs one more sign (3 of 4, or all 4 with fewer alerts), the resting rise also needs HRV,
+temperature or breathing past the usual on the latest night, and both say "Your body's still
+adjusting to a recent change in your hormone therapy, so your usual may shift."
 
 ## Health modules
 

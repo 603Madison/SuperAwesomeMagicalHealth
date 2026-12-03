@@ -41,6 +41,56 @@ enum class AlertFeedback(val label: String) {
     OTHER("Something else"),
 }
 
+/**
+ * What the person said about an alert on the signs of getting ill ([AlertKind.GETTING_SICK],
+ * [AlertKind.RESTING_HEART_RISE]) when putting it away. The server learns from the first two (see
+ * [AlertTuning]). Kept apart from [AlertFeedback], so an older app still reads the list.
+ */
+@Serializable
+enum class IllnessFeedback(val label: String) {
+    FELT_FINE("I felt fine"),
+    GETTING_SICK("I was getting sick"),
+    SOMETHING_ELSE("Something else explains it (alcohol, workout, stress…)"),
+}
+
+/** The four signs of getting ill, each against the person's own usual. */
+@Serializable
+enum class IllnessSign(val label: String) {
+    RESTING_HEART_RATE("resting heart rate"),
+    HRV("HRV"),
+    TEMPERATURE("temperature"),
+    BREATHING("breathing"),
+}
+
+/**
+ * How readily the signs of getting ill raise an alert ([AlertSettings.illnessSensitivity]):
+ * [FEWER] needs 3 of the 4 signs, [BALANCED] 2 of 4, [EARLIER] 2 of 4 at lower thresholds
+ * (docs/API.md "Health alerts" has the numbers).
+ */
+@Serializable
+enum class IllnessSensitivity(val label: String, val help: String) {
+    FEWER("Fewer alerts", "Only when three of the four signs show together."),
+    BALANCED("Balanced", "When two of the four signs show together."),
+    EARLIER("Earlier", "When two signs show, even a little smaller. More heads-ups, and more that turn out to be nothing."),
+}
+
+/**
+ * One sign the person's own answers have tuned: after "I felt fine" on alerts it was part of, it
+ * counts a little less (its threshold times [factor], 1.1–1.5). "I was getting sick" takes a step
+ * back; `DELETE /api/alerts/tuning` puts every sign back as it started.
+ */
+@Serializable
+data class AlertTuning(
+    val sign: IllnessSign,
+    val factor: Double,
+    /** Alerts with this sign the person said they felt fine after (since it was last as it started). */
+    val feltFine: Int,
+    /** And said they were getting sick. */
+    val gettingSick: Int = 0,
+    /** "Tuned to you: temperature counts a little less (3 alerts you said you felt fine)". */
+    val text: String,
+)
+
 /** One reading behind an alert: "Highest" · "146 bpm". */
 @Serializable
 data class AlertReading(val label: String, val value: String)
@@ -64,7 +114,14 @@ data class HealthAlert(
     val seenAt: Long? = null,
     val dismissedAt: Long? = null,
     val feedback: AlertFeedback? = null,
-)
+    /** The signs behind an alert on getting ill (what an answer about it tunes). */
+    val signs: List<IllnessSign> = emptyList(),
+    /** What the person said about an alert on getting ill ([aboutIllness]). */
+    val illnessFeedback: IllnessFeedback? = null,
+) {
+    /** An alert on the signs of getting ill: put away with [IllnessFeedback]'s three choices. */
+    val aboutIllness: Boolean get() = kind == AlertKind.GETTING_SICK || kind == AlertKind.RESTING_HEART_RISE
+}
 
 /** Each person's alert settings (PUT /api/alerts/settings). */
 @Serializable
@@ -82,7 +139,15 @@ data class AlertSettings(
     val rhythm: Boolean = true,
     /** Tell the person by notification (the phone, and the browser if it's set up). */
     val notify: Boolean = true,
+    /**
+     * How readily the signs of getting ill raise an alert. The server always answers with it; saved
+     * without it (by an older app), what was saved before stays.
+     */
+    val illnessSensitivity: IllnessSensitivity? = null,
 ) {
+    /** [illnessSensitivity], or [IllnessSensitivity.BALANCED] where it isn't set. */
+    val sensitivity: IllnessSensitivity get() = illnessSensitivity ?: IllnessSensitivity.BALANCED
+
     fun clamped() = copy(
         highHeartRate = highHeartRate.coerceIn(100, 180),
         lowHeartRate = lowHeartRate.coerceIn(30, 60),
@@ -103,8 +168,13 @@ data class HealthAlerts(
     /** What they can and can't do, plainly. */
     val limits: String = "",
     val checkedAt: Long? = null,
+    /** The signs the person's answers have tuned (none: each as it started). */
+    val tuning: List<AlertTuning> = emptyList(),
 )
 
-/** Putting an alert away, with what the person said about it (POST /api/alerts/{id}/dismiss). */
+/**
+ * Putting an alert away, with what the person said about it (POST /api/alerts/{id}/dismiss):
+ * [feedback] for most, [illness] for one on getting ill ([HealthAlert.aboutIllness]).
+ */
 @Serializable
-data class AlertDismiss(val feedback: AlertFeedback? = null)
+data class AlertDismiss(val feedback: AlertFeedback? = null, val illness: IllnessFeedback? = null)

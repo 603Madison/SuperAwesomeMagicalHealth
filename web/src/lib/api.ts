@@ -14,7 +14,7 @@ import type {
   Routine, RoutineRun, CommunicationCard, NeuroSummary, TransitionOverview, TransitionProfile, MilestoneTemplate, Milestone,
   BodyChange, VoiceSession, HairRemovalSession, GenderMoment, Photo, PhotoAlbum, AiSettings, AiStatus, AiConsent, AiMessage,
   AiChatReply, AiBreakdownReply, AiAuditEntry, LayoutPrefs, ScreenLayout, VoicePlan, VoiceProgram, VoiceProgress, DeviceChoices, FoodPhotoEstimate, PortionEstimate, PortionFood,
-  NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback,
+  NutrientTargets, RecentReadings, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback, IllnessFeedback,
   AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
   SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone, OwnKeySetup, OwnKeyStatus,
   HaConfirm, HaInfo, HaPairRequest, HaPairingCode, HaPause, HaSettingsChange, HaStatus, Passkey, PasskeyConfirm, PasskeyList, PasskeyOptions,
@@ -315,7 +315,9 @@ export const api = {
   alerts: (days = 30) => get<HealthAlerts>(`/api/alerts?days=${days}`),
   saveAlertSettings: (s: AlertSettings) => put<AlertSettings>("/api/alerts/settings", s),
   alertsSeen: () => post<unknown>("/api/alerts/seen", {}),
-  dismissAlert: (id: string, feedback?: AlertFeedback) => post<HealthAlert>(`/api/alerts/${q(id)}/dismiss`, { feedback }),
+  dismissAlert: (id: string, feedback?: AlertFeedback, illness?: IllnessFeedback) => post<HealthAlert>(`/api/alerts/${q(id)}/dismiss`, { feedback, illness }),
+  /** Lets go of what the person's answers taught the illness check; answers with the alerts as they now are. */
+  resetAlertTuning: () => del<HealthAlerts>("/api/alerts/tuning"),
 
   devices: () => get<Device[]>("/api/devices"),
   renameDevice: (id: string, name: string) => patch<Device>(`/api/devices/${q(id)}`, { name }),

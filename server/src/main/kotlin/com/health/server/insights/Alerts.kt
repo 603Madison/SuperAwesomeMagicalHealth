@@ -9,6 +9,7 @@ import com.health.api.AppPage
 import com.health.api.CyclePhase
 import com.health.api.HealthAlert
 import com.health.api.HealthAlerts
+import com.health.api.IllnessFeedback
 import com.health.api.Insight
 import com.health.api.Metric
 import com.health.api.Module
@@ -47,12 +48,41 @@ class AlertService(private val services: Services) : FeatureHooks {
     private val db get() = services.db
     private val clock get() = services.clock
 
-    suspend fun settings(userId: String): AlertSettings = services.userSettings.get(userId, KEY, AlertSettings.serializer()) ?: AlertSettings()
+    /** The person's settings, with the illness sensitivity always filled in. */
+    suspend fun settings(userId: String): AlertSettings =
+        (services.userSettings.get(userId, KEY, AlertSettings.serializer()) ?: AlertSettings()).let { it.copy(illnessSensitivity = it.sensitivity) }
 
+    /** Saves [input], kept within its limits; without a sensitivity (an older app), the saved one stays. */
     suspend fun putSettings(userId: String, input: AlertSettings): AlertSettings {
-        val saved = services.userSettings.put(userId, KEY, input.clamped(), AlertSettings.serializer())
+        val sensitivity = input.illnessSensitivity ?: settings(userId).sensitivity
+        val saved = services.userSettings.put(userId, KEY, input.clamped().copy(illnessSensitivity = sensitivity), AlertSettings.serializer())
         checked.remove(userId)
         return saved
+    }
+
+    /** What the person's answers have taught the illness check (sealed, theirs alone). */
+    suspend fun tuning(userId: String): AlertRules.IllnessTuning =
+        services.userSettings.get(userId, TUNING_KEY, AlertRules.IllnessTuning.serializer()) ?: AlertRules.IllnessTuning()
+
+    /** Puts every sign back as it started. */
+    suspend fun resetTuning(userId: String) {
+        services.userSettings.delete(userId, TUNING_KEY)
+        checked.remove(userId)
+    }
+
+    /**
+     * When the person's hormone therapy last changed (a dose, a schedule, or one started), not in
+     * the future; null without the Hormones feature or any change.
+     */
+    private suspend fun hormoneChange(userId: String, profile: Profile, now: Long): Long? {
+        if (Module.HORMONES !in profile.modules) return null
+        return try {
+            services.hormones.changes(userId).map { it.at }.filter { it <= now }.maxOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** Looks at the latest readings, keeps what's worth a heads-up, and returns the alerts that are new or more serious. */
@@ -86,6 +116,8 @@ class AlertService(private val services: Services) : FeatureHooks {
             settings = settings,
             zone = zone,
             lookbackMs = LOOKBACK_MS,
+            tuning = if (settings.illness) tuning(userId) else AlertRules.IllnessTuning(),
+            hormoneChangeAt = if (settings.illness) hormoneChange(userId, profile, now) else null,
         )
         return AlertRules.detect(input).mapNotNull { keep(userId, it, now) }
     }
@@ -116,7 +148,7 @@ class AlertService(private val services: Services) : FeatureHooks {
     private suspend fun keep(userId: String, c: AlertRules.Candidate, now: Long): HealthAlert? {
         val old = stored(userId, "key = ?", c.key).firstOrNull()?.let { s -> open(userId, s)?.let { s to it } }
         if (old == null) {
-            val alert = HealthAlert(Random.id(), c.kind, c.level, c.title, c.body, c.advice, c.evidence, c.start, c.end, c.devices, now)
+            val alert = HealthAlert(Random.id(), c.kind, c.level, c.title, c.body, c.advice, c.evidence, c.start, c.end, c.devices, now, signs = c.signs)
             val inserted = db.tx {
                 update(
                     "INSERT OR IGNORE INTO health_alerts (id, user_id, key, kind, level, start_at, created_at, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -132,6 +164,7 @@ class AlertService(private val services: Services) : FeatureHooks {
         val now2 = was.copy(
             level = level, title = c.title, body = c.body, advice = c.advice, evidence = c.evidence, start = c.start, end = c.end, devices = c.devices,
             seenAt = if (worse) null else was.seenAt, dismissedAt = if (worse) null else was.dismissedAt, feedback = if (worse) null else was.feedback,
+            signs = c.signs, illnessFeedback = if (worse) null else was.illnessFeedback,
         )
         if (now2 == was) return null
         db.tx {
@@ -151,7 +184,7 @@ class AlertService(private val services: Services) : FeatureHooks {
         val settings = settings(userId)
         val since = clock() - days.coerceIn(1, 400) * DAY
         val alerts = stored(userId, "created_at >= ?", since).mapNotNull { open(userId, it) }
-        return HealthAlerts(alerts, settings, watching(userId, settings), LIMITS, checked[userId])
+        return HealthAlerts(alerts, settings, watching(userId, settings), LIMITS, checked[userId], AlertRules.tuned(tuning(userId)))
     }
 
     /** Not put away, from the last day and a half: for Today. */
@@ -185,10 +218,25 @@ class AlertService(private val services: Services) : FeatureHooks {
         if (id != null && changed == 0) throw ApiError.notFound("No such alert")
     }
 
-    suspend fun dismiss(userId: String, id: String, feedback: AlertFeedback?): HealthAlert {
+    /**
+     * Puts an alert away with what the person said. On an alert about getting ill, "I felt fine"
+     * and "I was getting sick" tune the signs behind it ([AlertRules.learn]), once per answer.
+     */
+    suspend fun dismiss(userId: String, id: String, feedback: AlertFeedback?, illness: IllnessFeedback? = null): HealthAlert {
         val row = stored(userId, "id = ?", id).firstOrNull() ?: throw ApiError.notFound("No such alert")
         val now = clock()
-        val alert = (open(userId, row) ?: throw ApiError.notFound("No such alert")).copy(feedback = feedback, dismissedAt = now, seenAt = row.seenAt ?: now)
+        val was = open(userId, row) ?: throw ApiError.notFound("No such alert")
+        val answer = illness?.takeIf { was.aboutIllness }
+        val alert = was.copy(feedback = feedback, illnessFeedback = answer, dismissedAt = now, seenAt = row.seenAt ?: now)
+        if (answer != null && answer != was.illnessFeedback) {
+            val before = tuning(userId)
+            val after = AlertRules.learn(before, AlertRules.signsOf(was), answer)
+            if (after != before) {
+                if (after.signs.isEmpty()) services.userSettings.delete(userId, TUNING_KEY)
+                else services.userSettings.put(userId, TUNING_KEY, after, AlertRules.IllnessTuning.serializer())
+                checked.remove(userId)
+            }
+        }
         db.tx { update("UPDATE health_alerts SET dismissed_at = ?, seen_at = ?, data = ? WHERE id = ? AND user_id = ?", now, alert.seenAt, seal(userId, alert), id, userId) }
         return alert
     }
@@ -313,6 +361,9 @@ class AlertService(private val services: Services) : FeatureHooks {
 
     companion object {
         const val KEY = "alerts.settings"
+
+        /** What the person's answers taught the illness check ([AlertRules.IllnessTuning]): sealed, under their own key where they have one. */
+        const val TUNING_KEY = "alerts.tuning"
         private const val MINUTE = 60_000L
         private const val HOUR = 60 * MINUTE
         private const val DAY = 24 * HOUR

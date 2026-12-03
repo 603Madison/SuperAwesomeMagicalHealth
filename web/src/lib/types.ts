@@ -3345,6 +3345,40 @@ export const ALERT_FEEDBACK_LABELS: Record<AlertFeedback, string> = {
   OTHER: "Something else",
 };
 
+/** What the person said about an alert on getting ill (GETTING_SICK, RESTING_HEART_RISE); the first two tune the check. */
+export type IllnessFeedback = "FELT_FINE" | "GETTING_SICK" | "SOMETHING_ELSE";
+
+/** Each answer's words (IllnessFeedback.label), in the server's order. */
+export const ILLNESS_FEEDBACK_LABELS: Record<IllnessFeedback, string> = {
+  FELT_FINE: "I felt fine",
+  GETTING_SICK: "I was getting sick",
+  SOMETHING_ELSE: "Something else explains it (alcohol, workout, stress…)",
+};
+
+/** The four signs of getting ill. */
+export type IllnessSign = "RESTING_HEART_RATE" | "HRV" | "TEMPERATURE" | "BREATHING";
+
+/** How readily the signs of getting ill raise an alert: 3 of 4 signs, 2 of 4 (the default), or 2 of 4 at lower thresholds. */
+export type IllnessSensitivity = "FEWER" | "BALANCED" | "EARLIER";
+
+/** Each sensitivity's words (IllnessSensitivity.label and .help), in the server's order. */
+export const ILLNESS_SENSITIVITY: Record<IllnessSensitivity, { label: string; help: string }> = {
+  FEWER: { label: "Fewer alerts", help: "Only when three of the four signs show together." },
+  BALANCED: { label: "Balanced", help: "When two of the four signs show together." },
+  EARLIER: { label: "Earlier", help: "When two signs show, even a little smaller. More heads-ups, and more that turn out to be nothing." },
+};
+
+/** One sign the person's answers have tuned (HealthAlerts.tuning). */
+export interface AlertTuning {
+  sign: IllnessSign;
+  /** Its thresholds times this: 1.1–1.5. */
+  factor: number;
+  feltFine: number;
+  gettingSick?: number;
+  /** "Tuned to you: temperature counts a little less (3 alerts you said you felt fine)". */
+  text: string;
+}
+
 /** One reading behind an alert: "Highest" · "146 bpm". */
 export interface AlertReading {
   label: string;
@@ -3369,6 +3403,10 @@ export interface HealthAlert {
   seenAt?: number;
   dismissedAt?: number;
   feedback?: AlertFeedback;
+  /** The signs behind an alert on getting ill. */
+  signs?: IllnessSign[];
+  /** What the person said about an alert on getting ill. */
+  illnessFeedback?: IllnessFeedback;
 }
 
 /** Each person's alert settings (PUT /api/alerts/settings); the server keeps the numbers within ALERT_LIMITS. */
@@ -3386,6 +3424,8 @@ export interface AlertSettings {
   rhythm: boolean;
   /** Tell the person by notification (the phone, and the browser if it's set up). */
   notify: boolean;
+  /** How readily the signs of getting ill raise an alert (the server always sends it). */
+  illnessSensitivity?: IllnessSensitivity;
 }
 
 /** What the alerts can watch with the person's devices: "Heart rhythm" · "Needs a chest strap…". */
@@ -3404,11 +3444,14 @@ export interface HealthAlerts {
   /** What they can and can't do, plainly. */
   limits: string;
   checkedAt?: number;
+  /** The signs the person's answers have tuned (none: each as it started). */
+  tuning?: AlertTuning[];
 }
 
-/** Putting an alert away, with what the person said about it (POST /api/alerts/{id}/dismiss). */
+/** Putting an alert away, with what the person said about it (POST /api/alerts/{id}/dismiss): feedback, or illness for one on getting ill. */
 export interface AlertDismiss {
   feedback?: AlertFeedback;
+  illness?: IllnessFeedback;
 }
 
 // ---------------------------------------------------------------- Today's feed (Timeline.kt)

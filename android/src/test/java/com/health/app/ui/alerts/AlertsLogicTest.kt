@@ -1,11 +1,14 @@
 package com.health.app.ui.alerts
 
+import com.health.api.AlertDismiss
 import com.health.api.AlertFeedback
 import com.health.api.AlertKind
 import com.health.api.AlertLevel
 import com.health.api.AlertSettings
 import com.health.api.AlertWatch
 import com.health.api.HealthAlert
+import com.health.api.IllnessFeedback
+import com.health.api.IllnessSensitivity
 import com.health.app.ui.modules.FeatureScreens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -65,6 +68,23 @@ class AlertsLogicTest {
     fun `unseen ones are those not seen and not put away`() {
         val list = listOf(alert("a"), alert("b", seenAt = 1), alert("c", dismissedAt = 1))
         assertEquals(setOf("a"), Alerts.unseenIds(list))
+    }
+
+    @Test
+    fun `an alert on getting ill has its own three answers, and says which it was given`() {
+        val sick = alert("s").copy(kind = AlertKind.GETTING_SICK)
+        assertEquals(
+            listOf("I felt fine", "I was getting sick", "Something else explains it (alcohol, workout, stress…)"),
+            Alerts.putAwayChoices(sick).map { it.first },
+        )
+        assertEquals(AlertDismiss(illness = IllnessFeedback.FELT_FINE), Alerts.putAwayChoices(sick).first().second)
+        assertEquals(3, Alerts.putAwayChoices(alert("r").copy(kind = AlertKind.RESTING_HEART_RISE)).size)
+        // Others keep the usual answers.
+        assertEquals(AlertDismiss(feedback = AlertFeedback.ACTIVE), Alerts.putAwayChoices(alert("h")).first().second)
+        assertEquals("Put away: I was getting sick", Alerts.awayText(sick.copy(dismissedAt = 1, illnessFeedback = IllnessFeedback.GETTING_SICK)))
+        // Fewer, balanced (the default), earlier.
+        assertEquals(listOf("Fewer alerts", "Balanced", "Earlier"), Alerts.SENSITIVITIES.map { it.label })
+        assertEquals(IllnessSensitivity.BALANCED, AlertSettings().sensitivity)
     }
 
     @Test

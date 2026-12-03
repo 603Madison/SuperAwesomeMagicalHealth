@@ -23,12 +23,15 @@ import com.health.api.AlertKind
 import com.health.api.AlertLevel
 import com.health.api.AlertReading
 import com.health.api.AlertSettings
+import com.health.api.AlertTuning
 import com.health.api.AlertWatch
 import com.health.api.AppPage
 import com.health.api.DaySummary
 import com.health.api.Goals
 import com.health.api.HealthAlert
 import com.health.api.HealthAlerts
+import com.health.api.IllnessSensitivity
+import com.health.api.IllnessSign
 import com.health.api.Insight
 import com.health.api.Point
 import com.health.api.Units
@@ -214,6 +217,37 @@ class AlertsScreenshotTest {
         compose.onNodeWithText("125").assertExists()
         compose.onNodeWithText("Undo changes").assertExists()
         save("alerts_settings_dark")
+    }
+
+    @Test
+    fun alertsIllnessPutAwayMenu() {
+        render { AlertsScreen(state(listOf(watch)), zone, AlertsActions(), today) }
+        compose.onNodeWithText("Put away").performClick()
+        compose.onNodeWithText("I felt fine").assertExists()
+        compose.onNodeWithText("I was getting sick").assertExists()
+        compose.onNodeWithText("Something else explains it (alcohol, workout, stress…)").assertExists()
+        compose.onNodeWithText("The device slipped or misread").assertDoesNotExist()
+        save("alerts_illness_put_away_menu")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h2000dp-xxhdpi")
+    fun alertsSettingsTuned() {
+        val tuning = listOf(
+            AlertTuning(IllnessSign.TEMPERATURE, 1.2, feltFine = 3, text = "Tuned to you: temperature counts a little less (3 alerts you said you felt fine)"),
+        )
+        val tuned = state(emptyList(), AlertSettings(illnessSensitivity = IllnessSensitivity.FEWER)).let { it.copy(data = it.data!!.copy(tuning = tuning)) }
+        var reset = 0
+        render { AlertsScreen(tuned, zone, AlertsActions(resetTuning = { reset++ }), today) }
+        compose.onNodeWithText("How soon to tell you").assertExists()
+        compose.onNodeWithText("Only when three of the four signs show together.").assertExists()
+        compose.onNodeWithText("Tuned to you: temperature counts a little less (3 alerts you said you felt fine)").assertExists()
+        save("alerts_settings_tuned")
+        compose.onNodeWithText("Reset").performClick()
+        assertEquals(1, reset)
+        // Choosing another sensitivity is a change to save.
+        compose.onNodeWithText("Earlier").performClick()
+        compose.onNodeWithText("Undo changes").assertExists()
     }
 
     // ---- Today's bell ----

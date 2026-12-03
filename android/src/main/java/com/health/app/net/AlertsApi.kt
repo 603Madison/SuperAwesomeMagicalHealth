@@ -6,6 +6,7 @@ import com.health.api.AlertSettings
 import com.health.api.ApiJson
 import com.health.api.HealthAlert
 import com.health.api.HealthAlerts
+import com.health.api.IllnessFeedback
 import kotlinx.serialization.builtins.serializer
 
 /*
@@ -28,7 +29,15 @@ suspend fun ServerApi.alertsSeen() {
     send("POST", "${base()}/api/alerts/seen", null, Unit.serializer())
 }
 
-/** Puts an alert away, with what the person said about it (or nothing); answers with it as it now is. */
-suspend fun ServerApi.dismissAlert(id: String, feedback: AlertFeedback?): HealthAlert = send(
-    "POST", "${base()}/api/alerts/${enc(id)}/dismiss", ApiJson.encodeToString(AlertDismiss.serializer(), AlertDismiss(feedback)), HealthAlert.serializer(),
+/**
+ * Puts an alert away, with what the person said about it (or nothing): [feedback] for most,
+ * [illness] for one on getting ill (HealthAlert.aboutIllness). Answers with it as it now is.
+ */
+suspend fun ServerApi.dismissAlert(id: String, feedback: AlertFeedback?, illness: IllnessFeedback? = null): HealthAlert = send(
+    "POST", "${base()}/api/alerts/${enc(id)}/dismiss", ApiJson.encodeToString(AlertDismiss.serializer(), AlertDismiss(feedback, illness)), HealthAlert.serializer(),
 )
+
+/** Lets go of what the person's answers taught the illness check; answers with the alerts as they now are. */
+suspend fun ServerApi.resetAlertTuning(days: Int = 30): HealthAlerts = ServerVersion.plain("for health alerts") {
+    send("DELETE", "${base()}/api/alerts/tuning?days=$days", null, HealthAlerts.serializer())
+}

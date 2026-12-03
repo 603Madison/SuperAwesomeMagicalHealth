@@ -188,6 +188,12 @@ fun Route.deviceRoutes(services: Services) {
             val user = call.requireUser(services)
             call.respond(services.alerts.putSettings(user.id, call.receive<com.health.api.AlertSettings>()))
         }
+        // What the person's answers taught the illness check, let go: each sign back as it started.
+        delete("/tuning") {
+            val user = call.requireUser(services)
+            services.alerts.resetTuning(user.id)
+            call.respond(services.alerts.list(user.id, call.request.queryParameters["days"]?.toIntOrNull() ?: 30))
+        }
         post("/seen") {
             services.alerts.seen(call.requireUser(services).id, null)
             call.respond(mapOf("ok" to true))
@@ -198,7 +204,8 @@ fun Route.deviceRoutes(services: Services) {
         }
         post("/{id}/dismiss") {
             val user = call.requireUser(services)
-            call.respond(services.alerts.dismiss(user.id, call.parameters["id"].orEmpty(), call.receive<com.health.api.AlertDismiss>().feedback))
+            val answer = call.receive<com.health.api.AlertDismiss>()
+            call.respond(services.alerts.dismiss(user.id, call.parameters["id"].orEmpty(), answer.feedback, answer.illness))
         }
     }
     // The last day or so as recorded, from one device or all of them. Never shared (see SharedView).

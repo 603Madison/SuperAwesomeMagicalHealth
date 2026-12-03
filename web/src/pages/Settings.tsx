@@ -206,7 +206,7 @@ function AlertSettingsPanel() {
       <p className="muted">A heads-up when your readings look out of the ordinary for you. <Link to="/alerts">See your alerts</Link>.</p>
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && !error && <Spinner />}
-      {data && <AlertSettingsForm initial={data.settings} onSaved={reload} />}
+      {data && <AlertSettingsForm initial={data.settings} tuning={data.tuning} onSaved={reload} onTuningReset={reload} />}
     </section>
   );
 }
