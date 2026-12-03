@@ -24,12 +24,12 @@ export const ALERT_LEVEL_TEXT: Record<AlertLevel, string> = {
 /** The settings as the server starts them (AlertSettings()). */
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   enabled: true, highHeartRate: 120, lowHeartRate: 40, lowOxygen: 90, illness: true, rhythm: true, notify: true, illnessSensitivity: "BALANCED",
-  extra: { fever: false, infection: false, fastBreathing: false, oxygenAtRest: false, bloodPressure: false, glucose: false, weightGain: false },
+  extra: { fever: false, infection: false, fastBreathing: false, oxygenAtRest: false, bloodPressure: false, glucose: false, weightGain: false, thermometer: false },
   emergencyAlarm: true,
 };
 
-/** The settings' alerts that start off, all off where an older server didn't send them. */
-export const extrasOf = (s: Pick<AlertSettings, "extra">): ExtraAlerts => s.extra ?? DEFAULT_ALERT_SETTINGS.extra!;
+/** The settings' alerts that start off, each off where an older server didn't send it. */
+export const extrasOf = (s: Pick<AlertSettings, "extra">): ExtraAlerts => ({ ...DEFAULT_ALERT_SETTINGS.extra!, ...s.extra });
 
 /** The emergency level: an alert whose advice says to call emergency services now (URGENT, and only that). */
 export const isEmergency = (a: Pick<HealthAlert, "level">): boolean => a.level === "URGENT";

@@ -7,6 +7,7 @@ import com.health.api.GlucoseUnit
 import com.health.api.Metric
 import com.health.api.Point
 import com.health.api.Units
+import com.health.server.health.StoredSample
 import com.health.server.insights.AlertRules.Candidate
 import com.health.server.insights.AlertRules.Input
 import com.health.server.insights.AlertRules.Spell
@@ -45,21 +46,43 @@ object ExtraRules {
     const val FEVER_SUSTAIN_MS = 2 * HOUR
 
     /**
-     * What a thermometer says: 38 °C / 100.4 °F or more is a fever (NHS, "High temperature
-     * (fever) in adults", nhs.uk/conditions/fever-in-adults; CDC's definition of fever, 100.4 °F).
+     * What a thermometer says: 38 °C / 100.4 °F or more is a fever (NHS, "Fever in adults",
+     * nhs.uk/conditions/fever-in-adults: "a high temperature is usually considered to be 38C or
+     * above"; CDC's definition of fever, 100.4 °F). Rest and fluids, and a doctor if it lasts more
+     * than 3 days ([FEVER_LONG_MS]) or the person is worried.
      */
     const val THERMOMETER_FEVER_C = 38.0
 
     /**
-     * 39.4 °C / 103 °F or more is the point to get help now (MedlinePlus, "Fever", NIH: call for
-     * 103 °F or higher in adults), as is any fever with a stiff neck, confusion, a rash that doesn't
-     * fade under a glass, trouble breathing, chest pain or a seizure (NHS: fever in adults, and
-     * "Meningitis" for the glass test).
+     * 39.4 °C / 103 °F or more: call a doctor now (MedlinePlus, "Fever", medlineplus.gov/ency/
+     * article/003090.htm: contact a provider right away for "a fever that stays at or keeps rising
+     * above 103°F (39.4°C)").
      */
-    const val THERMOMETER_EMERGENCY_C = 39.4
+    const val THERMOMETER_HIGH_C = 39.4
 
-    /** The same in °F, as the sources give it (39.4 °C is 102.9 °F, rounded to 103). */
-    const val THERMOMETER_EMERGENCY_F = 103.0
+    /** The same in °F, as the source gives it (39.4 °C is 102.9 °F, rounded to 103). */
+    const val THERMOMETER_HIGH_F = 103.0
+
+    /**
+     * 40 °C / 104 °F or more could need care now ([AlertLevel.URGENT]), on the safe side of
+     * MedlinePlus's 105 °F (40.6 °C) "contact a provider right away" and of NHS "Heat exhaustion and
+     * heatstroke" (call 999 for a very high temperature that won't come down); so is a fever with a
+     * stiff neck, confusion, a seizure or trouble breathing (MedlinePlus: call 911 for a fever with
+     * these) or a rash that doesn't fade under a glass (NHS, "Meningitis"), and a fever with a fast
+     * heart rate and fast breathing ([INFECTION_HEART_RATE], [INFECTION_BREATHING]).
+     */
+    const val THERMOMETER_URGENT_C = 40.0
+
+    /**
+     * 35 °C / 95 °F or under is too cold: hypothermia (NHS, "Hypothermia": "a dangerous drop in body
+     * temperature below 35C", call 999 if you think someone has it; CDC, "Preventing Hypothermia":
+     * "if it is below 95° F, get medical attention immediately"). Confusion, drowsiness, slurred
+     * speech and slow breathing are its warning signs (both).
+     */
+    const val THERMOMETER_LOW_C = 35.0
+
+    /** A fever this long (from its first reading to its latest) is worth a doctor's look (MedlinePlus: "a fever for longer than 48 to 72 hours"). */
+    const val FEVER_LONG_MS = 3 * DAY
 
     /** Readings further apart than this break a skin temperature spell (they come half-hourly). */
     private const val SKIN_GAP_MS = 45 * MINUTE
@@ -113,14 +136,20 @@ object ExtraRules {
     /** A rise in the person's units: "+1.2 °C", "+2.2 °F". */
     fun rise(i: Input, c: Double): String = if (i.units == Units.IMPERIAL) "+${one(c * 1.8)} °F" else "+${one(c)} °C"
 
-    /** A thermometer's reading in the person's units: "38 °C", "100.4 °F". */
-    private fun thermometer(i: Input, c: Double): String = if (i.units == Units.IMPERIAL) "${trim(if (c == THERMOMETER_EMERGENCY_C) THERMOMETER_EMERGENCY_F else c * 1.8 + 32)} °F" else "${trim(c)} °C"
+    /** A thermometer's reading in the person's units, to a tenth: "38 °C", "38.4 °C", "100.4 °F", "103 °F". */
+    fun thermometer(i: Input, c: Double): String =
+        if (i.units == Units.IMPERIAL) "${trim(tenth(if (c == THERMOMETER_HIGH_C) THERMOMETER_HIGH_F else c * 1.8 + 32))} °F" else "${trim(tenth(c))} °C"
+
+    private fun tenth(v: Double) = Math.round(v * 10) / 10.0
+
+    /** The fever with which to call emergency services now, said once for every alert about temperature. */
+    private const val RED_FLAGS = "a stiff neck, confusion, a rash that doesn't fade when you press a glass on it, trouble breathing, chest pain or a seizure"
 
     /** What to do with a thermometer's reading, in the person's units. */
     fun thermometerAdvice(i: Input): String =
         "If a thermometer reads ${thermometer(i, THERMOMETER_FEVER_C)} or more, that's a fever: rest, drink plenty, and call a doctor if it lasts more than 3 days or you're worried. " +
-            "If it reads ${thermometer(i, THERMOMETER_EMERGENCY_C)} or more, or you have a fever with a stiff neck, confusion, a rash that doesn't fade when you press a glass on it, " +
-            "trouble breathing, chest pain or a seizure, call your local emergency number now."
+            "If it reads ${thermometer(i, THERMOMETER_HIGH_C)} or more, call a doctor or a nurse line now. " +
+            "If it reads ${thermometer(i, THERMOMETER_URGENT_C)} or more, or you have a fever with $RED_FLAGS, call your local emergency number now."
 
     private fun hours(ms: Long): Int = maxOf(2, ((ms + 15 * MINUTE) / HOUR).toInt())
 
@@ -162,6 +191,211 @@ object ExtraRules {
         ),
         start = start, end = end, devices = devices,
     )
+
+    // ---- Measured temperature (a thermometer, or a reading typed in) ----
+
+    /** Fever readings further apart than this are two spells (a medicine can bring it down in between: that doesn't end one). */
+    private const val FEVER_GAP_MS = DAY
+
+    /** A thermometer reading this soon after a skin-temperature spell (or during it) takes that alert over. */
+    const val TAKEOVER_MS = 12 * HOUR
+
+    /** Low readings further apart than this are two alerts. */
+    private const val LOW_GAP_MS = 12 * HOUR
+
+    /** Body temperature readings (30–45 °C, as accepted), oldest first. */
+    private fun temperatures(i: Input): List<StoredSample> =
+        i.samples.filter { it.metric == Metric.BODY_TEMPERATURE && it.value in 30.0..45.0 }.sortedBy { it.start }
+
+    /** A skin-temperature fever alert a thermometer reading can take over: one being raised now, or one kept and not put away. */
+    private class Anchor(val key: String, val start: Long, val end: Long)
+
+    private fun skinKey(key: String) = key.startsWith("fever:") || key.startsWith("fever-night:")
+
+    /** Fever readings each within [FEVER_GAP_MS] of the last ([fevers]), and every reading from the first to a day after the last ([readings]). */
+    private class FeverSpell(val fevers: List<StoredSample>, val readings: List<StoredSample>) {
+        val first get() = fevers.first()
+        val latest get() = readings.last()
+        val highest get() = fevers.maxBy { it.value }
+        val lasted get() = fevers.last().start - first.start
+    }
+
+    /** The heart rate at rest around [t]: a worn device's (3 minutes or more within an hour), a spot reading's within half an hour, or the night's resting rate just before. */
+    private fun heartNear(i: Input, t: Long): Double? {
+        val spots = Combine.spots(i.devices)
+        return AlertRules.heartLine(i).filter { kotlin.math.abs(it.t - t) <= HOUR && atRest(i, it.t) }.map { it.v }.takeIf { it.size >= 3 }?.let(::median)
+            ?: i.samples.filter { it.metric == Metric.HEART_RATE && it.value in 25.0..230.0 && AlertRules.spot(it, spots) && kotlin.math.abs(it.start - t) <= 30 * MINUTE }
+                .map { it.value }.takeIf { it.isNotEmpty() }?.let(::median)
+            ?: nightOf(i, t)?.restingHr
+    }
+
+    /** Breaths a minute at rest within an hour of [t], or the night's just before. */
+    private fun breathsNear(i: Input, t: Long): Double? =
+        breathingIn(i, t - HOUR, t + HOUR).takeIf { it.isNotEmpty() }?.let(::median) ?: nightOf(i, t)?.respiratoryRate
+
+    /** The night [t] fell in, or that ended within 12 hours before it. */
+    private fun nightOf(i: Input, t: Long): DayStats? = i.days.lastOrNull { d -> d.sleep?.let { t >= it.start && t <= it.end + 12 * HOUR } == true }
+
+    /** "Thermometer", "Entered by hand": where readings came from. */
+    private fun sources(i: Input, readings: List<StoredSample>) = AlertRules.names(i, readings.map { it.deviceId }.distinct())
+
+    private fun takenWith(i: Input, s: StoredSample) = if (s.manual) "" else " (from ${AlertRules.names(i, listOf(s.deviceId)).first()})"
+
+    /** The title of a measured fever with a fast heart rate and fast breathing (see [coversInfection]). */
+    const val FEVER_WITH_SIGNS_TITLE = "A fever, a fast heart rate and fast breathing together"
+
+    /**
+     * Whether [temperature], a measured fever with a fast heart rate and fast breathing, already
+     * covers [infection], the skin's pattern in the same hours (or within [TAKEOVER_MS]): then only
+     * the measured one is raised.
+     */
+    fun coversInfection(temperature: Candidate, infection: Candidate): Boolean =
+        temperature.title == FEVER_WITH_SIGNS_TITLE &&
+            temperature.start <= (infection.end ?: infection.start) + TAKEOVER_MS && (temperature.end ?: temperature.start) >= infection.start - TAKEOVER_MS
+
+    /**
+     * What a thermometer says ([ExtraAlert.THERMOMETER], or with [ExtraAlert.FEVER]), with [skin]
+     * ([fever]'s alerts, when that's on):
+     *
+     * - A spell of readings of [THERMOMETER_FEVER_C] or more ([FeverSpell]) is a fever: [AlertLevel.WATCH];
+     *   [AlertLevel.DOCTOR] at [THERMOMETER_HIGH_C] or past [FEVER_LONG_MS]; [AlertLevel.URGENT] at
+     *   [THERMOMETER_URGENT_C], or with a fast heart rate and fast breathing at rest around a reading.
+     * - It takes over a skin-temperature alert it follows (from an hour before the spell to [TAKEOVER_MS]
+     *   after it), raised now or kept and not put away: the same key, so one alert, and as kept never
+     *   less serious. A normal reading there takes it over too, and says so. Other skin alerts in the
+     *   spell's hours aren't raised: the thermometer is the better measure.
+     * - [THERMOMETER_LOW_C] or under: [AlertKind.LOW_TEMPERATURE], [AlertLevel.URGENT].
+     *
+     * A spell is raised while one of its readings is within the lookback.
+     */
+    fun temperature(i: Input, skin: List<Candidate>): List<Candidate> {
+        val readings = temperatures(i)
+        val from = i.now - i.lookbackMs
+        val putAway = i.kept.filter { it.putAway }.mapTo(HashSet()) { it.key }
+        val anchors = (
+            i.kept.filter { !it.putAway && skinKey(it.key) }.map { Anchor(it.key, it.start, it.end ?: it.start) } +
+                skin.filter { it.key !in putAway }.map { Anchor(it.key, it.start, it.end ?: it.start) }
+            ).distinctBy { it.key }.sortedBy { it.start }
+        val out = mutableListOf<Candidate>()
+        val spells = runs(readings.filter { it.value >= THERMOMETER_FEVER_C }, { it.start }, FEVER_GAP_MS).map { run ->
+            FeverSpell(run, readings.filter { it.start in run.first().start..run.last().start + FEVER_GAP_MS })
+        }.filter { it.latest.start >= from }
+        for (sp in spells) {
+            // Each alert is taken over by one spell at most: a key is one alert.
+            val anchor = anchors.firstOrNull { a -> out.none { it.key == a.key } && sp.first.start >= a.start - HOUR && sp.first.start <= a.end + TAKEOVER_MS }
+            out += measuredFever(i, sp, anchor)
+        }
+        // A normal reading after a skin alert: it's taken over, to say the thermometer didn't show a fever.
+        val taken = out.mapTo(HashSet()) { it.key }
+        for (a in anchors.filter { it.key !in taken }) {
+            val normal = readings.filter { it.value > THERMOMETER_LOW_C && it.value < THERMOMETER_FEVER_C && it.start >= a.start - HOUR && it.start <= a.end + TAKEOVER_MS }
+            val latest = normal.lastOrNull()?.takeIf { it.start >= from } ?: continue
+            out += Candidate(
+                key = a.key,
+                kind = AlertKind.POSSIBLE_FEVER,
+                level = AlertLevel.WATCH,
+                title = "Your thermometer didn't show a fever",
+                body = "Your temperature read ${thermometer(i, latest.value)} ${moment(i, latest.start)}${takenWith(i, latest)}, which isn't a fever. " +
+                    "Your skin temperature had been well above your usual: a warm room or bedding, a hot drink or a bath can warm the skin too.",
+                advice = "Keep an eye on how you feel, and check again if you feel hot, shivery or unwell. ${thermometerAdvice(i)}",
+                evidence = listOf(AlertReading("Thermometer", thermometer(i, latest.value))),
+                start = minOf(a.start, latest.start), end = maxOf(a.end, latest.start), devices = sources(i, normal),
+            )
+        }
+        // Skin alerts the thermometer has taken over, or in a measured spell's hours, aren't raised.
+        val keys = out.mapTo(HashSet()) { it.key }
+        val keptSkin = skin.filter { c ->
+            c.key !in keys && spells.none { sp -> c.start <= sp.latest.start + FEVER_GAP_MS && (c.end ?: c.start) >= sp.first.start - TAKEOVER_MS }
+        }
+        return keptSkin + out + lowTemperature(i, readings, from)
+    }
+
+    private fun measuredFever(i: Input, sp: FeverSpell, anchor: Anchor?): Candidate {
+        val first = sp.first
+        val highest = sp.highest
+        val latest = sp.latest
+        val long = sp.lasted > FEVER_LONG_MS
+        val signs = sp.fevers.firstNotNullOfOrNull { f ->
+            val rate = heartNear(i, f.start)
+            val breaths = breathsNear(i, f.start)
+            if (rate != null && breaths != null && rate >= INFECTION_HEART_RATE && breaths >= INFECTION_BREATHING) rate to breaths else null
+        }
+        val veryHigh = highest.value >= THERMOMETER_URGENT_C
+        val high = highest.value >= THERMOMETER_HIGH_C
+        val level = when {
+            veryHigh || signs != null -> AlertLevel.URGENT
+            high || long -> AlertLevel.DOCTOR
+            else -> AlertLevel.WATCH
+        }
+        val t = { c: Double -> thermometer(i, c) }
+        val days = (sp.lasted / DAY).toInt()
+        val body = buildString {
+            if (sp.fevers.size == 1) append("It read ${t(first.value)} ${moment(i, first.start)}${takenWith(i, first)}.")
+            else append("It's read ${t(THERMOMETER_FEVER_C)} or more ${sp.fevers.size} times since ${moment(i, first.start).removePrefix("at ")}, up to ${t(highest.value)}.")
+            if (latest.value < THERMOMETER_FEVER_C) append(" Your latest reading, ${t(latest.value)} ${moment(i, latest.start)}, is under ${t(THERMOMETER_FEVER_C)}.")
+            if (long) append(" That's a fever for more than 3 days.")
+            if (signs != null) {
+                append(" Around then your heart rate was about ${signs.first.roundToInt()} bpm at rest, with about ${signs.second.roundToInt()} breaths a minute. ")
+                append("This combination can mean the body is fighting a serious infection: doctors check for sepsis when they see these together. A device can misread, so how you feel matters most.")
+            } else {
+                append(" ${t(THERMOMETER_FEVER_C)} or more is a fever.")
+            }
+            if (anchor != null && anchor.start < first.start) append(" Your skin temperature had been well above your usual before it, too.")
+        }
+        val emergencyIf = "If it reaches ${t(THERMOMETER_URGENT_C)} or more, or you have $RED_FLAGS, call your local emergency number now."
+        val (title, advice) = when {
+            signs != null -> FEVER_WITH_SIGNS_TITLE to
+                "If you're confused, very drowsy, breathless or feel very unwell, call your local emergency number now. " +
+                "Otherwise, call a doctor or a nurse line now (in the UK, NHS 111) and tell them your temperature, heart rate and breathing. " +
+                "If you have a stiff neck, a rash that doesn't fade under a glass, chest pain or a seizure, call your local emergency number now."
+            veryHigh -> "Your temperature read very high" to
+                "If it still reads ${t(THERMOMETER_URGENT_C)} or more when you re-check straight away, or you have $RED_FLAGS, or feel very drowsy, call your local emergency number now. " +
+                "If the re-check is lower and you otherwise feel all right, call a doctor or a nurse line now (in the UK, NHS 111). Meanwhile, rest, drink plenty and take off extra layers."
+            high -> "Your temperature is high" to
+                "Call a doctor or a nurse line now (in the UK, NHS 111) and tell them what it reads. Rest and drink plenty meanwhile. $emergencyIf"
+            long -> "Your fever has lasted more than 3 days" to
+                "Call a doctor or a nurse line today (in the UK, NHS 111) and tell them how long it's lasted. Rest and drink plenty meanwhile. $emergencyIf"
+            else -> "Your temperature shows a fever" to
+                "Rest, drink plenty, and re-check in a few hours. Call a doctor if it lasts more than 3 days, if it reaches ${t(THERMOMETER_HIGH_C)} or more, or if you're worried. $emergencyIf"
+        }
+        val start = minOf(anchor?.start ?: first.start, first.start)
+        return Candidate(
+            key = anchor?.key ?: "temperature:${first.start / (30 * MINUTE)}",
+            kind = AlertKind.POSSIBLE_FEVER,
+            level = level,
+            title = title,
+            body = body,
+            advice = advice,
+            evidence = listOfNotNull(
+                AlertReading("Highest", t(highest.value)),
+                latest.takeIf { it !== highest }?.let { AlertReading("Latest", t(it.value)) },
+                AlertReading("Fever readings", "${sp.fevers.size}"),
+                if (days >= 1) AlertReading("For", if (days == 1) "1 day" else "$days days") else null,
+                signs?.let { AlertReading("Heart rate at rest", "${it.first.roundToInt()} bpm") },
+                signs?.let { AlertReading("Breathing", "${it.second.roundToInt()} a minute") },
+            ),
+            start = start, end = latest.start.takeIf { it != start }, devices = sources(i, sp.readings),
+        )
+    }
+
+    private fun lowTemperature(i: Input, readings: List<StoredSample>, from: Long): List<Candidate> =
+        runs(readings.filter { it.value <= THERMOMETER_LOW_C }, { it.start }, LOW_GAP_MS).filter { it.last().start >= from }.map { run ->
+            val lowest = run.minBy { it.value }
+            val first = run.first()
+            Candidate(
+                key = "temperature-low:${first.start / (30 * MINUTE)}",
+                kind = AlertKind.LOW_TEMPERATURE,
+                level = AlertLevel.URGENT,
+                title = "Your temperature read very low",
+                body = "It read ${thermometer(i, lowest.value)} ${moment(i, lowest.start)}${takenWith(i, lowest)}. ${thermometer(i, THERMOMETER_LOW_C)} or under is too cold for the body, if the reading's right: " +
+                    "a thermometer can read low under the arm, on a cold forehead, or just after a cold drink.",
+                advice = "If you're confused, very drowsy, slurring your words, breathing slowly, or shivering hard and can't warm up, call your local emergency number now. " +
+                    "Otherwise, get somewhere warm, change out of anything wet, wrap up in blankets and have a warm (not hot) drink, then re-check the same way in 15 minutes. " +
+                    "If it still reads ${thermometer(i, THERMOMETER_LOW_C)} or under, get medical help now: call your local emergency number or go to an emergency department.",
+                evidence = listOfNotNull(AlertReading("Lowest", thermometer(i, lowest.value)), AlertReading("Readings", "${run.size}").takeIf { run.size > 1 }),
+                start = first.start, end = run.last().start.takeIf { run.size > 1 }, devices = sources(i, run),
+            )
+        }
 
     // ---- A pattern that can come with a serious infection ----
 
@@ -215,7 +449,7 @@ object ExtraRules {
             "doctors check for sepsis when they see these together. A device can misread, so how you feel matters most.",
         advice = "If you're confused, very drowsy, breathless or feel very unwell, call your local emergency number now. " +
             "Otherwise, call a doctor or a nurse line now (in the UK, NHS 111), and tell them what your thermometer reads. " +
-            "If it reads ${thermometer(i, THERMOMETER_EMERGENCY_C)} or more, or you have a stiff neck, a rash that doesn't fade under a glass, chest pain or a seizure, call your local emergency number now.",
+            "With these signs, if it reads ${thermometer(i, THERMOMETER_FEVER_C)} or more, or you have a stiff neck, a rash that doesn't fade under a glass, chest pain or a seizure, call your local emergency number now.",
         evidence = listOf(
             AlertReading("Skin temperature", rise(i, highest)),
             AlertReading("Heart rate at rest", "${rate.roundToInt()} bpm"),
@@ -273,36 +507,60 @@ object ExtraRules {
     // ---- Low blood oxygen at rest (extends AlertRules.oxygen's awake rule) ----
 
     /**
-     * Three or more readings of [OXYGEN_LOW]% or under within an hour, awake and at rest (readings
-     * outside 70–100%, as overnight, and during or after a workout are left out): worth acting on
-     * today. Any of them at [OXYGEN_URGENT]% or under could need care now. The NHS's pulse oximeter
-     * guidance (nhs.uk, "How to look after yourself at home if you have coronavirus": 92% or under
-     * needs urgent help); 88% is the lower end of the target the British Thoracic Society sets only
-     * for people at risk of retaining carbon dioxide (BTS oxygen guideline, 2017).
+     * Low blood oxygen at rest, from two kinds of reading:
+     *
+     * - A ring's or watch's (worn): three or more of [OXYGEN_LOW]% or under within an hour, awake and
+     *   at rest (readings outside 70–100%, as overnight, and during or after a workout are left out).
+     * - A spot reading ([AlertRules.spot]: a fingertip pulse oximeter, held still on purpose, or one
+     *   typed in): one of [OXYGEN_LOW]% or under counts, with a re-check. A ring's motion rules (steps,
+     *   workouts, a night it thought was sleep) don't apply to it, and a ring's reading at the same
+     *   moment isn't counted as well ([AlertRules.oxygenReadings]).
+     *
+     * Low readings each within an hour of the last are one alert (one key). Worth acting on today; any
+     * at [OXYGEN_URGENT]% or under could need care now. The NHS's pulse oximeter guidance (nhs.uk,
+     * "How to look after yourself at home if you have coronavirus": 92% or under, re-check, and get
+     * urgent help if it stays there); 88% is the lower end of the target the British Thoracic Society
+     * sets only for people at risk of retaining carbon dioxide (BTS oxygen guideline, 2017).
      */
     const val OXYGEN_LOW = 92.0
     const val OXYGEN_URGENT = 88.0
 
     fun oxygenAtRest(i: Input): List<Candidate> {
         val from = i.now - i.lookbackMs
-        val readings = i.samples.filter { it.metric == Metric.SPO2 && it.value in 70.0..100.0 && it.start >= from && !AlertRules.asleepAt(i, it.start) && atRest(i, it.start) }
-            .sortedBy { it.start }
-        val out = mutableListOf<Candidate>()
-        var after = Long.MIN_VALUE
-        for (a in readings) {
-            if (a.start <= after || a.value > OXYGEN_LOW) continue
-            val within = readings.filter { it.start in a.start..a.start + HOUR && it.value <= OXYGEN_LOW }
-            if (within.size < 3) continue
-            after = within.last().start
-            val lowest = within.minOf { it.value }
+        val spots = Combine.spots(i.devices)
+        val readings = AlertRules.oxygenReadings(i).filter { it.start >= from }
+        val taken = readings.filter { AlertRules.spot(it, spots) && it.value <= OXYGEN_LOW }
+        val worn = readings.filter { !AlertRules.spot(it, spots) && !AlertRules.asleepAt(i, it.start) && atRest(i, it.start) }
+        val wornLow = LinkedHashSet<StoredSample>()
+        for (a in worn) {
+            if (a.value > OXYGEN_LOW) continue
+            val within = worn.filter { it.start in a.start..a.start + HOUR && it.value <= OXYGEN_LOW }
+            if (within.size >= 3) wornLow += within
+        }
+        return runs(taken + wornLow, { it.start }, HOUR).map { run ->
+            val first = run.first()
+            val last = run.last()
+            val lowest = run.minOf { it.value }
             val urgent = lowest <= OXYGEN_URGENT
-            out += Candidate(
-                key = "oxygen-rest:${a.start / HOUR}",
+            val spot = run.filter { AlertRules.spot(it, spots) }
+            val ring = run - spot.toSet()
+            val low = "${OXYGEN_LOW.roundToInt()}% or under"
+            val said = listOfNotNull(
+                spot.takeIf { it.isNotEmpty() }?.let { s ->
+                    if (s.size == 1) "It read ${s[0].value.roundToInt()}% ${moment(i, s[0].start)}${takenWith(i, s[0])}."
+                    else "${s.size} readings you took were $low (${s.joinToString(", ") { "${it.value.roundToInt()}%" }}), ${AlertRules.span(i, s.first().start, s.last().start)}."
+                },
+                ring.takeIf { it.isNotEmpty() }?.let { r ->
+                    if (spot.isEmpty()) "${r.size} readings within an hour were $low (lowest ${r.minOf { it.value }.roundToInt()}%), ${AlertRules.span(i, r.first().start, r.last().start)}, while you were awake and still."
+                    else "Your ${AlertRules.names(i, r.map { it.deviceId }.distinct()).joinToString(" and ")} also had ${r.size} readings at $low around then."
+                },
+            )
+            Candidate(
+                key = "oxygen-rest:${first.start / HOUR}",
                 kind = AlertKind.LOW_OXYGEN,
                 level = if (urgent) AlertLevel.URGENT else AlertLevel.DOCTOR,
                 title = if (urgent) "Your blood oxygen read very low while you were resting" else "Your blood oxygen read low while you were resting",
-                body = "${within.size} readings within an hour were ${OXYGEN_LOW.roundToInt()}% or under (lowest ${lowest.roundToInt()}%), ${AlertRules.span(i, a.start, within.last().start)}, while you were awake and still. " +
-                    "Devices on a finger or wrist can misread with cold hands, nail polish or movement.",
+                body = said.joinToString(" ") + " Devices on a finger or wrist can misread with cold hands, nail polish or movement.",
                 advice = if (urgent) {
                     "If you're short of breath, confused, or your lips or face look blue or grey, call your local emergency number now. " +
                         "Otherwise, sit still for a few minutes with warm hands and re-check: if it's still ${OXYGEN_URGENT.roundToInt()}% or under, get medical help now (a doctor, a nurse line, or an emergency department). " +
@@ -311,11 +569,14 @@ object ExtraRules {
                     "Sit still for a few minutes with warm hands and re-check. If it's still ${OXYGEN_LOW.roundToInt()}% or under, get medical advice today (a doctor, or in the UK, NHS 111). " +
                         "If you're short of breath, confused, or your lips or face look blue or grey, call your local emergency number now."
                 },
-                evidence = listOf(AlertReading("Lowest", "${lowest.roundToInt()}%"), AlertReading("Low readings", "${within.size} in an hour")),
-                start = a.start, end = within.last().start, devices = AlertRules.names(i, within.map { it.deviceId }.distinct()),
+                evidence = listOfNotNull(
+                    AlertReading("Lowest", "${lowest.roundToInt()}%"),
+                    spot.takeIf { it.isNotEmpty() }?.let { AlertReading("Readings you took", it.joinToString(", ") { r -> "${r.value.roundToInt()}%" }) },
+                    ring.takeIf { it.isNotEmpty() }?.let { AlertReading("Low readings", if (spot.isEmpty()) "${it.size} in an hour" else "${it.size} from a ring or watch") },
+                ),
+                start = first.start, end = last.start.takeIf { run.size > 1 }, devices = AlertRules.names(i, run.map { it.deviceId }.distinct()),
             )
         }
-        return out
     }
 
     // ---- Blood pressure ----
@@ -387,6 +648,47 @@ object ExtraRules {
             )
         }
         return out.distinctBy { it.key }
+    }
+
+    // ---- An irregular pulse from a blood pressure monitor (with AlertSettings.rhythm) ----
+
+    /**
+     * A cuff that flags an irregular pulse ([com.health.api.BloodPressure.irregularPulse], Bluetooth's
+     * Blood Pressure profile) on [IRREGULAR_PULSE_READINGS] or more readings within
+     * [IRREGULAR_PULSE_WINDOW_MS]: worth mentioning to a doctor. One flag is often movement or talking
+     * during the reading, so it takes two; the flag isn't a diagnosis (only an ECG tells what a rhythm
+     * is), so the alert never names a condition: an irregular pulse can have many causes.
+     */
+    const val IRREGULAR_PULSE_READINGS = 2
+    const val IRREGULAR_PULSE_WINDOW_MS = 14 * DAY
+
+    /**
+     * Flags each within [IRREGULAR_PULSE_WINDOW_MS] of the last are one alert (keyed by the first),
+     * raised while the latest is within the lookback and has [IRREGULAR_PULSE_READINGS] or more in the
+     * fortnight up to it.
+     */
+    fun irregularPulse(i: Input): List<Candidate> {
+        val flagged = i.bloodPressure.filter { it.irregularPulse == true && it.at <= i.now }.distinctBy { it.at }
+        return runs(flagged, { it.at }, IRREGULAR_PULSE_WINDOW_MS).mapNotNull { run ->
+            val latest = run.last()
+            val recent = run.filter { it.at >= latest.at - IRREGULAR_PULSE_WINDOW_MS }
+            if (latest.at < i.now - i.lookbackMs || recent.size < IRREGULAR_PULSE_READINGS) return@mapNotNull null
+            Candidate(
+                key = "irregular-pulse:${run.first().at / HOUR}",
+                kind = AlertKind.IRREGULAR_PULSE,
+                level = AlertLevel.DOCTOR,
+                title = "Your blood pressure monitor noticed an irregular pulse",
+                body = "Your blood pressure monitor noticed an irregular pulse. This is worth mentioning to a doctor; it can have many causes. " +
+                    "It flagged ${recent.size} readings in the last 2 weeks, the latest ${moment(i, latest.at)}" + (latest.source?.let { " (from $it)" } ?: "") + ".",
+                advice = "Show a doctor these readings. For the next ones, sit still and quiet for 5 minutes first, with your arm resting at heart height: moving or talking during a reading can set the flag off too. " +
+                    AlertRules.EMERGENCY.replace("now.", "straight away."),
+                evidence = listOfNotNull(
+                    AlertReading("Readings flagged", "${recent.size} in 2 weeks"),
+                    AlertReading("Latest", "${latest.systolic}/${latest.diastolic} mmHg" + (latest.pulse?.let { ", pulse $it" } ?: "")),
+                ),
+                start = recent.first().at, end = latest.at, devices = recent.mapNotNull { it.source }.distinct(),
+            )
+        }
     }
 
     // ---- Glucose ----

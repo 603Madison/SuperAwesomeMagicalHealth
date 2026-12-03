@@ -41,7 +41,8 @@ class AlertsTest {
 
     private val ring = DeviceRef("ring", "Colmi R02", DeviceKind.COLMI_RING)
     private val strap = DeviceRef("strap", "Polar H10", DeviceKind.HEART_RATE_STRAP)
-    private val devices = listOf(ring, strap).associateBy { it.id }
+    private val oximeter = DeviceRef("oxi", "Fingertip oximeter", DeviceKind.PULSE_OXIMETER)
+    private val devices = listOf(ring, strap, oximeter).associateBy { it.id }
     private var nextId = 1L
     private fun s(device: DeviceRef, metric: Metric, at: Long, value: Double, end: Long? = null) = StoredSample(nextId++, device.id, device.name, false, metric, at, end, value)
 
@@ -75,6 +76,27 @@ class AlertsTest {
         val blip = every5(ring, Metric.HEART_RATE, spell, 30, 130.0).mapIndexed { i, x -> if (i == 3) x.copy(value = 90.0) else x }
         assertEquals(1, AlertRules.detect(input(blip, sleep = listOf(night))).size)
         assertTrue(AlertRules.detect(input(every5(ring, Metric.HEART_RATE, spell, 5, 130.0), sleep = listOf(night))).isEmpty())
+    }
+
+    @Test
+    fun `a fingertip oximeter's pulse readings are moments, so they never make a spell, high or low`() {
+        val spell = now - 3 * hour
+        val night = SleepSession(spell - hour, spell + 2 * hour)
+        // Four readings over 12 minutes, at 130 and at 36: a ring's would be a spell; an oximeter's aren't.
+        val high = (0..3).map { s(oximeter, Metric.HEART_RATE, spell + it * 4 * minute, 130.0) }
+        assertEquals(1, AlertRules.detect(input(high.map { it.copy(deviceId = ring.id) }, sleep = listOf(night))).size)
+        assertTrue(AlertRules.detect(input(high, sleep = listOf(night))).isEmpty())
+        val low = (0..3).map { s(oximeter, Metric.HEART_RATE, spell + it * 4 * minute, 36.0) }
+        assertTrue(AlertRules.detect(input(low)).isEmpty())
+        // Nor do they fill a ring's gap: two ring readings and an oximeter's between aren't three.
+        val mixed = listOf(s(ring, Metric.HEART_RATE, spell, 130.0), s(oximeter, Metric.HEART_RATE, spell + 5 * minute, 130.0), s(ring, Metric.HEART_RATE, spell + 10 * minute, 130.0))
+        assertTrue(AlertRules.detect(input(mixed, sleep = listOf(night))).isEmpty())
+        // Nor a reading typed in.
+        val typed = (0..3).map { StoredSample(nextId++, "manual", "Entered by hand", true, Metric.HEART_RATE, spell + it * 4 * minute, null, 130.0) }
+        assertTrue(AlertRules.detect(input(typed, sleep = listOf(night))).isEmpty())
+        // A ring's spell with an oximeter reading in it is still the ring's spell, at the ring's numbers.
+        val ringSpell = every5(ring, Metric.HEART_RATE, spell, 30, 130.0) + s(oximeter, Metric.HEART_RATE, spell + 7 * minute, 60.0)
+        assertTrue(AlertRules.detect(input(ringSpell, sleep = listOf(night))).single().body.contains("130 bpm"))
     }
 
     @Test
@@ -319,13 +341,59 @@ class AlertsTest {
             assertEquals("true", kept.str("weightGain"))
             assertEquals("false", kept.str("glucose"))
             val on = admin.get("/api/alerts").obj()["watching"]!!.jsonArray.map { it.jsonObject }.single { it.str("what") == "Possible fever" }
-            assertTrue(on.str("how"), on.str("how").startsWith("Needs a ring or watch that measures skin temperature."))
+            assertTrue(on.str("how"), on.str("how").startsWith("Needs a ring or watch that measures skin temperature, or a thermometer's readings."))
+            // Thermometer readings: its own switch, off to start, kept when an app from before it saves its switches without it.
+            assertEquals("false", kept.str("thermometer"))
+            assertEquals("true", admin.putJson("/api/alerts/settings", """{"extra":{"fever":true,"thermometer":true}}""").obj()["extra"]!!.jsonObject.str("thermometer"))
+            assertEquals("true", admin.putJson("/api/alerts/settings", """{"extra":{"fever":false,"weightGain":true}}""").obj()["extra"]!!.jsonObject.str("thermometer"))
+            assertEquals("false", admin.putJson("/api/alerts/settings", """{"extra":{"thermometer":false}}""").obj()["extra"]!!.jsonObject.str("thermometer"))
 
             // The phone's emergency alarm, mirrored: armed to start, and as the phone last said.
             assertEquals("true", admin.get("/api/alerts").obj()["settings"]!!.jsonObject.str("emergencyAlarm"))
             assertEquals("false", admin.putJson("/api/alerts/settings", """{"emergencyAlarm":false}""").obj().str("emergencyAlarm"))
             assertEquals("false", admin.putJson("/api/alerts/settings", """{"highHeartRate":125}""").obj().str("emergencyAlarm"))
             assertTrue(AlertLevel.URGENT.isEmergency && AlertLevel.entries.count { it.isEmergency } == 1 && AlertRules.EMERGENCY_LEVEL == AlertLevel.URGENT)
+        }
+    }
+
+    @Test
+    fun `through the API, a thermometer reading takes over the kept skin-temperature alert, and it only gets more serious`() {
+        var clock = now
+        serverTest(testServices(clock = { clock })) { s ->
+            val me = runBlocking { s.users.byUsername("admin")!!.id }
+            val ringInfo = DeviceInfo(DeviceKind.COLMI_RING, "30:36:43:34:C3:01", "COLMI R02_C301")
+            // Four weeks of skin temperature at 33 °C, then 1.2 °C over it from 5 to 2 hours ago.
+            val history = (1..28 * 48).map { k -> Sample(Metric.SKIN_TEMPERATURE, now - 36 * hour - k * 30 * minute, value = 33.0) }
+            val recent = (0..6).map { k -> Sample(Metric.SKIN_TEMPERATURE, now - 5 * hour + k * 30 * minute, value = 34.2) }
+            runBlocking { s.ingest.ingest(me, IngestBatch(ringInfo, samples = history + recent)) }
+            val admin = adminBrowser()
+            admin.putJson("/api/alerts/settings", """{"extra":{"fever":true}}""")
+            val skin = admin.get("/api/alerts").obj()["alerts"]!!.jsonArray.single().jsonObject
+            assertEquals("POSSIBLE_FEVER", skin.str("kind"))
+            assertTrue(skin.str("body").contains("Check with a thermometer"))
+
+            // A reading typed in: the same alert, in the thermometer's words.
+            clock += 2 * minute
+            admin.postJson("/api/measurements", """{"metric":"BODY_TEMPERATURE","value":38.6,"at":${clock - 10 * minute}}""")
+            val measured = admin.get("/api/alerts").obj()["alerts"]!!.jsonArray.single().jsonObject
+            assertEquals(skin.str("id"), measured.str("id"))
+            assertEquals("WATCH", measured.str("level"))
+            assertEquals("Your temperature shows a fever", measured.str("title"))
+
+            // 40.3 °C: the same alert at the emergency level, told again.
+            clock += 2 * minute
+            admin.postJson("/api/measurements", """{"metric":"BODY_TEMPERATURE","value":40.3,"at":${clock - minute}}""")
+            val urgent = admin.get("/api/alerts").obj()["alerts"]!!.jsonArray.single().jsonObject
+            assertEquals(skin.str("id") to "URGENT", urgent.str("id") to urgent.str("level"))
+            val profile = runBlocking { s.profiles.get(me) }
+            assertTrue(runBlocking { s.alerts.reminders(me, profile, clock - minute, clock + minute) }.any { it.key == "alert:${skin.str("id")}:URGENT" })
+
+            // Back under 38 later: still one alert, still as serious as it was.
+            clock += 2 * minute
+            admin.postJson("/api/measurements", """{"metric":"BODY_TEMPERATURE","value":37.4,"at":${clock - minute}}""")
+            val after = admin.get("/api/alerts").obj()["alerts"]!!.jsonArray.single().jsonObject
+            assertEquals(skin.str("id") to "URGENT", after.str("id") to after.str("level"))
+            assertTrue(after.str("body"), after.str("body").contains("Your latest reading, 37.4 °C"))
         }
     }
 
