@@ -2,6 +2,7 @@ package com.health.server
 
 import com.health.api.AlertKind
 import com.health.api.AlertLevel
+import com.health.api.isEmergency
 import com.health.api.AlertSettings
 import com.health.api.DeviceInfo
 import com.health.api.DeviceKind
@@ -15,6 +16,7 @@ import com.health.server.insights.AlertRules
 import com.health.server.insights.DayStats
 import com.health.server.insights.DeviceRef
 import com.health.server.util.Days
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -240,6 +242,90 @@ class AlertsTest {
             assertEquals(180, saved["highHeartRate"]!!.jsonPrimitive.content.toInt())
             assertEquals(30, saved["lowHeartRate"]!!.jsonPrimitive.content.toInt())
             assertEquals(94, saved["lowOxygen"]!!.jsonPrimitive.content.toInt())
+        }
+    }
+
+    @Test
+    fun `the illness check through the API, its sensitivity, tuned by what the person says, and a change to hormone therapy`() {
+        var clock = now
+        serverTest(testServices(clock = { clock })) { s ->
+            val me = runBlocking { s.users.byUsername("admin")!!.id }
+            runBlocking {
+                s.profiles.put(me, com.health.api.Profile(timezone = "UTC", modules = com.health.api.Module.DEFAULT + com.health.api.Module.MEDICATIONS + com.health.api.Module.HORMONES))
+            }
+            val ringInfo = DeviceInfo(DeviceKind.COLMI_RING, "30:36:43:34:C3:01", "COLMI R02_C301")
+            /** A night ending at 7 am on [date]: resting heart rate, HRV and temperature as given. */
+            fun night(date: LocalDate, rhr: Double, hrv: Double, temp: Double) = runBlocking {
+                val end = zone.start(date) + 7 * hour
+                s.ingest.ingest(
+                    me,
+                    IngestBatch(
+                        ringInfo,
+                        samples = listOf(
+                            Sample(Metric.RESTING_HEART_RATE, end - 3 * hour, value = rhr),
+                            Sample(Metric.HRV, end - 3 * hour, value = hrv),
+                            Sample(Metric.TEMPERATURE_DEVIATION, end - 2 * hour, value = temp),
+                        ),
+                        sleep = listOf(SleepSession(end - 8 * hour, end)),
+                    ),
+                )
+            }
+            val today = zone.today(now)
+            (28 downTo 1).forEach { k -> night(today.minusDays(k.toLong()), 55.0 + k % 3, 50.0 + k % 4, 0.0) }
+            // Last night: three signs.
+            night(today, 62.0, 36.0, 0.6)
+            // A hormone medication started today: a change to hormone therapy.
+            runBlocking { s.modules.meds.save(me, com.health.api.Medication("Estradiol", "2 mg", hormone = true)) }
+            val admin = adminBrowser()
+            val first = admin.get("/api/alerts").obj()
+            assertEquals("BALANCED", first["settings"]!!.jsonObject.str("illnessSensitivity"))
+            val sick = first["alerts"]!!.jsonArray.map { it.jsonObject }.single { it.str("kind") == "GETTING_SICK" }
+            assertTrue(sick.str("body"), sick.str("body").endsWith(AlertRules.HORMONE_NOTE))
+            assertEquals(listOf("RESTING_HEART_RATE", "HRV", "TEMPERATURE"), sick["signs"]!!.jsonArray.map { it.jsonPrimitive.content })
+
+            // "I felt fine": noted, nothing tuned yet.
+            val away = admin.postJson("/api/alerts/${sick.str("id")}/dismiss", """{"illness":"FELT_FINE"}""").obj()
+            assertEquals("FELT_FINE", away.str("illnessFeedback"))
+            assertTrue(admin.get("/api/alerts").obj()["tuning"]!!.jsonArray.isEmpty())
+            // The next night, the same again, and "I felt fine" again: those signs count a little less.
+            clock += 24 * hour
+            night(today.plusDays(1), 62.0, 36.0, 0.6)
+            val next = admin.get("/api/alerts").obj()["alerts"]!!.jsonArray.map { it.jsonObject }.first { it.str("kind") == "GETTING_SICK" && it["dismissedAt"] == null }
+            admin.postJson("/api/alerts/${next.str("id")}/dismiss", """{"illness":"FELT_FINE"}""")
+            val tuned = admin.get("/api/alerts").obj()["tuning"]!!.jsonArray.map { it.jsonObject }
+            assertEquals(listOf("RESTING_HEART_RATE", "HRV", "TEMPERATURE"), tuned.map { it.str("sign") })
+            assertEquals("Tuned to you: temperature counts a little less (2 alerts you said you felt fine)", tuned.last().str("text"))
+            // Kept sealed.
+            val raw = runBlocking { s.db.tx { one("SELECT data FROM user_settings WHERE user_id = ? AND key = ?", me, "alerts.tuning") { it.string("data") } } }!!
+            assertTrue(raw, "TEMPERATURE" !in raw && "feltFine" !in raw)
+            // Reset: each sign back as it started.
+            val reset = admin.delete("/api/alerts/tuning") { csrf() }.obj()
+            assertTrue(reset["tuning"]!!.jsonArray.isEmpty())
+            assertTrue(admin.get("/api/alerts").obj()["tuning"]!!.jsonArray.isEmpty())
+
+            // The sensitivity is the person's; saved without one (an older app), it stays.
+            assertEquals("FEWER", admin.putJson("/api/alerts/settings", """{"illnessSensitivity":"FEWER"}""").obj().str("illnessSensitivity"))
+            assertEquals("FEWER", admin.putJson("/api/alerts/settings", """{"highHeartRate":130}""").obj().str("illnessSensitivity"))
+            assertEquals("FEWER", admin.get("/api/alerts").obj()["settings"]!!.jsonObject.str("illnessSensitivity"))
+
+            // The alerts that start off: each listed with what it watches for, off; turned on, kept when an older app saves without them.
+            val off = admin.get("/api/alerts").obj()
+            assertEquals("false", off["settings"]!!.jsonObject["extra"]!!.jsonObject.str("fever"))
+            val feverRow = off["watching"]!!.jsonArray.map { it.jsonObject }.single { it.str("what") == "Possible fever" }
+            assertTrue(feverRow.str("how"), feverRow.str("how").startsWith("Turned off. When your skin temperature stays 1 °C (1.8 °F) above your usual"))
+            assertEquals(4 + com.health.api.ExtraAlert.entries.size, off["watching"]!!.jsonArray.size)
+            assertEquals("true", admin.putJson("/api/alerts/settings", """{"extra":{"fever":true,"weightGain":true}}""").obj()["extra"]!!.jsonObject.str("fever"))
+            val kept = admin.putJson("/api/alerts/settings", """{"highHeartRate":125}""").obj()["extra"]!!.jsonObject
+            assertEquals("true", kept.str("weightGain"))
+            assertEquals("false", kept.str("glucose"))
+            val on = admin.get("/api/alerts").obj()["watching"]!!.jsonArray.map { it.jsonObject }.single { it.str("what") == "Possible fever" }
+            assertTrue(on.str("how"), on.str("how").startsWith("Needs a ring or watch that measures skin temperature."))
+
+            // The phone's emergency alarm, mirrored: armed to start, and as the phone last said.
+            assertEquals("true", admin.get("/api/alerts").obj()["settings"]!!.jsonObject.str("emergencyAlarm"))
+            assertEquals("false", admin.putJson("/api/alerts/settings", """{"emergencyAlarm":false}""").obj().str("emergencyAlarm"))
+            assertEquals("false", admin.putJson("/api/alerts/settings", """{"highHeartRate":125}""").obj().str("emergencyAlarm"))
+            assertTrue(AlertLevel.URGENT.isEmergency && AlertLevel.entries.count { it.isEmergency } == 1 && AlertRules.EMERGENCY_LEVEL == AlertLevel.URGENT)
         }
     }
 

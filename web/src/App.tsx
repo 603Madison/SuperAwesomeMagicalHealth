@@ -21,6 +21,7 @@ import { MOVED, NAMES, movedTo } from "./lib/nav";
 import { lockHere } from "./lib/ownKey";
 import { loadHa } from "./lib/haStore";
 import { StandbyBanner } from "./components/Standby";
+import { UrgentAlertBanner } from "./components/UrgentAlert";
 
 const Conditions = lazyPage(() => import("./pages/Conditions"), "Conditions");
 const Continence = lazyPage(() => import("./pages/Continence"), "Continence");
@@ -148,6 +149,8 @@ function Shell() {
         {viewing && <ViewingBanner />}
         {/* On the standby server: everything to read, changes on the main. */}
         <StandbyBanner />
+        {/* An alert that could need care now: at the top of every page, with a short sound the first time. */}
+        <UrgentAlertBanner />
         {/* The first-run notice, once, until "Got it". */}
         <FirstNotice />
         {/* Their own key: offered once after the notice; while this sign-in waits for it, a calm banner with the recovery key. */}

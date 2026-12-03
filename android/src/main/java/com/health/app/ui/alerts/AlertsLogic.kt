@@ -1,6 +1,10 @@
 package com.health.app.ui.alerts
 
+import com.health.api.AlertDismiss
+import com.health.api.AlertFeedback
 import com.health.api.AlertLevel
+import com.health.api.IllnessFeedback
+import com.health.api.IllnessSensitivity
 import com.health.api.AlertSettings
 import com.health.api.AlertWatch
 import com.health.api.HealthAlert
@@ -29,6 +33,7 @@ object Alerts {
         ArrangeItem("alerts", "Alerts"),
         ArrangeItem("watching", "What it's watching"),
         ArrangeItem("settings", "Settings"),
+        ArrangeItem("emergency", "Emergency alarm"),
     )
 
     /** How soon to act, in the words the badge uses. */
@@ -56,8 +61,16 @@ object Alerts {
     /** The list once [changed] (put away, say) is in it in place of its old self. */
     fun replace(alerts: List<HealthAlert>, changed: HealthAlert): List<HealthAlert> = alerts.map { if (it.id == changed.id) changed else it }
 
-    /** What a put-away alert says about it: "Put away: I was active", or just "Put away". */
-    fun awayText(a: HealthAlert): String = a.feedback?.let { "Put away: ${it.label}" } ?: "Put away"
+    /** What a put-away alert says about it: "Put away: I was active" (or what was said about one on getting ill), or just "Put away". */
+    fun awayText(a: HealthAlert): String = (a.illnessFeedback?.label ?: a.feedback?.label)?.let { "Put away: $it" } ?: "Put away"
+
+    /** The answers for putting [a] away: on getting ill, its own three (the first two tune the check); otherwise the usual ones. */
+    fun putAwayChoices(a: HealthAlert): List<Pair<String, AlertDismiss>> =
+        if (a.aboutIllness) IllnessFeedback.entries.map { it.label to AlertDismiss(illness = it) }
+        else AlertFeedback.entries.map { it.label to AlertDismiss(feedback = it) }
+
+    /** The sensitivities in the order they're offered: fewer, balanced (the default), earlier. */
+    val SENSITIVITIES = listOf(IllnessSensitivity.FEWER, IllnessSensitivity.BALANCED, IllnessSensitivity.EARLIER)
 
     /** "From Polar H10 and Colmi R02"; null without devices. */
     fun devicesText(devices: List<String>): String? {

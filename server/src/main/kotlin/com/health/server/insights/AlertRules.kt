@@ -4,11 +4,21 @@ import com.health.api.AlertKind
 import com.health.api.AlertLevel
 import com.health.api.AlertReading
 import com.health.api.AlertSettings
+import com.health.api.AlertTuning
+import com.health.api.BloodPressure
+import com.health.api.ExtraAlert
+import com.health.api.GlucoseReading
+import com.health.api.GlucoseUnit
+import com.health.api.Units
+import com.health.api.IllnessFeedback
+import com.health.api.IllnessSensitivity
+import com.health.api.IllnessSign
 import com.health.api.Metric
 import com.health.api.Point
 import com.health.api.SleepSession
 import com.health.server.health.StoredSample
 import com.health.server.util.Days
+import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -41,8 +51,16 @@ object AlertRules {
     const val BASELINE_MIN = 7
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE
+    private const val DAY = 24 * HOUR
 
-    const val EMERGENCY = "If you have chest pain or pressure, feel faint, are very short of breath, or your heart is racing and won't settle, call your local emergency number now."
+    /**
+     * The emergency level: [AlertLevel.URGENT] alone (`AlertLevel.isEmergency`), whose advice always
+     * starts with when to call emergency services. The phone's emergency alarm sounds for it and no
+     * other level.
+     */
+    val EMERGENCY_LEVEL = AlertLevel.URGENT
+
+    const val EMERGENCY ="If you have chest pain or pressure, feel faint, are very short of breath, or your heart is racing and won't settle, call your local emergency number now."
 
     data class Candidate(
         /** The same spell or night always has the same key, so it's one alert, brought up to date. */
@@ -56,6 +74,8 @@ object AlertRules {
         val start: Long,
         val end: Long?,
         val devices: List<String>,
+        /** For an alert on getting ill, the signs behind it (what the person's answer about it tunes). */
+        val signs: List<IllnessSign> = emptyList(),
     )
 
     class Input(
@@ -73,12 +93,40 @@ object AlertRules {
         val zone: Days,
         /** How far back spells are looked for. */
         val lookbackMs: Long = 36 * HOUR,
-    )
+        /** What the person's answers have taught the illness check. */
+        val tuning: IllnessTuning = IllnessTuning(),
+        /** When the person's hormone therapy last changed (a dose or schedule, or one started), if they track it. */
+        val hormoneChangeAt: Long? = null,
+        /** Blood pressure readings (monitors and entries) from the lookback, for [ExtraAlert.BLOOD_PRESSURE]. */
+        val bloodPressure: List<BloodPressure> = emptyList(),
+        /** Glucose readings from the lookback, for [ExtraAlert.GLUCOSE]. */
+        val glucose: List<GlucoseReading> = emptyList(),
+        /** When the person noted dizziness or faintness (Symptoms), around the lookback. */
+        val dizzy: List<Long> = emptyList(),
+        /** How the person reads temperatures and weights. */
+        val units: Units = Units.METRIC,
+        val glucoseUnit: GlucoseUnit = GlucoseUnit.MMOL_L,
+    ) {
+        /** Within [HORMONE_WINDOW_DAYS] of a change to the person's hormone therapy: the illness check asks for one more sign. */
+        val hormonesAdjusting: Boolean get() = hormoneChangeAt != null && hormoneChangeAt <= now && now - hormoneChangeAt < HORMONE_WINDOW_DAYS * DAY
+    }
 
     fun detect(i: Input): List<Candidate> {
         if (!i.settings.enabled) return emptyList()
-        return highHeart(i) + lowHeart(i) + (if (i.settings.rhythm) rhythm(i) else emptyList()) + oxygen(i) +
-            (if (i.settings.illness) illness(i) + restingRise(i) else emptyList())
+        val x = i.settings.extras
+        // Low oxygen at rest extends the awake rule: where both see the same readings, it's one alert.
+        val atRest = if (x.oxygenAtRest) ExtraRules.oxygenAtRest(i) else emptyList()
+        val oxygen = oxygen(i).filterNot { o ->
+            o.kind == AlertKind.LOW_OXYGEN && atRest.any { r -> o.start <= (r.end ?: r.start) + 30 * MINUTE && (o.end ?: o.start) >= r.start - 30 * MINUTE }
+        } + atRest
+        return highHeart(i) + lowHeart(i) + (if (i.settings.rhythm) rhythm(i) else emptyList()) + oxygen +
+            (if (i.settings.illness) illness(i) + restingRise(i) else emptyList()) +
+            (if (x.fever) ExtraRules.fever(i) else emptyList()) +
+            (if (x.infection) ExtraRules.infection(i) else emptyList()) +
+            (if (x.fastBreathing) ExtraRules.fastBreathing(i) else emptyList()) +
+            (if (x.bloodPressure) ExtraRules.bloodPressure(i) else emptyList()) +
+            (if (x.glucose) ExtraRules.glucose(i) else emptyList()) +
+            (if (x.weightGain) ExtraRules.weightGain(i) else emptyList())
     }
 
     // ---- Spells ----
@@ -90,16 +138,22 @@ object AlertRules {
         val values get() = points.map { it.v }
     }
 
-    /** Runs of readings that pass [test], each within [GAP_MS] of the last, long enough to count. */
-    fun spells(points: List<Point>, test: (Double) -> Boolean): List<Spell> {
+    /** Runs of readings that pass [test], each within [gapMs] of the last, long enough ([sustainMs], [minReadings]) to count. */
+    fun spells(
+        points: List<Point>,
+        sustainMs: Long = SUSTAIN_MS,
+        gapMs: Long = GAP_MS,
+        minReadings: Int = MIN_READINGS,
+        test: (Double) -> Boolean,
+    ): List<Spell> {
         val out = mutableListOf<Spell>()
         var run = mutableListOf<Point>()
         fun close() {
-            if (run.size >= MIN_READINGS && run.last().t - run.first().t >= SUSTAIN_MS) out += Spell(run)
+            if (run.size >= minReadings && run.last().t - run.first().t >= sustainMs) out += Spell(run)
             run = mutableListOf()
         }
         for (p in points) {
-            if (!test(p.v) || (run.isNotEmpty() && p.t - run.last().t > GAP_MS)) close()
+            if (!test(p.v) || (run.isNotEmpty() && p.t - run.last().t > gapMs)) close()
             if (test(p.v)) run += p
         }
         close()
@@ -135,13 +189,13 @@ object AlertRules {
         return counted / ((range.last - range.first).coerceAtLeast(MINUTE) / MINUTE.toDouble())
     }
 
-    private fun asleepDuring(i: Input, start: Long, end: Long) = i.sleep.any { it.start - 15 * MINUTE <= end && it.end + 15 * MINUTE >= start }
-    private fun asleepAt(i: Input, t: Long) = i.sleep.any { t in it.start..it.end }
+    internal fun asleepDuring(i: Input, start: Long, end: Long) = i.sleep.any { it.start - 15 * MINUTE <= end && it.end + 15 * MINUTE >= start }
+    internal fun asleepAt(i: Input, t: Long) = i.sleep.any { t in it.start..it.end }
 
     private fun devicesIn(i: Input, metric: Metric, start: Long, end: Long, test: (Double) -> Boolean = { true }): List<String> =
         i.samples.filter { it.metric == metric && it.start in start..end && test(it.value) }.map { it.deviceId }.distinct()
 
-    private fun names(i: Input, ids: List<String>) = ids.map { id -> i.devices[id]?.name ?: i.samples.firstOrNull { it.deviceId == id }?.deviceName ?: "A device" }
+    internal fun names(i: Input, ids: List<String>) = ids.map { id -> i.devices[id]?.name ?: i.samples.firstOrNull { it.deviceId == id }?.deviceName ?: "A device" }
 
     // ---- Heart rate ----
 
@@ -316,26 +370,86 @@ object AlertRules {
 
     data class Signs(val restingUp: Double?, val hrvDown: Double?, val temperatureUp: Double?, val breathingUp: Double?) {
         val count get() = listOfNotNull(restingUp, hrvDown, temperatureUp, breathingUp).size
+
+        /** The signs that showed, in their usual order. */
+        val shown: List<IllnessSign>
+            get() = listOfNotNull(
+                restingUp?.let { IllnessSign.RESTING_HEART_RATE }, hrvDown?.let { IllnessSign.HRV },
+                temperatureUp?.let { IllnessSign.TEMPERATURE }, breathingUp?.let { IllnessSign.BREATHING },
+            )
     }
 
-    /** How a day's night compares with the four weeks before it, each sign only where it's well past the usual. */
-    fun signs(day: DayStats, before: List<DayStats>, luteal: Boolean): Signs {
+    /**
+     * How far past the person's usual each sign has to be, for a sensitivity: at least the floor
+     * ([restingBpm], [hrvShare], [temperatureC], [breathingPerMin]) and, where it has a spread,
+     * [spreads] times how far it usually strays (scaled MAD). [signsNeeded] of the four together
+     * make an alert; [restingRiseBpm] is the resting heart rate rise, three days running, that does.
+     */
+    data class Thresholds(
+        val restingBpm: Double,
+        val hrvShare: Double,
+        val temperatureC: Double,
+        val breathingPerMin: Double,
+        val spreads: Double,
+        val signsNeeded: Int,
+        val restingRiseBpm: Double,
+    )
+
+    /** Today's behaviour: 2 of 4 signs, each at least 3 bpm, 15%, +0.3 °C or 1 breath a minute and 2 spreads past the usual. */
+    val BALANCED = Thresholds(restingBpm = 3.0, hrvShare = 0.15, temperatureC = 0.3, breathingPerMin = 1.0, spreads = 2.0, signsNeeded = 2, restingRiseBpm = 10.0)
+
+    /** As [BALANCED], but 3 of the 4 signs, and a resting rise of 12 bpm. */
+    val FEWER = BALANCED.copy(signsNeeded = 3, restingRiseBpm = 12.0)
+
+    /** 2 of 4, each a little smaller (about a sixth): 2.5 bpm, 12%, +0.25 °C, 0.8 breaths, 1.75 spreads; a resting rise of 8 bpm. */
+    val EARLIER = Thresholds(restingBpm = 2.5, hrvShare = 0.12, temperatureC = 0.25, breathingPerMin = 0.8, spreads = 1.75, signsNeeded = 2, restingRiseBpm = 8.0)
+
+    fun thresholds(sensitivity: IllnessSensitivity): Thresholds = when (sensitivity) {
+        IllnessSensitivity.FEWER -> FEWER
+        IllnessSensitivity.BALANCED -> BALANCED
+        IllnessSensitivity.EARLIER -> EARLIER
+    }
+
+    /** How long after a change to hormone therapy the illness check asks for one more sign. */
+    const val HORMONE_WINDOW_DAYS = 14
+
+    const val HORMONE_NOTE = "Your body's still adjusting to a recent change in your hormone therapy, so your usual may shift."
+
+    /**
+     * How a day's night compares with the four weeks before it, each sign only where it's well past
+     * the usual ([t]), and further for a sign the person's answers have tuned ([tuning]).
+     */
+    fun signs(day: DayStats, before: List<DayStats>, luteal: Boolean, t: Thresholds = BALANCED, tuning: IllnessTuning = IllnessTuning()): Signs {
         val recent = before.takeLast(28)
-        val rhr = day.restingHr?.let { v -> usual(recent.mapNotNull { it.restingHr })?.let { u -> (v - u.median).takeIf { it >= maxOf(3.0, 2 * u.spread) } } }
-        val hrv = day.hrv?.let { v -> usual(recent.mapNotNull { it.hrv })?.takeIf { it.median > 0 }?.let { u -> ((u.median - v) / u.median).takeIf { it >= maxOf(0.15, 2 * u.spread / u.median) } } }
-        val temp = Scoring.temperatureDeviation(day, before.takeLast(30))?.takeIf { it >= 0.3 }
-        val breathing = day.respiratoryRate?.let { v -> usual(recent.mapNotNull { it.respiratoryRate })?.let { u -> (v - u.median).takeIf { it >= maxOf(1.0, 2 * u.spread) } } }
+        fun f(sign: IllnessSign) = tuning.factor(sign)
+        val rhr = day.restingHr?.let { v ->
+            usual(recent.mapNotNull { it.restingHr })?.let { u -> (v - u.median).takeIf { it >= f(IllnessSign.RESTING_HEART_RATE) * maxOf(t.restingBpm, t.spreads * u.spread) } }
+        }
+        val hrv = day.hrv?.let { v ->
+            usual(recent.mapNotNull { it.hrv })?.takeIf { it.median > 0 }?.let { u ->
+                ((u.median - v) / u.median).takeIf { it >= f(IllnessSign.HRV) * maxOf(t.hrvShare, t.spreads * u.spread / u.median) }
+            }
+        }
+        val temp = Scoring.temperatureDeviation(day, before.takeLast(30))?.takeIf { it >= f(IllnessSign.TEMPERATURE) * t.temperatureC }
+        val breathing = day.respiratoryRate?.let { v ->
+            usual(recent.mapNotNull { it.respiratoryRate })?.let { u -> (v - u.median).takeIf { it >= f(IllnessSign.BREATHING) * maxOf(t.breathingPerMin, t.spreads * u.spread) } }
+        }
         // In the second half of a cycle, a warmer, faster-beating heart is expected: those count only with HRV or breathing too.
         return if (luteal && hrv == null && breathing == null) Signs(null, null, null, null) else Signs(rhr, hrv, temp, breathing)
     }
+
+    /** How many signs the illness check needs together: the sensitivity's, and one more while hormone therapy settles after a change. */
+    fun signsNeeded(i: Input): Int = thresholds(i.settings.sensitivity).signsNeeded + if (i.hormonesAdjusting) 1 else 0
 
     fun illness(i: Input): List<Candidate> {
         val n = i.days.indexOfLast { it.sleep != null }
         if (n < 0 || n < i.days.size - 2) return emptyList()
         val day = i.days[n]
-        val signs = signs(day, i.days.subList(0, n), i.luteal)
-        if (signs.count < 2) return emptyList()
-        val yesterday = if (n >= 1 && i.days[n - 1].sleep != null) signs(i.days[n - 1], i.days.subList(0, n - 1), false).count >= 2 else false
+        val t = thresholds(i.settings.sensitivity)
+        val needed = signsNeeded(i)
+        val signs = signs(day, i.days.subList(0, n), i.luteal, t, i.tuning)
+        if (signs.count < needed) return emptyList()
+        val yesterday = if (n >= 1 && i.days[n - 1].sleep != null) signs(i.days[n - 1], i.days.subList(0, n - 1), false, t, i.tuning).count >= needed else false
         val parts = listOfNotNull(
             signs.restingUp?.let { "resting heart rate ${it.roundToInt()} bpm above your usual" },
             signs.hrvDown?.let { "HRV ${(it * 100).roundToInt()}% below" },
@@ -348,7 +462,8 @@ object AlertRules {
                 kind = AlertKind.GETTING_SICK,
                 level = AlertLevel.WATCH,
                 title = if (yesterday) "Your body may be fighting something off (a second night)" else "Your body may be fighting something off",
-                body = "Last night: ${parts.joinToString(", ")}. Together, these often show a day or two before a cold or another bug.",
+                body = "Last night: ${parts.joinToString(", ")}. Together, these often show a day or two before a cold or another bug." +
+                    if (i.hormonesAdjusting) " $HORMONE_NOTE" else "",
                 advice = "Take it easy if you can: rest, fluids and an earlier night. Alcohol, a late meal, a hard workout or stress can do the same, so see how you feel. " +
                     "If you get a fever that won't come down, trouble breathing, or feel very unwell, contact a doctor.",
                 evidence = listOfNotNull(
@@ -357,30 +472,122 @@ object AlertRules {
                     signs.temperatureUp?.let { AlertReading("Temperature", "+${"%.1f".format(Locale.ROOT, it)} °C") },
                     signs.breathingUp?.let { AlertReading("Breathing", "+${"%.1f".format(Locale.ROOT, it)} a minute") },
                 ),
-                start = day.sleep!!.start, end = day.sleep.end, devices = emptyList(),
+                start = day.sleep!!.start, end = day.sleep.end, devices = emptyList(), signs = signs.shown,
             ),
         )
     }
 
-    /** Resting heart rate 10 or more above the usual three days running. */
+    /**
+     * Resting heart rate well above the usual three days running: 10 bpm or more (12 with fewer
+     * alerts, 8 with earlier ones; more where the person's answers have tuned it). While hormone
+     * therapy settles after a change, one more sign has to show on the latest night as well.
+     */
     fun restingRise(i: Input): List<Candidate> {
         val days = i.days.takeLast(3)
         if (days.size < 3 || days.any { it.restingHr == null }) return emptyList()
         val u = usual(i.days.dropLast(3).takeLast(28).mapNotNull { it.restingHr }) ?: return emptyList()
+        val t = thresholds(i.settings.sensitivity)
+        val line = t.restingRiseBpm * i.tuning.factor(IllnessSign.RESTING_HEART_RATE)
         val rises = days.map { it.restingHr!! - u.median }
-        if (rises.any { it < 10 }) return emptyList()
+        if (rises.any { it < line }) return emptyList()
+        if (i.hormonesAdjusting) {
+            val n = i.days.size - 1
+            val latest = signs(i.days[n], i.days.subList(0, n), i.luteal, t, i.tuning)
+            if (listOfNotNull(latest.hrvDown, latest.temperatureUp, latest.breathingUp).isEmpty()) return emptyList()
+        }
         return listOf(
             Candidate(
                 key = "resting-rise:${days.first().date}",
                 kind = AlertKind.RESTING_HEART_RISE,
                 level = AlertLevel.WATCH,
                 title = "Your resting heart rate has stayed up",
-                body = "For three days it's been ${days.joinToString(", ") { it.restingHr!!.roundToInt().toString() }} bpm, against your usual ${u.median.roundToInt()}.",
+                body = "For three days it's been ${days.joinToString(", ") { it.restingHr!!.roundToInt().toString() }} bpm, against your usual ${u.median.roundToInt()}." +
+                    if (i.hormonesAdjusting) " $HORMONE_NOTE" else "",
                 advice = "Illness, stress, poor sleep, hard training, some medicines and dehydration can all do it. If it stays up for more than a week, or comes with feeling unwell, breathless or dizzy, see a doctor.",
                 evidence = listOf(AlertReading("Usual", "${u.median.roundToInt()} bpm"), AlertReading("Last three days", days.joinToString(", ") { "${it.restingHr!!.roundToInt()}" } + " bpm")),
                 start = i.zone.start(java.time.LocalDate.parse(days.first().date)), end = null, devices = emptyList(),
+                signs = listOf(IllnessSign.RESTING_HEART_RATE),
             ),
         )
+    }
+
+    // ---- Learning from what the person says ----
+
+    /** Each "I felt fine" after the first raises a sign's thresholds by this share of the default. */
+    const val TUNE_STEP = 0.1
+
+    /** At most this many steps: 1.5 times the default. */
+    const val TUNE_MAX_STEPS = 5
+
+    /**
+     * What the person's answers have taught the illness check, sign by sign (sealed, per person,
+     * under [AlertService.TUNING_KEY]). A sign not in [signs] is as it started.
+     */
+    @Serializable
+    data class IllnessTuning(val signs: Map<IllnessSign, SignTuning> = emptyMap()) {
+        fun factor(sign: IllnessSign): Double = 1.0 + TUNE_STEP * (signs[sign]?.steps ?: 0).coerceIn(0, TUNE_MAX_STEPS)
+    }
+
+    /** One sign: [steps] above the default (0–[TUNE_MAX_STEPS]), and the answers that got it there. */
+    @Serializable
+    data class SignTuning(val steps: Int = 0, val feltFine: Int = 0, val gettingSick: Int = 0)
+
+    /**
+     * [tuning] once the person has answered [answer] about an alert driven by [signs]:
+     *
+     * - "I felt fine": counted for each sign; from the second time on, each raises that sign's
+     *   thresholds by [TUNE_STEP] of the default, up to [TUNE_MAX_STEPS] (1.5 times).
+     * - "I was getting sick": each sign takes a step back toward the default; back there, what it
+     *   learned is let go.
+     * - "Something else explains it": nothing changes.
+     */
+    fun learn(tuning: IllnessTuning, signs: Collection<IllnessSign>, answer: IllnessFeedback): IllnessTuning {
+        if (answer == IllnessFeedback.SOMETHING_ELSE || signs.isEmpty()) return tuning
+        val next = tuning.signs.toMutableMap()
+        for (sign in signs.distinct()) {
+            val was = next[sign] ?: SignTuning()
+            when (answer) {
+                IllnessFeedback.FELT_FINE -> {
+                    val fine = was.feltFine + 1
+                    next[sign] = was.copy(feltFine = fine, steps = if (fine >= 2) minOf(was.steps + 1, TUNE_MAX_STEPS) else was.steps)
+                }
+                IllnessFeedback.GETTING_SICK -> {
+                    val steps = (was.steps - 1).coerceAtLeast(0)
+                    if (steps == 0) next.remove(sign) else next[sign] = was.copy(steps = steps, gettingSick = was.gettingSick + 1)
+                }
+                IllnessFeedback.SOMETHING_ELSE -> Unit
+            }
+        }
+        return IllnessTuning(next)
+    }
+
+    /** "Tuned to you: temperature counts a little less (3 alerts you said you felt fine)", for each sign that's tuned. */
+    fun tuned(tuning: IllnessTuning): List<AlertTuning> = IllnessSign.entries.mapNotNull { sign ->
+        val s = tuning.signs[sign]?.takeIf { it.steps > 0 } ?: return@mapNotNull null
+        val fine = if (s.feltFine == 1) "1 alert you said you felt fine" else "${s.feltFine} alerts you said you felt fine"
+        val sick = when (s.gettingSick) {
+            0 -> ""
+            1 -> ", 1 you were getting sick"
+            else -> ", ${s.gettingSick} you were getting sick"
+        }
+        val much = if (s.steps <= 2) "a little less" else "less"
+        AlertTuning(sign, tuning.factor(sign), s.feltFine, s.gettingSick, "Tuned to you: ${sign.label} counts $much ($fine$sick)")
+    }
+
+    /** The signs behind [a], an alert on getting ill: as kept with it, or (kept before they were) from its readings. */
+    fun signsOf(a: com.health.api.HealthAlert): List<IllnessSign> = when {
+        a.signs.isNotEmpty() -> a.signs
+        a.kind == AlertKind.RESTING_HEART_RISE -> listOf(IllnessSign.RESTING_HEART_RATE)
+        a.kind == AlertKind.GETTING_SICK -> a.evidence.mapNotNull { r ->
+            when (r.label) {
+                "Resting heart rate" -> IllnessSign.RESTING_HEART_RATE
+                "HRV" -> IllnessSign.HRV
+                "Temperature" -> IllnessSign.TEMPERATURE
+                "Breathing" -> IllnessSign.BREATHING
+                else -> null
+            }
+        }
+        else -> emptyList()
     }
 
     // ---- Words ----

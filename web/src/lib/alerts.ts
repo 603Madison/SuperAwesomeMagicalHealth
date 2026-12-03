@@ -1,4 +1,4 @@
-import type { AlertLevel, AlertSettings, AlertWatch, HealthAlert, HealthAlerts } from "./types";
+import type { AlertKind, AlertLevel, AlertSettings, AlertWatch, ExtraAlerts, HealthAlert, HealthAlerts, IllnessSensitivity } from "./types";
 
 /*
  * Health alerts (GET /api/alerts, pages/Alerts.tsx), the parts that don't need React (npm test
@@ -23,8 +23,33 @@ export const ALERT_LEVEL_TEXT: Record<AlertLevel, string> = {
 
 /** The settings as the server starts them (AlertSettings()). */
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
-  enabled: true, highHeartRate: 120, lowHeartRate: 40, lowOxygen: 90, illness: true, rhythm: true, notify: true,
+  enabled: true, highHeartRate: 120, lowHeartRate: 40, lowOxygen: 90, illness: true, rhythm: true, notify: true, illnessSensitivity: "BALANCED",
+  extra: { fever: false, infection: false, fastBreathing: false, oxygenAtRest: false, bloodPressure: false, glucose: false, weightGain: false },
+  emergencyAlarm: true,
 };
+
+/** The settings' alerts that start off, all off where an older server didn't send them. */
+export const extrasOf = (s: Pick<AlertSettings, "extra">): ExtraAlerts => s.extra ?? DEFAULT_ALERT_SETTINGS.extra!;
+
+/** The emergency level: an alert whose advice says to call emergency services now (URGENT, and only that). */
+export const isEmergency = (a: Pick<HealthAlert, "level">): boolean => a.level === "URGENT";
+
+/**
+ * The alert that could need care now and hasn't been seen or put away (the newest), for the
+ * banner and its sound while a tab is open; null without one.
+ */
+export function urgentUnseen(alerts: HealthAlert[]): HealthAlert | null {
+  return alerts.filter((a) => isEmergency(a) && a.seenAt == null && a.dismissedAt == null).sort((x, y) => y.createdAt - x.createdAt)[0] ?? null;
+}
+
+/** The sensitivities in the order they're offered: fewer, balanced (the default), earlier. */
+export const ILLNESS_SENSITIVITIES: IllnessSensitivity[] = ["FEWER", "BALANCED", "EARLIER"];
+
+/** The settings' sensitivity, or the default where an older server didn't send one. */
+export const sensitivityOf = (s: Pick<AlertSettings, "illnessSensitivity">): IllnessSensitivity => s.illnessSensitivity ?? "BALANCED";
+
+/** An alert on the signs of getting ill: put away with "I felt fine", "I was getting sick" or "Something else explains it". */
+export const isAboutIllness = (a: { kind: AlertKind }): boolean => a.kind === "GETTING_SICK" || a.kind === "RESTING_HEART_RISE";
 
 /** The numbers the person can set, within what the server keeps (AlertSettings.clamped), and how far each step moves. */
 export const ALERT_RANGES = {
@@ -60,7 +85,13 @@ export function stepAlertNumber(key: AlertNumber, value: number, direction: 1 | 
 
 /** Whether two settings differ (for the Save button). */
 export function settingsChanged(a: AlertSettings, b: AlertSettings): boolean {
-  return (Object.keys(DEFAULT_ALERT_SETTINGS) as (keyof AlertSettings)[]).some((k) => a[k] !== b[k]);
+  return (Object.keys(DEFAULT_ALERT_SETTINGS) as (keyof AlertSettings)[]).some((k) => {
+    if (k === "illnessSensitivity") return sensitivityOf(a) !== sensitivityOf(b);
+    if (k === "extra") return (Object.keys(extrasOf(a)) as (keyof ExtraAlerts)[]).some((x) => extrasOf(a)[x] !== extrasOf(b)[x]);
+    // The phone's alarm is set on the phone: shown here, not saved from here.
+    if (k === "emergencyAlarm") return false;
+    return a[k] !== b[k];
+  });
 }
 
 /**
@@ -106,8 +137,9 @@ export function alertWhen(a: Pick<HealthAlert, "start" | "end">, clock: AlertClo
   return `${startDay} ${clock.time(a.start)} – ${endDay} ${clock.time(a.end)}`;
 }
 
-/** What a put-away alert says about it: "Put away: I was active", or just "Put away". */
-export function awayText(a: Pick<HealthAlert, "feedback">, labels: Record<string, string>): string {
+/** What a put-away alert says about it: "Put away: I was active" (or what was said about one on getting ill), or just "Put away". */
+export function awayText(a: Pick<HealthAlert, "feedback" | "illnessFeedback">, labels: Record<string, string>, illnessLabels: Record<string, string> = {}): string {
+  if (a.illnessFeedback) return `Put away: ${illnessLabels[a.illnessFeedback] ?? a.illnessFeedback}`;
   return a.feedback ? `Put away: ${labels[a.feedback] ?? a.feedback}` : "Put away";
 }
 

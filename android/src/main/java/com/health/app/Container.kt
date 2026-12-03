@@ -168,7 +168,9 @@ class Container(val context: Context) {
     // ---- Health alerts (ui/alerts): Today's bell, and a notification for each new one after a sync ----
 
     /** Tells the person of new health alerts by notification (no push service: the phone asks after each sync). */
-    val alertNotices = AlertNotices(context)
+    /** The emergency alarm, for an alert whose advice says to call emergency services now (reminders/EmergencyAlarm.kt). */
+    val emergencyAlarm = com.health.app.reminders.EmergencyAlarm(context)
+    val alertNotices = AlertNotices(context, emergencyAlarm)
 
     private val alertsLock = Any()
     private var unseenKnown: Map<String, Long> = emptyMap()

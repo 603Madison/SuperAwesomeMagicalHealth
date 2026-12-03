@@ -1,18 +1,22 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { HeartPulse, Info, Minus, Phone, Plus, Radar, SlidersHorizontal } from "lucide-react";
+import { HeartPulse, Info, Minus, Phone, Plus, Radar, SlidersHorizontal, Siren, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { clearAlertBadge } from "../lib/alertBadge";
 import {
-  ALERT_DAYS, ALERT_LEVEL_TEXT, ALERT_RANGES, alertWhen, awayText, clampAlertNumber, clampAlertSettings, devicesText, emptyText, isAway, newestFirst,
-  replaceAlert, settingsChanged, stepAlertNumber, unseenIds, watchState, WATCH_STATE_TEXT, type AlertClock, type AlertNumber,
+  ALERT_DAYS, ALERT_LEVEL_TEXT, ALERT_RANGES, ILLNESS_SENSITIVITIES, alertWhen, awayText, clampAlertNumber, clampAlertSettings, devicesText, emptyText,
+  extrasOf, isAboutIllness, isAway, newestFirst, replaceAlert, sensitivityOf, settingsChanged, stepAlertNumber, unseenIds, watchState, WATCH_STATE_TEXT,
+  type AlertClock, type AlertNumber,
 } from "../lib/alerts";
 import { dayLabel } from "../lib/format";
 import { useSession } from "../lib/session";
 import { clockTime, dateIn } from "../lib/today";
-import { ALERT_FEEDBACK_LABELS, layoutKey, type AlertFeedback, type AlertSettings, type AlertWatch, type HealthAlert } from "../lib/types";
+import {
+  ALERT_FEEDBACK_LABELS, EXTRA_ALERTS, ILLNESS_FEEDBACK_LABELS, ILLNESS_SENSITIVITY, layoutKey, type AlertFeedback, type AlertSettings, type AlertTuning, type AlertWatch,
+  type HealthAlert, type HealthAlerts, type IllnessFeedback, type IllnessSensitivity,
+} from "../lib/types";
 import { useReadOnly } from "../lib/viewing";
-import { Button, Card, Empty, ErrorNotice, Menu, PageHeader, Spinner, Toggle, errorToast, toast, useLoad } from "../components/ui";
+import { Button, Card, Empty, ErrorNotice, Menu, PageHeader, Segmented, Spinner, Toggle, errorToast, toast, useLoad } from "../components/ui";
 import { useArrange, type Section } from "../components/Arrange";
 
 /*
@@ -46,9 +50,9 @@ export function Alerts() {
   }, [data]);
 
   const clock: AlertClock = { time: (ms) => clockTime(ms, zone), day: (ms) => dayLabel(dateIn(ms, zone)) };
-  const putAway = async (alert: HealthAlert, feedback?: AlertFeedback) => {
+  const putAway = async (alert: HealthAlert, feedback?: AlertFeedback, illness?: IllnessFeedback) => {
     try {
-      const changed = await api.dismissAlert(alert.id, feedback);
+      const changed = await api.dismissAlert(alert.id, feedback, illness);
       setAlerts((list) => (list ? replaceAlert(list, changed) : list));
       toast("Put away. It stays in the list, in case you want it later.");
     } catch (e) { errorToast(e); }
@@ -69,7 +73,7 @@ export function Alerts() {
         </Card>
       ) : (
         <section className="alert-list span-2" aria-label="Alerts">
-          {alerts.map((a) => <AlertCard key={a.id} alert={a} isNew={fresh.has(a.id)} clock={clock} onPutAway={(f) => putAway(a, f)} />)}
+          {alerts.map((a) => <AlertCard key={a.id} alert={a} isNew={fresh.has(a.id)} clock={clock} onPutAway={(f, i) => putAway(a, f, i)} />)}
         </section>
       )
     ) },
@@ -102,8 +106,11 @@ function Limits({ text }: { text: string }) {
 /** Each answer for putting an alert away, and putting it away without one. */
 const FEEDBACK = Object.entries(ALERT_FEEDBACK_LABELS) as [AlertFeedback, string][];
 
+/** For one on getting ill, its own three answers (the first two tune the check to the person). */
+const ILLNESS_FEEDBACK = Object.entries(ILLNESS_FEEDBACK_LABELS) as [IllnessFeedback, string][];
+
 /** One alert: how soon to act, what happened and when, the readings behind it, and what to do. */
-function AlertCard({ alert: a, isNew, clock, onPutAway }: { alert: HealthAlert; isNew: boolean; clock: AlertClock; onPutAway: (f?: AlertFeedback) => void }) {
+function AlertCard({ alert: a, isNew, clock, onPutAway }: { alert: HealthAlert; isNew: boolean; clock: AlertClock; onPutAway: (f?: AlertFeedback, i?: IllnessFeedback) => void }) {
   const titleId = useId();
   const away = isAway(a);
   const urgent = a.level === "URGENT" && !away;
@@ -146,7 +153,7 @@ function AlertCard({ alert: a, isNew, clock, onPutAway }: { alert: HealthAlert; 
       <p className="alert-when">{alertWhen(a, clock)}</p>
       {away ? (
         <>
-          <p className="alert-away">{awayText(a, ALERT_FEEDBACK_LABELS)}</p>
+          <p className="alert-away">{awayText(a, ALERT_FEEDBACK_LABELS, ILLNESS_FEEDBACK_LABELS)}</p>
           <details className="alert-details">
             <summary>What it said</summary>
             {details}
@@ -157,7 +164,9 @@ function AlertCard({ alert: a, isNew, clock, onPutAway }: { alert: HealthAlert; 
           {details}
           <div className="alert-actions">
             <Menu label={`Put away: ${a.title}`} buttonClass="btn btn-ghost alert-put-away" trigger={<>Put away</>} items={[
-              ...FEEDBACK.map(([id, label]) => ({ label, onSelect: () => onPutAway(id) })),
+              ...(isAboutIllness(a)
+                ? ILLNESS_FEEDBACK.map(([id, label]) => ({ label, onSelect: () => onPutAway(undefined, id) }))
+                : FEEDBACK.map(([id, label]) => ({ label, onSelect: () => onPutAway(id) }))),
               { label: "Put it away without saying", onSelect: () => onPutAway() },
             ]} />
           </div>
@@ -225,7 +234,14 @@ function Stepper({ name, label, help, value, onChange }: { name: AlertNumber; la
 }
 
 /** The person's alert settings, saved together (Settings › Reminders, alerts and sharing). */
-export function AlertSettingsForm({ initial, onSaved }: { initial: AlertSettings; onSaved: () => void }) {
+export function AlertSettingsForm({ initial, tuning = [], onSaved, onTuningReset }: {
+  initial: AlertSettings;
+  /** What the person's answers have tuned (HealthAlerts.tuning). */
+  tuning?: AlertTuning[];
+  onSaved: () => void;
+  /** After a reset, with the alerts as they now are. */
+  onTuningReset?: (alerts: HealthAlerts) => void;
+}) {
   const [saved, setSaved] = useState(initial);
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -234,7 +250,8 @@ export function AlertSettingsForm({ initial, onSaved }: { initial: AlertSettings
   const save = async () => {
     setBusy(true);
     try {
-      const next = await api.saveAlertSettings(clampAlertSettings(s));
+      // The emergency alarm is the phone's to set: left out, the server keeps what the phone said.
+      const next = await api.saveAlertSettings({ ...clampAlertSettings(s), emergencyAlarm: undefined });
       setSaved(next);
       setS(next);
       toast("Saved");
@@ -259,8 +276,19 @@ export function AlertSettingsForm({ initial, onSaved }: { initial: AlertSettings
             <Stepper name="lowOxygen" label="Low blood oxygen" value={s.lowOxygen} onChange={(lowOxygen) => set({ lowOxygen })}
               help={`When readings stay at or below this (${range("lowOxygen")}).`} />
             <Toggle label="Signs of getting ill" help="Resting heart rate, HRV, temperature and breathing together, against your own usual." checked={s.illness} onChange={(illness) => set({ illness })} />
+            {s.illness && (
+              <IllnessTuning sensitivity={sensitivityOf(s)} onSensitivity={(illnessSensitivity) => set({ illnessSensitivity })} tuning={tuning} onReset={onTuningReset} />
+            )}
             <Toggle label="Heart rhythm" help="From a chest strap's beat-to-beat timing. A ring or watch can't tell." checked={s.rhythm} onChange={(rhythm) => set({ rhythm })} />
             <Toggle label="Tell me by notification" help="On your phone, and in your browser if its notifications are on. Off, they still show here and on Today." checked={s.notify} onChange={(notify) => set({ notify })} />
+            <div className="alert-extra" role="group" aria-labelledby="alert-extra-title">
+              <h3 id="alert-extra-title" className="field-label">More to watch for</h3>
+              <p className="field-help">Each is off until you turn it on. They're a heads-up from your devices and readings, never a diagnosis.</p>
+              {EXTRA_ALERTS.map((x) => (
+                <Toggle key={x.key} label={x.label} help={x.help} checked={extrasOf(s)[x.key]} onChange={(on) => set({ extra: { ...extrasOf(s), [x.key]: on } })} />
+              ))}
+            </div>
+            <EmergencyAlarmNote armed={s.emergencyAlarm ?? true} />
           </>
         )}
         <div className="button-row">
@@ -269,5 +297,55 @@ export function AlertSettingsForm({ initial, onSaved }: { initial: AlertSettings
         </div>
       </div>
     </>
+  );
+}
+
+/** The emergency alarm lives on the phone: where it stands, and that a browser can't be relied on to sound one. */
+function EmergencyAlarmNote({ armed }: { armed: boolean }) {
+  return (
+    <p className="alert-alarm-note" role="note">
+      <Siren size={18} aria-hidden="true" />
+      <span>
+        <strong>Emergency alarm: {armed ? "on" : "off"} on your phone.</strong>{" "}
+        For an alert that could need care now, the phone app sounds a loud alarm, even on silent, until you've seen it. Test it, or turn it off for a while,
+        in the phone app's Health alerts. A browser can't be relied on to do that: while this page is open, it shows the alert at the top with a short sound.
+      </span>
+    </p>
+  );
+}
+
+/** How readily the signs of getting ill raise an alert, and what the person's answers have tuned, with Reset (at once, not with Save). */
+function IllnessTuning({ sensitivity, onSensitivity, tuning, onReset }: {
+  sensitivity: IllnessSensitivity;
+  onSensitivity: (s: IllnessSensitivity) => void;
+  tuning: AlertTuning[];
+  onReset?: (alerts: HealthAlerts) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const reset = async () => {
+    setBusy(true);
+    try {
+      const next = await api.resetAlertTuning();
+      toast("Back to how it started");
+      onReset?.(next);
+    } catch (e) { errorToast(e); }
+    setBusy(false);
+  };
+  return (
+    <div className="field alert-sensitivity">
+      <span className="field-label">How soon to tell you</span>
+      <Segmented label="How soon to tell you about signs of getting ill" value={sensitivity} onChange={onSensitivity}
+        options={ILLNESS_SENSITIVITIES.map((v) => ({ value: v, label: ILLNESS_SENSITIVITY[v].label }))} />
+      <span className="field-help">{ILLNESS_SENSITIVITY[sensitivity].help}</span>
+      {tuning.length > 0 && (
+        <div className="alert-tuned">
+          <Sparkles size={16} aria-hidden="true" />
+          <ul aria-label="Tuned to you">
+            {tuning.map((t) => <li key={t.sign}>{t.text}</li>)}
+          </ul>
+          <Button variant="ghost" busy={busy} onClick={reset}>Reset</Button>
+        </div>
+      )}
+    </div>
   );
 }

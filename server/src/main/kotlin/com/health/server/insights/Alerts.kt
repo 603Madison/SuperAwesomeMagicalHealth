@@ -9,6 +9,7 @@ import com.health.api.AppPage
 import com.health.api.CyclePhase
 import com.health.api.HealthAlert
 import com.health.api.HealthAlerts
+import com.health.api.IllnessFeedback
 import com.health.api.Insight
 import com.health.api.Metric
 import com.health.api.Module
@@ -47,12 +48,44 @@ class AlertService(private val services: Services) : FeatureHooks {
     private val db get() = services.db
     private val clock get() = services.clock
 
-    suspend fun settings(userId: String): AlertSettings = services.userSettings.get(userId, KEY, AlertSettings.serializer()) ?: AlertSettings()
+    /** The person's settings, with the illness sensitivity and the alerts that start off always filled in. */
+    suspend fun settings(userId: String): AlertSettings =
+        (services.userSettings.get(userId, KEY, AlertSettings.serializer()) ?: AlertSettings()).let { it.copy(illnessSensitivity = it.sensitivity, extra = it.extras, emergencyAlarm = it.alarmArmed) }
 
+    /** Saves [input], kept within its limits; without a sensitivity or [AlertSettings.extra] (an older app), the saved ones stay. */
     suspend fun putSettings(userId: String, input: AlertSettings): AlertSettings {
-        val saved = services.userSettings.put(userId, KEY, input.clamped(), AlertSettings.serializer())
+        val before = settings(userId)
+        val sensitivity = input.illnessSensitivity ?: before.sensitivity
+        val extra = input.extra ?: before.extras
+        val alarm = input.emergencyAlarm ?: before.alarmArmed
+        val saved = services.userSettings.put(userId, KEY, input.clamped().copy(illnessSensitivity = sensitivity, extra = extra, emergencyAlarm = alarm), AlertSettings.serializer())
         checked.remove(userId)
         return saved
+    }
+
+    /** What the person's answers have taught the illness check (sealed, theirs alone). */
+    suspend fun tuning(userId: String): AlertRules.IllnessTuning =
+        services.userSettings.get(userId, TUNING_KEY, AlertRules.IllnessTuning.serializer()) ?: AlertRules.IllnessTuning()
+
+    /** Puts every sign back as it started. */
+    suspend fun resetTuning(userId: String) {
+        services.userSettings.delete(userId, TUNING_KEY)
+        checked.remove(userId)
+    }
+
+    /**
+     * When the person's hormone therapy last changed (a dose, a schedule, or one started), not in
+     * the future; null without the Hormones feature or any change.
+     */
+    private suspend fun hormoneChange(userId: String, profile: Profile, now: Long): Long? {
+        if (Module.HORMONES !in profile.modules) return null
+        return try {
+            services.hormones.changes(userId).map { it.at }.filter { it <= now }.maxOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** Looks at the latest readings, keeps what's worth a heads-up, and returns the alerts that are new or more serious. */
@@ -65,9 +98,26 @@ class AlertService(private val services: Services) : FeatureHooks {
         val zone = services.profiles.days(userId)
         val profile = services.profiles.get(userId)
         val records = services.records
+        val x = settings.extras
+        // The alerts that start off read only what they need, once turned on.
         val samples = records.samples(userId, now - LOOKBACK_MS - HOUR, now + MINUTE, listOf(Metric.HEART_RATE, Metric.STEPS, Metric.IRREGULAR_RHYTHM)) +
-            records.samples(userId, now - 8 * DAY, now + MINUTE, listOf(Metric.SPO2))
+            records.samples(userId, now - 8 * DAY, now + MINUTE, listOf(Metric.SPO2)) +
+            (if (x.fever || x.infection) records.samples(userId, now - LOOKBACK_MS - 29 * DAY, now + MINUTE, listOf(Metric.SKIN_TEMPERATURE)) else emptyList()) +
+            (if (x.fever || x.infection || x.fastBreathing || x.glucose) records.samples(userId, now - LOOKBACK_MS - HOUR, now + MINUTE, listOf(Metric.RESPIRATORY_RATE)) else emptyList()) +
+            (if (x.weightGain) records.samples(userId, now - 9 * DAY, now + MINUTE, listOf(Metric.WEIGHT)) else emptyList())
         val today = zone.today(now)
+        val vitals = services.tracking.vitals
+        val dizzy = if (x.bloodPressure && Module.SYMPTOMS in profile.modules) {
+            try {
+                services.tracking.symptoms.entries(userId, today.minusDays(2), today).filter { e -> DIZZY.any { it in e.symptom.lowercase() } }.map { it.at }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
         val luteal = Module.CYCLE in profile.modules && try {
             services.modules.cycle.today(userId, today).phase == CyclePhase.LUTEAL
         } catch (e: CancellationException) {
@@ -86,6 +136,13 @@ class AlertService(private val services: Services) : FeatureHooks {
             settings = settings,
             zone = zone,
             lookbackMs = LOOKBACK_MS,
+            tuning = if (settings.illness) tuning(userId) else AlertRules.IllnessTuning(),
+            hormoneChangeAt = if (settings.illness) hormoneChange(userId, profile, now) else null,
+            bloodPressure = if (x.bloodPressure) vitals.bloodPressure(userId, now - LOOKBACK_MS, now + MINUTE) else emptyList(),
+            glucose = if (x.glucose) vitals.glucose(userId, now - LOOKBACK_MS, now + MINUTE) else emptyList(),
+            dizzy = dizzy,
+            units = profile.units,
+            glucoseUnit = profile.vitalsTargets.glucoseUnit,
         )
         return AlertRules.detect(input).mapNotNull { keep(userId, it, now) }
     }
@@ -116,7 +173,7 @@ class AlertService(private val services: Services) : FeatureHooks {
     private suspend fun keep(userId: String, c: AlertRules.Candidate, now: Long): HealthAlert? {
         val old = stored(userId, "key = ?", c.key).firstOrNull()?.let { s -> open(userId, s)?.let { s to it } }
         if (old == null) {
-            val alert = HealthAlert(Random.id(), c.kind, c.level, c.title, c.body, c.advice, c.evidence, c.start, c.end, c.devices, now)
+            val alert = HealthAlert(Random.id(), c.kind, c.level, c.title, c.body, c.advice, c.evidence, c.start, c.end, c.devices, now, signs = c.signs)
             val inserted = db.tx {
                 update(
                     "INSERT OR IGNORE INTO health_alerts (id, user_id, key, kind, level, start_at, created_at, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -132,6 +189,7 @@ class AlertService(private val services: Services) : FeatureHooks {
         val now2 = was.copy(
             level = level, title = c.title, body = c.body, advice = c.advice, evidence = c.evidence, start = c.start, end = c.end, devices = c.devices,
             seenAt = if (worse) null else was.seenAt, dismissedAt = if (worse) null else was.dismissedAt, feedback = if (worse) null else was.feedback,
+            signs = c.signs, illnessFeedback = if (worse) null else was.illnessFeedback,
         )
         if (now2 == was) return null
         db.tx {
@@ -151,7 +209,7 @@ class AlertService(private val services: Services) : FeatureHooks {
         val settings = settings(userId)
         val since = clock() - days.coerceIn(1, 400) * DAY
         val alerts = stored(userId, "created_at >= ?", since).mapNotNull { open(userId, it) }
-        return HealthAlerts(alerts, settings, watching(userId, settings), LIMITS, checked[userId])
+        return HealthAlerts(alerts, settings, watching(userId, settings), LIMITS, checked[userId], AlertRules.tuned(tuning(userId)))
     }
 
     /** Not put away, from the last day and a half: for Today. */
@@ -168,8 +226,8 @@ class AlertService(private val services: Services) : FeatureHooks {
             title = a.title,
             body = a.body.substringBefore(". ").let { if (it.endsWith(".")) it else "$it." },
             icon = when (a.kind) {
-                com.health.api.AlertKind.LOW_OXYGEN, com.health.api.AlertKind.OXYGEN_DIPS -> "wind"
-                com.health.api.AlertKind.GETTING_SICK -> "thermometer"
+                com.health.api.AlertKind.LOW_OXYGEN, com.health.api.AlertKind.OXYGEN_DIPS, com.health.api.AlertKind.FAST_BREATHING -> "wind"
+                com.health.api.AlertKind.GETTING_SICK, com.health.api.AlertKind.POSSIBLE_FEVER, com.health.api.AlertKind.INFECTION_SIGNS -> "thermometer"
                 else -> "heart-pulse"
             },
             link = AppPage.ALERTS,
@@ -185,10 +243,25 @@ class AlertService(private val services: Services) : FeatureHooks {
         if (id != null && changed == 0) throw ApiError.notFound("No such alert")
     }
 
-    suspend fun dismiss(userId: String, id: String, feedback: AlertFeedback?): HealthAlert {
+    /**
+     * Puts an alert away with what the person said. On an alert about getting ill, "I felt fine"
+     * and "I was getting sick" tune the signs behind it ([AlertRules.learn]), once per answer.
+     */
+    suspend fun dismiss(userId: String, id: String, feedback: AlertFeedback?, illness: IllnessFeedback? = null): HealthAlert {
         val row = stored(userId, "id = ?", id).firstOrNull() ?: throw ApiError.notFound("No such alert")
         val now = clock()
-        val alert = (open(userId, row) ?: throw ApiError.notFound("No such alert")).copy(feedback = feedback, dismissedAt = now, seenAt = row.seenAt ?: now)
+        val was = open(userId, row) ?: throw ApiError.notFound("No such alert")
+        val answer = illness?.takeIf { was.aboutIllness }
+        val alert = was.copy(feedback = feedback, illnessFeedback = answer, dismissedAt = now, seenAt = row.seenAt ?: now)
+        if (answer != null && answer != was.illnessFeedback) {
+            val before = tuning(userId)
+            val after = AlertRules.learn(before, AlertRules.signsOf(was), answer)
+            if (after != before) {
+                if (after.signs.isEmpty()) services.userSettings.delete(userId, TUNING_KEY)
+                else services.userSettings.put(userId, TUNING_KEY, after, AlertRules.IllnessTuning.serializer())
+                checked.remove(userId)
+            }
+        }
         db.tx { update("UPDATE health_alerts SET dismissed_at = ?, seen_at = ?, data = ? WHERE id = ? AND user_id = ?", now, alert.seenAt, seal(userId, alert), id, userId) }
         return alert
     }
@@ -229,7 +302,42 @@ class AlertService(private val services: Services) : FeatureHooks {
                 },
                 settings.illness && nights >= AlertRules.BASELINE_MIN,
             ),
-        )
+        ) + extraWatching(userId, settings, refs, from(Metric.HEART_RATE), oxygen)
+    }
+
+    /**
+     * Each alert that starts off, with what it watches for (its thresholds, plainly) whether it's on
+     * or not, and where it's on, what it reads from or still needs.
+     */
+    private suspend fun extraWatching(userId: String, settings: AlertSettings, refs: Map<String, DeviceRef>, heart: List<String>, oxygen: List<String>): List<AlertWatch> {
+        val x = settings.extras
+        if (com.health.api.ExtraAlert.entries.none { x.on(it) }) return com.health.api.ExtraAlert.entries.map { AlertWatch(it.label, "Turned off. ${it.help}", false) }
+        val now = clock()
+        val recent = services.records.samples(userId, now - 30 * DAY, now + MINUTE, listOf(Metric.SKIN_TEMPERATURE, Metric.RESPIRATORY_RATE, Metric.WEIGHT))
+        fun from(metric: Metric, scale: Boolean = false) =
+            recent.filter { it.metric == metric && (!scale || !it.manual) }.map { refs[it.deviceId]?.name ?: it.deviceName }.distinct()
+        val skin = from(Metric.SKIN_TEMPERATURE)
+        val breathing = from(Metric.RESPIRATORY_RATE)
+        val scale = from(Metric.WEIGHT, scale = true)
+        val bp = if (x.bloodPressure) services.tracking.vitals.bloodPressure(userId, now - 30 * DAY, now + MINUTE).isNotEmpty() else false
+        val glucose = if (x.glucose) services.tracking.vitals.glucose(userId, now - 30 * DAY, now + MINUTE).isNotEmpty() else false
+        fun list(names: List<String>) = "From ${names.joinToString(", ")}."
+        return com.health.api.ExtraAlert.entries.map { a ->
+            val (has, source) = when (a) {
+                com.health.api.ExtraAlert.FEVER -> skin.isNotEmpty() to (if (skin.isEmpty()) "Needs a ring or watch that measures skin temperature." else list(skin))
+                com.health.api.ExtraAlert.INFECTION -> (skin.isNotEmpty() && heart.isNotEmpty()) to
+                    (if (skin.isEmpty() || heart.isEmpty()) "Needs a ring or watch that measures skin temperature and heart rate, and breathing." else list((skin + heart + breathing).distinct()))
+                com.health.api.ExtraAlert.FAST_BREATHING -> breathing.isNotEmpty() to (if (breathing.isEmpty()) "Needs a device that measures breathing rate." else list(breathing))
+                com.health.api.ExtraAlert.OXYGEN_AT_REST -> oxygen.isNotEmpty() to (if (oxygen.isEmpty()) "Needs a device that measures blood oxygen." else list(oxygen))
+                com.health.api.ExtraAlert.BLOOD_PRESSURE -> bp to (if (bp) "From your blood pressure readings." else "Needs blood pressure readings, from a monitor or entered in Vitals.")
+                com.health.api.ExtraAlert.GLUCOSE -> glucose to (if (glucose) "From your glucose readings." else "Needs glucose readings, from a meter or sensor or entered in Vitals.")
+                com.health.api.ExtraAlert.WEIGHT_GAIN -> scale.isNotEmpty() to (if (scale.isEmpty()) "Needs a scale that sends its weigh-ins." else list(scale))
+            }
+            when {
+                !x.on(a) -> AlertWatch(a.label, "Turned off. ${a.help}", false)
+                else -> AlertWatch(a.label, "$source ${a.help}", has)
+            }
+        }
     }
 
     // ---- Notifications and appointments ----
@@ -313,6 +421,12 @@ class AlertService(private val services: Services) : FeatureHooks {
 
     companion object {
         const val KEY = "alerts.settings"
+
+        /** What the person's answers taught the illness check ([AlertRules.IllnessTuning]): sealed, under their own key where they have one. */
+        const val TUNING_KEY = "alerts.tuning"
+
+        /** Symptoms noted that count as dizziness or faintness, with a low blood pressure. */
+        private val DIZZY = listOf("dizz", "faint", "light-head", "lighthead", "light head", "vertigo")
         private const val MINUTE = 60_000L
         private const val HOUR = 60 * MINUTE
         private const val DAY = 24 * HOUR

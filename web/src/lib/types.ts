@@ -3331,7 +3331,35 @@ export interface DataPathChange {
 export type AlertLevel = "URGENT" | "DOCTOR" | "WATCH";
 
 export type AlertKind =
-  | "HIGH_HEART_RATE" | "LOW_HEART_RATE" | "IRREGULAR_RHYTHM" | "LOW_OXYGEN" | "OXYGEN_DIPS" | "GETTING_SICK" | "RESTING_HEART_RISE";
+  | "HIGH_HEART_RATE" | "LOW_HEART_RATE" | "IRREGULAR_RHYTHM" | "LOW_OXYGEN" | "OXYGEN_DIPS" | "GETTING_SICK" | "RESTING_HEART_RISE"
+  // Each of these is off until the person turns it on (ExtraAlerts).
+  | "POSSIBLE_FEVER" | "INFECTION_SIGNS" | "FAST_BREATHING" | "HIGH_BLOOD_PRESSURE" | "LOW_BLOOD_PRESSURE" | "LOW_GLUCOSE" | "HIGH_GLUCOSE" | "WEIGHT_GAIN";
+
+/** The alerts that are off until the person turns them on (AlertSettings.extra). */
+export interface ExtraAlerts {
+  fever: boolean;
+  infection: boolean;
+  fastBreathing: boolean;
+  oxygenAtRest: boolean;
+  bloodPressure: boolean;
+  glucose: boolean;
+  weightGain: boolean;
+}
+
+/** Each one's name and what it watches for (ExtraAlert.label and .help), in the server's order. */
+export const EXTRA_ALERTS: { key: keyof ExtraAlerts; label: string; help: string }[] = [
+  {
+    key: "fever", label: "Possible fever",
+    help: "When your skin temperature stays 1 °C (1.8 °F) above your usual for that time of day for 2 hours, or 0.6 °C (1.1 °F) with your resting heart rate and breathing up. " +
+      "A ring or watch can't measure a fever itself, so it asks you to check with a thermometer.",
+  },
+  { key: "infection", label: "Signs that can come with a serious infection", help: "When a raised skin temperature comes with a resting heart rate of 100 or more and 22 or more breaths a minute, in the same hours." },
+  { key: "fastBreathing", label: "Fast breathing at rest", help: "When you take 24 or more breaths a minute, asleep or at rest, for half an hour or more, and more than you usually do." },
+  { key: "oxygenAtRest", label: "Low blood oxygen at rest", help: "When three readings within an hour, awake and still, are 92% or under. 88% or under could need care now." },
+  { key: "bloodPressure", label: "Blood pressure out of range", help: "180/120 or higher, or under 90/60 with dizziness noted or a fast heart rate." },
+  { key: "glucose", label: "Blood glucose out of range", help: "Under 3.9 mmol/L (70 mg/dL), and under 3.0 (54) could need care now; over 16.7 (300), or over 13.9 (250) twice." },
+  { key: "weightGain", label: "Quick weight gain", help: "1 kg (2 lb) in a day, or 2 kg (5 lb) in a week, from a scale's weigh-ins (not ones entered by hand)." },
+];
 
 /** What the person said about an alert when putting it away. */
 export type AlertFeedback = "ACTIVE" | "EXPECTED" | "DEVICE" | "DOCTOR" | "OTHER";
@@ -3344,6 +3372,40 @@ export const ALERT_FEEDBACK_LABELS: Record<AlertFeedback, string> = {
   DOCTOR: "I'm getting it checked",
   OTHER: "Something else",
 };
+
+/** What the person said about an alert on getting ill (GETTING_SICK, RESTING_HEART_RISE); the first two tune the check. */
+export type IllnessFeedback = "FELT_FINE" | "GETTING_SICK" | "SOMETHING_ELSE";
+
+/** Each answer's words (IllnessFeedback.label), in the server's order. */
+export const ILLNESS_FEEDBACK_LABELS: Record<IllnessFeedback, string> = {
+  FELT_FINE: "I felt fine",
+  GETTING_SICK: "I was getting sick",
+  SOMETHING_ELSE: "Something else explains it (alcohol, workout, stress…)",
+};
+
+/** The four signs of getting ill. */
+export type IllnessSign = "RESTING_HEART_RATE" | "HRV" | "TEMPERATURE" | "BREATHING";
+
+/** How readily the signs of getting ill raise an alert: 3 of 4 signs, 2 of 4 (the default), or 2 of 4 at lower thresholds. */
+export type IllnessSensitivity = "FEWER" | "BALANCED" | "EARLIER";
+
+/** Each sensitivity's words (IllnessSensitivity.label and .help), in the server's order. */
+export const ILLNESS_SENSITIVITY: Record<IllnessSensitivity, { label: string; help: string }> = {
+  FEWER: { label: "Fewer alerts", help: "Only when three of the four signs show together." },
+  BALANCED: { label: "Balanced", help: "When two of the four signs show together." },
+  EARLIER: { label: "Earlier", help: "When two signs show, even a little smaller. More heads-ups, and more that turn out to be nothing." },
+};
+
+/** One sign the person's answers have tuned (HealthAlerts.tuning). */
+export interface AlertTuning {
+  sign: IllnessSign;
+  /** Its thresholds times this: 1.1–1.5. */
+  factor: number;
+  feltFine: number;
+  gettingSick?: number;
+  /** "Tuned to you: temperature counts a little less (3 alerts you said you felt fine)". */
+  text: string;
+}
 
 /** One reading behind an alert: "Highest" · "146 bpm". */
 export interface AlertReading {
@@ -3369,6 +3431,10 @@ export interface HealthAlert {
   seenAt?: number;
   dismissedAt?: number;
   feedback?: AlertFeedback;
+  /** The signs behind an alert on getting ill. */
+  signs?: IllnessSign[];
+  /** What the person said about an alert on getting ill. */
+  illnessFeedback?: IllnessFeedback;
 }
 
 /** Each person's alert settings (PUT /api/alerts/settings); the server keeps the numbers within ALERT_LIMITS. */
@@ -3386,6 +3452,12 @@ export interface AlertSettings {
   rhythm: boolean;
   /** Tell the person by notification (the phone, and the browser if it's set up). */
   notify: boolean;
+  /** How readily the signs of getting ill raise an alert (the server always sends it). */
+  illnessSensitivity?: IllnessSensitivity;
+  /** The alerts that are off until turned on (the server always sends it). */
+  extra?: ExtraAlerts;
+  /** Whether the phone's emergency alarm is armed, as the phone last said (it lives on the phone). */
+  emergencyAlarm?: boolean;
 }
 
 /** What the alerts can watch with the person's devices: "Heart rhythm" · "Needs a chest strap…". */
@@ -3404,11 +3476,14 @@ export interface HealthAlerts {
   /** What they can and can't do, plainly. */
   limits: string;
   checkedAt?: number;
+  /** The signs the person's answers have tuned (none: each as it started). */
+  tuning?: AlertTuning[];
 }
 
-/** Putting an alert away, with what the person said about it (POST /api/alerts/{id}/dismiss). */
+/** Putting an alert away, with what the person said about it (POST /api/alerts/{id}/dismiss): feedback, or illness for one on getting ill. */
 export interface AlertDismiss {
   feedback?: AlertFeedback;
+  illness?: IllnessFeedback;
 }
 
 // ---------------------------------------------------------------- Today's feed (Timeline.kt)

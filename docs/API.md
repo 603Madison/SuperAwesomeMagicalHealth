@@ -604,10 +604,11 @@ the choices.
 
 | | |
 |---|---|
-| `GET /api/alerts?days=30` | `HealthAlerts`: the last 1–400 days' `HealthAlert`s, newest first (after a fresh look at the readings), the person's `AlertSettings`, what it's `watching` (`AlertWatch`: what, how, and whether it can), and `limits`, what alerts can and can't do. Never shared |
-| `PUT /api/alerts/settings` | `AlertSettings` → `AlertSettings`, kept within its limits (high heart rate 100–180 bpm, low 30–60 bpm, low blood oxygen 85–94%) |
+| `GET /api/alerts?days=30` | `HealthAlerts`: the last 1–400 days' `HealthAlert`s, newest first (after a fresh look at the readings), the person's `AlertSettings`, what it's `watching` (`AlertWatch`: what, how, and whether it can), `limits`, what alerts can and can't do, and `tuning` (`AlertTuning`s: what the person's answers have tuned, below). Never shared |
+| `PUT /api/alerts/settings` | `AlertSettings` → `AlertSettings`, kept within its limits (high heart rate 100–180 bpm, low 30–60 bpm, low blood oxygen 85–94%). Without `illnessSensitivity` (an older app), the saved one stays; the answer always has it |
 | `POST /api/alerts/seen` · `POST /api/alerts/{id}/seen` | Marks every alert, or one, seen |
-| `POST /api/alerts/{id}/dismiss` | `AlertDismiss` (`{feedback}`, an `AlertFeedback` or none) → `HealthAlert`: put away, with why. It stays in the list |
+| `POST /api/alerts/{id}/dismiss` | `AlertDismiss` (`{feedback, illness}`: an `AlertFeedback`, or for an alert on getting ill an `IllnessFeedback`, or none) → `HealthAlert`: put away, with why. It stays in the list |
+| `DELETE /api/alerts/tuning` | Lets go of what the person's answers taught the illness check: every sign back as it started. → `HealthAlerts` |
 
 The server watches what the devices send for a heart rate that stays high at rest or low while
 awake, an irregular rhythm from a chest strap (`IRREGULAR_RHYTHM`, the share of a five-minute
@@ -623,6 +624,74 @@ Today's `/api/day` puts the active ones (not put away, from the last day and a h
 becomes more serious, goes out once by notification (with `AlertSettings.notify`; it opens
 `/alerts`) and to webhooks subscribed to `HEALTH_ALERT` (its level only, unless the hook includes
 details). Appointments suggest asking about urgent and doctor's-look alerts not explained away.
+
+### Signs of getting ill
+
+`GETTING_SICK` compares last night's resting heart rate, HRV, temperature and breathing with the
+four weeks before (the median, and how far values usually stray: 1.4826 × the median absolute
+deviation, the "spread"; at least 7 nights). A sign counts when it's past both its floor and a
+number of spreads; `RESTING_HEART_RISE` is the resting heart rate up three days running.
+`AlertSettings.illnessSensitivity` (`IllnessSensitivity`) sets how readily:
+
+| | Signs together | Resting heart rate up | HRV down | Temperature up | Breathing up | Spreads | Resting rise, 3 days |
+|---|---|---|---|---|---|---|---|
+| `FEWER` ("Fewer alerts") | 3 of 4 | 3 bpm | 15% | 0.3 °C | 1.0 a minute | 2 | 12 bpm |
+| `BALANCED` (the default, as before) | 2 of 4 | 3 bpm | 15% | 0.3 °C | 1.0 a minute | 2 | 10 bpm |
+| `EARLIER` ("Earlier") | 2 of 4 | 2.5 bpm | 12% | 0.25 °C | 0.8 a minute | 1.75 | 8 bpm |
+
+(Each sign is past the larger of its floor and that many spreads; HRV's spread is taken as a share
+of its median.) In the second half of a cycle, a warmer, faster heart counts only with HRV or
+breathing too.
+
+**What the person says.** An alert on getting ill (`HealthAlert.aboutIllness`: `GETTING_SICK` and
+`RESTING_HEART_RISE`) keeps the signs behind it (`signs`, `IllnessSign`s) and is put away with
+`AlertDismiss.illness` (kept as `illnessFeedback`, apart from `feedback` so an older app still reads
+the list): `FELT_FINE` "I felt fine", `GETTING_SICK` "I was getting sick" or `SOMETHING_ELSE`
+"Something else explains it (alcohol, workout, stress…)". Per sign, per person:
+
+- "I felt fine" is counted for each sign behind the alert; from the second time, each raises that
+  sign's floor and spreads (and, for resting heart rate, the three-day rise) by 0.1 × the default,
+  up to 1.5 ×.
+- "I was getting sick" takes each of its signs a step (0.1) back toward the default; back there,
+  the sign's counts are let go.
+- "Something else explains it" changes nothing; neither does the same answer given twice.
+
+`HealthAlerts.tuning` lists each sign that's tuned (`AlertTuning`: `sign`, `factor` 1.1–1.5,
+`feltFine`, `gettingSick`, and `text`, "Tuned to you: temperature counts a little less (3 alerts
+you said you felt fine)"); `DELETE /api/alerts/tuning` resets them all. It's kept sealed in the
+person's own settings (`alerts.tuning`, under their own key where they have one).
+
+**Hormone therapy.** With Hormone therapy on, for 14 days after a change to it (a dose or schedule
+change, or a hormone medication started: `DoseChange.at`, not one still to come), the illness check
+needs one more sign (3 of 4, or all 4 with fewer alerts), the resting rise also needs HRV,
+temperature or breathing past the usual on the latest night, and both say "Your body's still
+adjusting to a recent change in your hormone therapy, so your usual may shift."
+
+### Alerts that start off
+
+`AlertSettings.extra` (`ExtraAlerts`) holds a switch for each of these, all off until the person
+turns them on (saved without `extra`, by an older app, what was saved stays). Each is listed in
+`watching` with what it watches for, on or not ("Turned off. …" while off, then what it reads from
+or still needs). `ExtraAlert` has each one's name and words; `insights/ExtraRules.kt` has the
+cut-offs with their sources.
+
+| Switch (`ExtraAlerts`) | `AlertKind` | When | Level |
+|---|---|---|---|
+| `fever` | `POSSIBLE_FEVER` | Skin temperature (`SKIN_TEMPERATURE`) 1.0 °C over the person's usual for that time of day (the median within an hour of it on at least 7 of the four weeks before) for 2 hours, or 0.6 °C with last night's resting heart rate and breathing both past the usual; or the night's own deviation (`TEMPERATURE_DEVIATION`) at the same lines. Not during a workout or the hour after; in the luteal phase, only with HRV or breathing too. Says "Check with a thermometer": a thermometer's 38 °C / 100.4 °F is a fever (NHS, CDC), 39.4 °C / 103 °F or red-flag symptoms mean emergency services (MedlinePlus, NHS) | `WATCH` |
+| `infection` | `INFECTION_SIGNS` | A 0.6 °C skin temperature rise (or the night's deviation) with a heart rate at rest of 100 or more and 22 or more breaths a minute in the same hours (Sepsis-3 qSOFA breathing; SIRS and NICE NG51 heart rate). Says doctors check for sepsis when they see these together; never names it | `URGENT` |
+| `fastBreathing` | `FAST_BREATHING` | 24 or more breaths a minute (and past the usual by the larger of 3 or two spreads), asleep or at rest, for 30 minutes, or a night's average (NHS 12–20 normal; NEWS2; NICE NG51) | `DOCTOR` |
+| `oxygenAtRest` | `LOW_OXYGEN` | Three readings of 92% or under within an hour, awake and at rest (readings outside 70–100% left out, as at night); 88% or under: urgent (NHS pulse oximetry; BTS). One alert where the awake rule sees the same readings | `DOCTOR` / `URGENT` |
+| `bloodPressure` | `HIGH_BLOOD_PRESSURE`, `LOW_BLOOD_PRESSURE` | 180 systolic or 120 diastolic or higher (AHA hypertensive crisis), re-check after 5 minutes; under 90/60 (NHS) with dizziness or faintness noted in Symptoms within 3 hours, or a heart rate of 100 or more | `URGENT`; `DOCTOR` |
+| `glucose` | `LOW_GLUCOSE`, `HIGH_GLUCOSE` | Under 3.0 mmol/L (54 mg/dL): urgent; under 3.9 (70): treat now (ADA level 2 and 1, the 15-15 rule). Over 16.7 (300), or over 13.9 (250) twice: the care team; urgent with fast breathing recorded (ADA ketones; NHS DKA). In the person's unit (`VitalsTargets.glucoseUnit`) | `URGENT` / `DOCTOR` |
+| `weightGain` | `WEIGHT_GAIN` | 1 kg (2 lb) in a day or 2 kg (5 lb) in a week, from a scale (not entries typed in) (AHA heart failure self-check) | `WATCH` |
+
+Temperatures and weights are in the person's units (`Profile.units`). Every `URGENT` alert's
+`advice` starts with when to call emergency services: that's the emergency level
+(`AlertLevel.isEmergency`, `URGENT` alone), the only one the phone's emergency alarm sounds for.
+`AlertSettings.emergencyAlarm` mirrors whether the alarm is armed on the person's phone (it lives
+there: `reminders/EmergencyAlarm.kt`); on to start, and the web shows it but doesn't change it.
+While a tab is open, the web shows an unseen urgent alert at the top of every page, with a short
+sound the first time.
 
 ## Health modules
 

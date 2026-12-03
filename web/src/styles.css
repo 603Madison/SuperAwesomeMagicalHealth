@@ -1476,6 +1476,11 @@ input[type="range"] { width: 100%; accent-color: var(--primary); min-height: 28p
 .alert-settings .stepper { display: flex; align-items: center; gap: 6px; }
 .alert-settings .stepper input { width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper-unit { color: var(--muted); min-width: 30px; }
+.alert-sensitivity .tabs { flex-wrap: wrap; }
+.alert-tuned { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.alert-tuned > svg { flex: none; margin-top: 3px; color: var(--primary); }
+.alert-tuned ul { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.alert-tuned .btn { flex: none; }
 @media (max-width: 560px) {
   .alert-card { padding: 16px 16px 12px; }
   .alert-urgent { padding: 12px 14px; }
@@ -2054,5 +2059,25 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
   .standby-banner { margin: 16px auto 0; width: calc(100% - 36px); flex-wrap: wrap; }
   .standby-banner-btn { width: 100%; justify-content: center; }
 }
+
+/* An alert that could need care now, at the top of every page (components/UrgentAlert.tsx), in the danger colours. */
+.urgent-banner {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 18px;
+  margin: 20px auto 0; width: min(1116px, calc(100% - 64px)); box-sizing: border-box;
+  background: var(--danger-container); color: var(--on-danger-container);
+}
+.urgent-banner-icon { flex: none; margin-top: 2px; }
+.urgent-banner-text { flex: 1; min-width: 0; }
+.urgent-banner-title { margin: 0 0 4px; font-size: 1rem; font-weight: var(--w-bold); }
+.urgent-banner-text p { margin: 0; font-size: 0.92rem; }
+.urgent-banner-btn { flex: none; align-self: center; text-decoration: none; }
+.urgent-banner .icon-btn { color: inherit; }
+@media (max-width: 760px) {
+  .urgent-banner { margin: 16px auto 0; width: calc(100% - 36px); flex-wrap: wrap; }
+}
+.alert-extra { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid var(--outline); }
+.alert-extra h3 { margin: 6px 0 0; }
+.alert-alarm-note { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); font-size: 0.9rem; line-height: 1.45; }
+.alert-alarm-note svg { flex: none; margin-top: 2px; color: var(--primary); }
 
 /* Admin › Server › High availability. */
