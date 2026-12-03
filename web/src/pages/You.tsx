@@ -31,6 +31,7 @@ function deviceLine(d: Device): string {
 
 export function You() {
   const user = useSession((s) => s.user)!;
+  const version = useSession((s) => s.config?.version);
   const ai = useAiStatus();
   const devices = useLoad(() => api.devices().catch(() => null), []);
   const digest = useLoad(() => api.latestDigest().catch(() => null), []);
@@ -86,6 +87,7 @@ export function You() {
       <MenuGroup title={NAMES.settings}>
         {settings.map((p) => <MenuRow key={p.id} to={`/settings#${p.id}`} title={p.label} sub={p.sub} />)}
         {user.role === "ADMIN" && <MenuRow to="/admin" title="Admin" sub="Accounts and how people sign in" />}
+        <MenuRow to="/about" title={NAMES.about} sub={version ? `Version ${version} · open source` : "Open source"} />
       </MenuGroup>
 
       {received.length > 0 && (
