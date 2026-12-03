@@ -262,7 +262,7 @@ fun Route.deviceRoutes(services: Services) {
 
     post("/api/ingest") {
         val user = call.principal(services, allowUpload = true)?.user ?: throw ApiError.unauthorized()
-        call.respond(services.ingest.ingest(user.id, call.receive<IngestBatch>()))
+        call.respond(services.ingest.ingest(user.id, call.receiveBatch()))
     }
 
     post("/api/import/fit") {
@@ -286,6 +286,52 @@ fun Route.deviceRoutes(services: Services) {
         call.respond(result)
     }
 }
+
+/**
+ * A batch of device data: plain JSON, or gzipped JSON (`Content-Encoding: gzip`, docs/API.md
+ * "Sending device data"), which the phone sends where the server says it takes it (`features` in
+ * `/api/health`), as on a satellite link. Unpacked here only, a stream at a time, and never past
+ * [MAX_INGEST_UNPACKED]: a small body that would unpack to gigabytes is refused (413) when it gets
+ * there, not unpacked whole first. Any other encoding is refused (415).
+ */
+private suspend fun io.ktor.server.application.ApplicationCall.receiveBatch(): IngestBatch {
+    val encoding = request.headers[io.ktor.http.HttpHeaders.ContentEncoding]?.trim()?.lowercase()
+    if (encoding.isNullOrEmpty() || encoding == "identity") return receive<IngestBatch>()
+    if (encoding != "gzip") throw ApiError(io.ktor.http.HttpStatusCode.UnsupportedMediaType, "Send device data as JSON, or gzipped JSON")
+    val packed = receive<ByteArray>()
+    val json = try {
+        unpackGzip(packed, MAX_INGEST_UNPACKED)
+    } catch (e: java.io.IOException) {
+        throw ApiError.badRequest("That gzipped batch couldn't be unpacked")
+    } ?: throw io.ktor.server.plugins.PayloadTooLargeException(MAX_INGEST_UNPACKED)
+    return try {
+        com.health.api.ApiJson.decodeFromString(IngestBatch.serializer(), json)
+    } catch (e: kotlinx.serialization.SerializationException) {
+        throw ApiError.badRequest("That request isn't right: ${e.message?.substringBefore('\n')}")
+    } catch (e: IllegalArgumentException) {
+        throw ApiError.badRequest("That request isn't right")
+    }
+}
+
+/** [packed] gunzipped as UTF-8 text, or null when it would be more than [max] bytes. */
+internal fun unpackGzip(packed: ByteArray, max: Long): String? {
+    val out = java.io.ByteArrayOutputStream()
+    java.util.zip.GZIPInputStream(packed.inputStream()).use { input ->
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > max) return null
+            out.write(buffer, 0, n)
+        }
+    }
+    return out.toString(Charsets.UTF_8)
+}
+
+/** The most a gzipped batch may unpack to: what a plain one may be. */
+const val MAX_INGEST_UNPACKED = 32L * 1024 * 1024
 
 private const val DAY_MS = 24L * 3600 * 1000
 private const val MAX_FIT_BYTES = 25L * 1024 * 1024
