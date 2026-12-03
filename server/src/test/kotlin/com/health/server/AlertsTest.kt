@@ -2,6 +2,7 @@ package com.health.server
 
 import com.health.api.AlertKind
 import com.health.api.AlertLevel
+import com.health.api.isEmergency
 import com.health.api.AlertSettings
 import com.health.api.DeviceInfo
 import com.health.api.DeviceKind
@@ -306,6 +307,25 @@ class AlertsTest {
             assertEquals("FEWER", admin.putJson("/api/alerts/settings", """{"illnessSensitivity":"FEWER"}""").obj().str("illnessSensitivity"))
             assertEquals("FEWER", admin.putJson("/api/alerts/settings", """{"highHeartRate":130}""").obj().str("illnessSensitivity"))
             assertEquals("FEWER", admin.get("/api/alerts").obj()["settings"]!!.jsonObject.str("illnessSensitivity"))
+
+            // The alerts that start off: each listed with what it watches for, off; turned on, kept when an older app saves without them.
+            val off = admin.get("/api/alerts").obj()
+            assertEquals("false", off["settings"]!!.jsonObject["extra"]!!.jsonObject.str("fever"))
+            val feverRow = off["watching"]!!.jsonArray.map { it.jsonObject }.single { it.str("what") == "Possible fever" }
+            assertTrue(feverRow.str("how"), feverRow.str("how").startsWith("Turned off. When your skin temperature stays 1 °C (1.8 °F) above your usual"))
+            assertEquals(4 + com.health.api.ExtraAlert.entries.size, off["watching"]!!.jsonArray.size)
+            assertEquals("true", admin.putJson("/api/alerts/settings", """{"extra":{"fever":true,"weightGain":true}}""").obj()["extra"]!!.jsonObject.str("fever"))
+            val kept = admin.putJson("/api/alerts/settings", """{"highHeartRate":125}""").obj()["extra"]!!.jsonObject
+            assertEquals("true", kept.str("weightGain"))
+            assertEquals("false", kept.str("glucose"))
+            val on = admin.get("/api/alerts").obj()["watching"]!!.jsonArray.map { it.jsonObject }.single { it.str("what") == "Possible fever" }
+            assertTrue(on.str("how"), on.str("how").startsWith("Needs a ring or watch that measures skin temperature."))
+
+            // The phone's emergency alarm, mirrored: armed to start, and as the phone last said.
+            assertEquals("true", admin.get("/api/alerts").obj()["settings"]!!.jsonObject.str("emergencyAlarm"))
+            assertEquals("false", admin.putJson("/api/alerts/settings", """{"emergencyAlarm":false}""").obj().str("emergencyAlarm"))
+            assertEquals("false", admin.putJson("/api/alerts/settings", """{"highHeartRate":125}""").obj().str("emergencyAlarm"))
+            assertTrue(AlertLevel.URGENT.isEmergency && AlertLevel.entries.count { it.isEmergency } == 1 && AlertRules.EMERGENCY_LEVEL == AlertLevel.URGENT)
         }
     }
 

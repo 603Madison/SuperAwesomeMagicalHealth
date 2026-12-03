@@ -5,6 +5,11 @@ import com.health.api.AlertLevel
 import com.health.api.AlertReading
 import com.health.api.AlertSettings
 import com.health.api.AlertTuning
+import com.health.api.BloodPressure
+import com.health.api.ExtraAlert
+import com.health.api.GlucoseReading
+import com.health.api.GlucoseUnit
+import com.health.api.Units
 import com.health.api.IllnessFeedback
 import com.health.api.IllnessSensitivity
 import com.health.api.IllnessSign
@@ -48,7 +53,14 @@ object AlertRules {
     private const val HOUR = 60 * MINUTE
     private const val DAY = 24 * HOUR
 
-    const val EMERGENCY = "If you have chest pain or pressure, feel faint, are very short of breath, or your heart is racing and won't settle, call your local emergency number now."
+    /**
+     * The emergency level: [AlertLevel.URGENT] alone (`AlertLevel.isEmergency`), whose advice always
+     * starts with when to call emergency services. The phone's emergency alarm sounds for it and no
+     * other level.
+     */
+    val EMERGENCY_LEVEL = AlertLevel.URGENT
+
+    const val EMERGENCY ="If you have chest pain or pressure, feel faint, are very short of breath, or your heart is racing and won't settle, call your local emergency number now."
 
     data class Candidate(
         /** The same spell or night always has the same key, so it's one alert, brought up to date. */
@@ -85,6 +97,15 @@ object AlertRules {
         val tuning: IllnessTuning = IllnessTuning(),
         /** When the person's hormone therapy last changed (a dose or schedule, or one started), if they track it. */
         val hormoneChangeAt: Long? = null,
+        /** Blood pressure readings (monitors and entries) from the lookback, for [ExtraAlert.BLOOD_PRESSURE]. */
+        val bloodPressure: List<BloodPressure> = emptyList(),
+        /** Glucose readings from the lookback, for [ExtraAlert.GLUCOSE]. */
+        val glucose: List<GlucoseReading> = emptyList(),
+        /** When the person noted dizziness or faintness (Symptoms), around the lookback. */
+        val dizzy: List<Long> = emptyList(),
+        /** How the person reads temperatures and weights. */
+        val units: Units = Units.METRIC,
+        val glucoseUnit: GlucoseUnit = GlucoseUnit.MMOL_L,
     ) {
         /** Within [HORMONE_WINDOW_DAYS] of a change to the person's hormone therapy: the illness check asks for one more sign. */
         val hormonesAdjusting: Boolean get() = hormoneChangeAt != null && hormoneChangeAt <= now && now - hormoneChangeAt < HORMONE_WINDOW_DAYS * DAY
@@ -92,8 +113,20 @@ object AlertRules {
 
     fun detect(i: Input): List<Candidate> {
         if (!i.settings.enabled) return emptyList()
-        return highHeart(i) + lowHeart(i) + (if (i.settings.rhythm) rhythm(i) else emptyList()) + oxygen(i) +
-            (if (i.settings.illness) illness(i) + restingRise(i) else emptyList())
+        val x = i.settings.extras
+        // Low oxygen at rest extends the awake rule: where both see the same readings, it's one alert.
+        val atRest = if (x.oxygenAtRest) ExtraRules.oxygenAtRest(i) else emptyList()
+        val oxygen = oxygen(i).filterNot { o ->
+            o.kind == AlertKind.LOW_OXYGEN && atRest.any { r -> o.start <= (r.end ?: r.start) + 30 * MINUTE && (o.end ?: o.start) >= r.start - 30 * MINUTE }
+        } + atRest
+        return highHeart(i) + lowHeart(i) + (if (i.settings.rhythm) rhythm(i) else emptyList()) + oxygen +
+            (if (i.settings.illness) illness(i) + restingRise(i) else emptyList()) +
+            (if (x.fever) ExtraRules.fever(i) else emptyList()) +
+            (if (x.infection) ExtraRules.infection(i) else emptyList()) +
+            (if (x.fastBreathing) ExtraRules.fastBreathing(i) else emptyList()) +
+            (if (x.bloodPressure) ExtraRules.bloodPressure(i) else emptyList()) +
+            (if (x.glucose) ExtraRules.glucose(i) else emptyList()) +
+            (if (x.weightGain) ExtraRules.weightGain(i) else emptyList())
     }
 
     // ---- Spells ----
@@ -105,16 +138,22 @@ object AlertRules {
         val values get() = points.map { it.v }
     }
 
-    /** Runs of readings that pass [test], each within [GAP_MS] of the last, long enough to count. */
-    fun spells(points: List<Point>, test: (Double) -> Boolean): List<Spell> {
+    /** Runs of readings that pass [test], each within [gapMs] of the last, long enough ([sustainMs], [minReadings]) to count. */
+    fun spells(
+        points: List<Point>,
+        sustainMs: Long = SUSTAIN_MS,
+        gapMs: Long = GAP_MS,
+        minReadings: Int = MIN_READINGS,
+        test: (Double) -> Boolean,
+    ): List<Spell> {
         val out = mutableListOf<Spell>()
         var run = mutableListOf<Point>()
         fun close() {
-            if (run.size >= MIN_READINGS && run.last().t - run.first().t >= SUSTAIN_MS) out += Spell(run)
+            if (run.size >= minReadings && run.last().t - run.first().t >= sustainMs) out += Spell(run)
             run = mutableListOf()
         }
         for (p in points) {
-            if (!test(p.v) || (run.isNotEmpty() && p.t - run.last().t > GAP_MS)) close()
+            if (!test(p.v) || (run.isNotEmpty() && p.t - run.last().t > gapMs)) close()
             if (test(p.v)) run += p
         }
         close()
@@ -150,13 +189,13 @@ object AlertRules {
         return counted / ((range.last - range.first).coerceAtLeast(MINUTE) / MINUTE.toDouble())
     }
 
-    private fun asleepDuring(i: Input, start: Long, end: Long) = i.sleep.any { it.start - 15 * MINUTE <= end && it.end + 15 * MINUTE >= start }
-    private fun asleepAt(i: Input, t: Long) = i.sleep.any { t in it.start..it.end }
+    internal fun asleepDuring(i: Input, start: Long, end: Long) = i.sleep.any { it.start - 15 * MINUTE <= end && it.end + 15 * MINUTE >= start }
+    internal fun asleepAt(i: Input, t: Long) = i.sleep.any { t in it.start..it.end }
 
     private fun devicesIn(i: Input, metric: Metric, start: Long, end: Long, test: (Double) -> Boolean = { true }): List<String> =
         i.samples.filter { it.metric == metric && it.start in start..end && test(it.value) }.map { it.deviceId }.distinct()
 
-    private fun names(i: Input, ids: List<String>) = ids.map { id -> i.devices[id]?.name ?: i.samples.firstOrNull { it.deviceId == id }?.deviceName ?: "A device" }
+    internal fun names(i: Input, ids: List<String>) = ids.map { id -> i.devices[id]?.name ?: i.samples.firstOrNull { it.deviceId == id }?.deviceName ?: "A device" }
 
     // ---- Heart rate ----
 

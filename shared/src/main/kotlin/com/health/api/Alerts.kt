@@ -19,6 +19,13 @@ enum class AlertLevel {
     WATCH,
 }
 
+/**
+ * The emergency level: an alert whose advice says when to call emergency services now
+ * ([AlertLevel.URGENT], and only that). The phone sounds its emergency alarm for these, and never
+ * for any other level.
+ */
+val AlertLevel.isEmergency: Boolean get() = this == AlertLevel.URGENT
+
 @Serializable
 enum class AlertKind(val label: String) {
     HIGH_HEART_RATE("High heart rate at rest"),
@@ -29,6 +36,75 @@ enum class AlertKind(val label: String) {
     OXYGEN_DIPS("Blood oxygen dips at night"),
     GETTING_SICK("Signs you may be getting ill"),
     RESTING_HEART_RISE("Resting heart rate has stayed up"),
+    // The ones below are each off until the person turns them on (ExtraAlerts). LOW_OXYGEN also
+    // covers readings at rest (ExtraAlert.OXYGEN_AT_REST).
+    /** Skin temperature well above the person's usual: a ring or watch can't measure a fever, so it says to check with a thermometer. */
+    POSSIBLE_FEVER("Possible fever"),
+    /** A raised skin temperature with a fast resting heart rate and fast breathing in the same hours. */
+    INFECTION_SIGNS("Signs that can come with a serious infection"),
+    FAST_BREATHING("Fast breathing at rest"),
+    HIGH_BLOOD_PRESSURE("Very high blood pressure"),
+    LOW_BLOOD_PRESSURE("Low blood pressure"),
+    LOW_GLUCOSE("Low blood glucose"),
+    HIGH_GLUCOSE("High blood glucose"),
+    WEIGHT_GAIN("Quick weight gain"),
+}
+
+/**
+ * The alerts that are off until the person turns them on, with what each watches for, in both
+ * kinds of units (the numbers' sources are in the server's AlertRules).
+ */
+@Serializable
+enum class ExtraAlert(val label: String, val help: String) {
+    FEVER(
+        "Possible fever",
+        "When your skin temperature stays 1 °C (1.8 °F) above your usual for that time of day for 2 hours, or 0.6 °C (1.1 °F) with your resting heart rate and breathing up. " +
+            "A ring or watch can't measure a fever itself, so it asks you to check with a thermometer.",
+    ),
+    INFECTION(
+        "Signs that can come with a serious infection",
+        "When a raised skin temperature comes with a resting heart rate of 100 or more and 22 or more breaths a minute, in the same hours.",
+    ),
+    FAST_BREATHING("Fast breathing at rest", "When you take 24 or more breaths a minute, asleep or at rest, for half an hour or more, and more than you usually do."),
+    OXYGEN_AT_REST("Low blood oxygen at rest", "When three readings within an hour, awake and still, are 92% or under. 88% or under could need care now."),
+    BLOOD_PRESSURE("Blood pressure out of range", "180/120 or higher, or under 90/60 with dizziness noted or a fast heart rate."),
+    GLUCOSE(
+        "Blood glucose out of range",
+        "Under 3.9 mmol/L (70 mg/dL), and under 3.0 (54) could need care now; over 16.7 (300), or over 13.9 (250) twice.",
+    ),
+    WEIGHT_GAIN("Quick weight gain", "1 kg (2 lb) in a day, or 2 kg (5 lb) in a week, from a scale's weigh-ins (not ones entered by hand)."),
+}
+
+/** Which of the [ExtraAlert]s the person turned on: all off to start. */
+@Serializable
+data class ExtraAlerts(
+    val fever: Boolean = false,
+    val infection: Boolean = false,
+    val fastBreathing: Boolean = false,
+    val oxygenAtRest: Boolean = false,
+    val bloodPressure: Boolean = false,
+    val glucose: Boolean = false,
+    val weightGain: Boolean = false,
+) {
+    fun on(a: ExtraAlert): Boolean = when (a) {
+        ExtraAlert.FEVER -> fever
+        ExtraAlert.INFECTION -> infection
+        ExtraAlert.FAST_BREATHING -> fastBreathing
+        ExtraAlert.OXYGEN_AT_REST -> oxygenAtRest
+        ExtraAlert.BLOOD_PRESSURE -> bloodPressure
+        ExtraAlert.GLUCOSE -> glucose
+        ExtraAlert.WEIGHT_GAIN -> weightGain
+    }
+
+    fun with(a: ExtraAlert, on: Boolean): ExtraAlerts = when (a) {
+        ExtraAlert.FEVER -> copy(fever = on)
+        ExtraAlert.INFECTION -> copy(infection = on)
+        ExtraAlert.FAST_BREATHING -> copy(fastBreathing = on)
+        ExtraAlert.OXYGEN_AT_REST -> copy(oxygenAtRest = on)
+        ExtraAlert.BLOOD_PRESSURE -> copy(bloodPressure = on)
+        ExtraAlert.GLUCOSE -> copy(glucose = on)
+        ExtraAlert.WEIGHT_GAIN -> copy(weightGain = on)
+    }
 }
 
 /** What the person said about an alert when putting it away. */
@@ -144,7 +220,21 @@ data class AlertSettings(
      * without it (by an older app), what was saved before stays.
      */
     val illnessSensitivity: IllnessSensitivity? = null,
+    /** The alerts that are off until turned on. As with [illnessSensitivity], saved without it, what was saved stays. */
+    val extra: ExtraAlerts? = null,
+    /**
+     * Whether the phone's emergency alarm is armed, as the phone last said (the alarm and its
+     * settings live on each phone; this mirrors it for the web). On to start; saved without it,
+     * what was saved stays.
+     */
+    val emergencyAlarm: Boolean? = null,
 ) {
+    /** [emergencyAlarm], on where it isn't set. */
+    val alarmArmed: Boolean get() = emergencyAlarm ?: true
+
+    /** [extra], or all off where it isn't set. */
+    val extras: ExtraAlerts get() = extra ?: ExtraAlerts()
+
     /** [illnessSensitivity], or [IllnessSensitivity.BALANCED] where it isn't set. */
     val sensitivity: IllnessSensitivity get() = illnessSensitivity ?: IllnessSensitivity.BALANCED
 
