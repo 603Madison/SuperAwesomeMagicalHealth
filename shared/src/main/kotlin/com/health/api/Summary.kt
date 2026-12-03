@@ -113,6 +113,8 @@ enum class AppPage {
     MEDITATION,
     /** Insurance claims (Claims.kt): the person's own, never shared. */
     CLAIMS,
+    /** Feeling ill: a cold, flu or COVID episode (Illness.kt), part of Symptoms. */
+    ILLNESS,
     ;
 
     /** The feature a page belongs to (shown to someone viewing a share only if it's shared), or null for the pages everyone has. */
@@ -126,7 +128,7 @@ enum class AppPage {
             CONTINENCE -> Module.CONTINENCE
             VITALS -> Module.VITALS
             HABITS -> Module.HABITS
-            SYMPTOMS -> Module.SYMPTOMS
+            SYMPTOMS, ILLNESS -> Module.SYMPTOMS
             HORMONES -> Module.HORMONES
             APPOINTMENTS -> Module.APPOINTMENTS
             NEURO -> Module.NEURO

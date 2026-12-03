@@ -127,6 +127,8 @@ enum class QuickAction(val label: String, val module: Module?) {
     APPOINTMENT("Appointment", Module.APPOINTMENTS),
     /** Opens guided meditation: everyone's, whatever's on. */
     MEDITATE("Meditate", null),
+    /** Feeling ill: starts tracking a cold, flu or COVID, or checks in on the one going (Fields.SYMPTOMS_ILLNESS). */
+    ILL("Feeling ill", Module.SYMPTOMS),
     ;
 
     companion object {

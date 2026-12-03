@@ -183,6 +183,8 @@ object SharedView {
         "/api/vitals" to any(Module.VITALS),
         "/api/habits" to any(Module.HABITS),
         "/api/symptoms" to any(Module.SYMPTOMS),
+        // Feeling ill: its devices' readings only as far as Sleep or Blood pressure & glucose are shared too (IllnessService).
+        "/api/illness" to any(Module.SYMPTOMS),
         "/api/hormones" to any(Module.HORMONES),
         "/api/appointments" to any(Module.APPOINTMENTS),
         // Energy days are also Mind's energy budget (Fields.MIND_ENERGY_BUDGET).

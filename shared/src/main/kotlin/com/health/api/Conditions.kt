@@ -174,6 +174,9 @@ object Fields {
     const val TRANSITION_MOMENTS = "transition.moments"
     const val TRANSITION_MEASUREMENTS = "transition.measurements"
 
+    // Symptoms: feeling ill with a cold, flu or COVID (Illness.kt). On unless hidden.
+    const val SYMPTOMS_ILLNESS = "symptoms.illness"
+
     // Body
     const val BODY_MEASUREMENTS = "body.measurements"
 
@@ -196,6 +199,7 @@ object Fields {
         NUTRITION_MICROS,
         FOOD_GRADES,
         MEDITATION_FELT_AFTER,
+        SYMPTOMS_ILLNESS,
     )
 
     /** Every field, for settings pages: key to its feature and label. */
@@ -265,6 +269,7 @@ object Fields {
         TRANSITION_HAIR to (Module.TRANSITION to "Hair removal"),
         TRANSITION_MOMENTS to (Module.TRANSITION to "Euphoria and dysphoria"),
         TRANSITION_MEASUREMENTS to (Module.TRANSITION to "Body measurements"),
+        SYMPTOMS_ILLNESS to (Module.SYMPTOMS to "Feeling ill: cold, flu or COVID"),
         BODY_MEASUREMENTS to (Module.BODY to "Body measurements"),
         NUTRITION_WATER to (Module.NUTRITION to "Water"),
         NUTRITION_MICROS to (Module.NUTRITION to "Vitamins & minerals"),

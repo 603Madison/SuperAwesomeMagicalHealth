@@ -52,6 +52,8 @@ enum class TimelineKind {
     HEALTH_ALERT,
     /** A claim the insurer denied, on the day of the care it was for (Claims.kt). Never shared. */
     CLAIM,
+    /** Feeling ill (Illness.kt): it began, a check-in, a home test, feeling better. */
+    ILLNESS,
     OTHER,
 }
 
@@ -103,6 +105,8 @@ enum class NowKind {
     CLAIM_DENIED,
     /** The account itself: a password reset an admin started, or one just done. Never shared. */
     ACCOUNT,
+    /** Feeling ill (Illness.kt): today's check-in, not done yet. */
+    ILLNESS_CHECK_IN,
     OTHER,
 }
 
@@ -113,7 +117,7 @@ data class NowAction(
     val label: String,
     /** What it does: one of the keys below. */
     val action: String,
-    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "alertId", "meditationId", "claimId". */
+    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "alertId", "meditationId", "claimId", "episodeId". */
     val ids: Map<String, String> = emptyMap(),
 ) {
     companion object {
@@ -139,6 +143,8 @@ data class NowAction(
         const val SECURITY_OPEN = "security.open"
         /** Opens a sign-in waiting for the person's own key, to approve or turn away ([ids]: requestId). */
         const val KEY_APPROVE = "key.approve"
+        /** Opens today's check-in for an illness ([ids]: episodeId). */
+        const val ILLNESS_CHECK_IN = "illness.checkin"
     }
 }
 
