@@ -341,14 +341,14 @@ private fun ChartSection(page: BodyDetail.Page, state: BodyDetailState, ctx: Bod
                 TimeLines(
                     chart.lines.take(3).mapIndexed { i, points -> points to colors[i] }, chart.axis, chart.scale, chart.description,
                     style = if (chart.lines.sumOf { it.size } <= 1) TimeChartStyle.DOTS else TimeChartStyle.LINE,
-                    shaded = shade, gap = chart.gap, height = 190.dp, reference = chart.reference,
+                    shaded = shade, gap = chart.gap, height = 190.dp, reference = chart.reference, estimates = chart.estimates,
                 )
             }
             TimeAxisLabels(chart.axis)
         }
         if (chart.names.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                chart.names.take(3).forEachIndexed { i, name -> LegendItem(colors[i], name) }
+                chart.names.take(3).forEachIndexed { i, name -> LegendItem(colors[i], name, dashed = i in chart.estimates) }
             }
         }
         chart.referenceText?.let { Hint(it) }

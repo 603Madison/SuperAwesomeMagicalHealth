@@ -207,6 +207,8 @@ object BodyDetail {
         val description: String,
         /** How far apart readings can be before the line breaks. */
         val gap: Long = 45 * 60_000L,
+        /** Which of [lines] are estimates (likely body temperature): drawn dashed, without dots. */
+        val estimates: Set<Int> = emptySet(),
     )
 
     /** The page for one span. [empty] when nothing in it; [night] is the 24 hours' night, drawn in place of a chart. */
@@ -273,6 +275,7 @@ object BodyDetail {
             bars = counts, bucket = (series.bucketMinutes ?: 60) * 60_000L,
             axis = TimeAxis.of(readings.from, readings.to, ctx.zone), scale = Recent.scale(metric, scaled, ctx.units),
             reference = usual?.let { Recent.shown(metric, it, ctx.units) }, referenceText = usual?.let { "Dashed line: your usual, ${shown(it)}" },
+            estimates = if (estimate.isEmpty()) emptySet() else setOf(1),
             description = Recent.description(title, series, ctx.units) +
                 (if (estimate.isEmpty()) "" else " Dashed: ${Likely.NAME.lowercase()}, an estimate from your ring and your thermometer readings."),
         )

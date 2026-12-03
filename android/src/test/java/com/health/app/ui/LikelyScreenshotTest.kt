@@ -91,7 +91,7 @@ class LikelyScreenshotTest {
     fun theTileSaysTheLikelyBodyTemperature() {
         render {
             BodyScreen(
-                BodyState(readings = readings, likely = LikelyLogicTest.ready(f.skin), loading = false), Units.IMPERIAL, f.zone, BodyActions(), now = f.now,
+                BodyState(readings = readings, likely = LikelyLogicTest.readyAt98(f.skin), loading = false), Units.IMPERIAL, f.zone, BodyActions(), now = f.now,
             )
         }
         compose.onNodeWithText("Likely body temperature: 98.1 °F").performScrollTo()
@@ -103,11 +103,11 @@ class LikelyScreenshotTest {
         val changes = mutableListOf<LikelyTemperatureInput>()
         render {
             BodyDetailScreen(
-                Recent.TEMPERATURE, BodyDetailState(BodySpan.DAY, readings = readings, likely = LikelyLogicTest.ready(f.skin, offset = 2.4), loading = false),
+                Recent.TEMPERATURE, BodyDetailState(BodySpan.DAY, readings = readings, likely = LikelyLogicTest.readyAt98(f.skin), loading = false),
                 ctx(Units.IMPERIAL), BodyDetailActions(likely = { changes += it }),
             )
         }
-        listOf("Likely body temperature", "98.1 °F", "An estimate, from your ring's 95.5 °F", "using 6 of your thermometer readings (±0.4 °F)", "(an estimate)").forEach(::shows)
+        listOf("Likely body temperature", "98.1 °F", "An estimate, from your ring's 94.6 °F at ${Format.timeOfDay(f.skin.last().at, f.zone)}", "using 6 of your thermometer readings (±0.4 °F)", "(an estimate)").forEach(::shows)
         save("likely_detail_imperial")
         compose.onNodeWithText("Show likely body temperature").performScrollTo().performClick()
         assertEquals(listOf(LikelyTemperatureInput(show = false)), changes)
@@ -117,7 +117,7 @@ class LikelyScreenshotTest {
     fun readyButNotOnOffersTheSwitch() {
         render(dark = true) {
             BodyDetailScreen(
-                Recent.TEMPERATURE, BodyDetailState(BodySpan.DAY, readings = readings, likely = LikelyLogicTest.ready(f.skin).copy(show = false), loading = false),
+                Recent.TEMPERATURE, BodyDetailState(BodySpan.DAY, readings = readings, likely = LikelyLogicTest.readyAt98(f.skin).copy(show = false), loading = false),
                 ctx(Units.METRIC), BodyDetailActions(),
             )
         }

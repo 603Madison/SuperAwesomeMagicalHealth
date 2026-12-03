@@ -297,9 +297,17 @@ fun Hypnogram(stages: List<StageSpan>, start: Long, end: Long, modifier: Modifie
 
 /** A coloured key: "● Deep 1h 20m". */
 @Composable
-fun LegendItem(color: Color, label: String, modifier: Modifier = Modifier, value: String? = null) {
+fun LegendItem(color: Color, label: String, modifier: Modifier = Modifier, value: String? = null, dashed: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        StatusDot(color, size = 9.dp)
+        // A dashed line's own mark: a short dash, as it's drawn.
+        if (dashed) {
+            Canvas(Modifier.size(width = 18.dp, height = 9.dp)) {
+                drawLine(
+                    color, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 2.dp.toPx(), cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())),
+                )
+            }
+        } else StatusDot(color, size = 9.dp)
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (value != null) {
@@ -378,7 +386,9 @@ fun TimeChart(
 
 /**
  * Several lines on one [axis] and [scale], drawn as [TimeChart] draws one: the first solid, the
- * second dashed and the third dotted, so they're told apart by more than colour.
+ * second dashed and the third dotted, so they're told apart by more than colour. The lines in
+ * [estimates] (an estimate, never a reading) are drawn in long dashes with no dots at their points,
+ * so they can't be taken for something measured.
  */
 @Composable
 fun TimeLines(
@@ -392,6 +402,7 @@ fun TimeLines(
     gap: Long = 45 * 60_000L,
     height: Dp = 112.dp,
     reference: Double? = null,
+    estimates: Set<Int> = emptySet(),
 ) {
     val refColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
     TimePlot(axis, scale, description, modifier, shaded, height) { x, y ->
@@ -400,11 +411,13 @@ fun TimeLines(
         }
         lines.forEachIndexed { index, (points, color) ->
             val runs = timeRuns(points, gap)
-            val dots = style == TimeChartStyle.DOTS || points.size <= 24
+            val estimate = index in estimates && style == TimeChartStyle.LINE
+            val dots = !estimate && (style == TimeChartStyle.DOTS || points.size <= 24)
             val radius = (if (style == TimeChartStyle.DOTS) 3.5.dp else 2.5.dp).toPx()
-            val effect = when (index) {
-                1 -> PathEffect.dashPathEffect(floatArrayOf(14f, 8f))
-                2 -> PathEffect.dashPathEffect(floatArrayOf(3f, 7f))
+            val effect = when {
+                estimate -> PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))
+                index == 1 -> PathEffect.dashPathEffect(floatArrayOf(14f, 8f))
+                index == 2 -> PathEffect.dashPathEffect(floatArrayOf(3f, 7f))
                 else -> null
             }
             for (run in runs) {

@@ -21,12 +21,24 @@ class LikelyLogicTest {
     private val f = RecentFixtures
 
     companion object {
-        /** Ready and on: six readings, ±0.2 °C, the ring's 35.3 °C (95.5 °F) as a likely 36.7 °C (98.1 °F). */
-        fun ready(skin: List<RecentPoint> = emptyList(), offset: Double = 1.4) = LikelyTemperature(
-            show = true, ready = true, deviceId = RecentFixtures.RING, device = "COLMI R02_C301", used = 6, days = 5, spread = 0.2,
-            latest = RecentPoint(RecentFixtures.now - 600_000L, 36.7), skin = RecentPoint(RecentFixtures.now - 600_000L, 35.3),
-            points = skin.map { RecentPoint(it.at, ((it.value + offset) * 10).let(Math::round) / 10.0) },
-        )
+        /**
+         * Ready and on: six readings, ±0.2 °C, the ring's 35.3 °C (95.5 °F) as a likely 36.7 °C (98.1 °F).
+         * Given the ring's [skin], its latest is the ring's reading and the estimate is that plus [offset],
+         * matching the chart's last points.
+         */
+        fun ready(skin: List<RecentPoint> = emptyList(), offset: Double = 1.4): LikelyTemperature {
+            fun likely(p: RecentPoint) = RecentPoint(p.at, ((p.value + offset) * 10).let(Math::round) / 10.0)
+            val last = skin.lastOrNull()
+            return LikelyTemperature(
+                show = true, ready = true, deviceId = RecentFixtures.RING, device = "COLMI R02_C301", used = 6, days = 5, spread = 0.2,
+                latest = last?.let(::likely) ?: RecentPoint(RecentFixtures.now - 600_000L, 36.7),
+                skin = last ?: RecentPoint(RecentFixtures.now - 600_000L, 35.3),
+                points = skin.map(::likely),
+            )
+        }
+
+        /** As [ready], with the offset that puts the ring's latest [skin] at a likely 36.7 °C (98.1 °F). */
+        fun readyAt98(skin: List<RecentPoint>) = ready(skin, offset = 36.7 - skin.last().value)
 
         /** Two readings on two days: three more to go. */
         val pending = LikelyTemperature(deviceId = RecentFixtures.RING, device = "COLMI R02_C301", used = 2, days = 2, needed = 3)
@@ -76,9 +88,17 @@ class LikelyLogicTest {
         val chart = BodyDetail.page(Recent.TEMPERATURE, state, ctx).chart!!
         assertEquals(listOf("Skin", "Likely body temperature (an estimate)"), chart.names)
         assertEquals(2, chart.lines.size)
+        // The second is the estimate: drawn dashed, without dots.
+        assertEquals(setOf(1), chart.estimates)
         // In °F, 1.4 °C (2.5 °F) above the skin's.
         assertEquals(Recent.temperature(f.skin.first().value + 1.4, Units.IMPERIAL), chart.lines[1].first().v, 0.06)
         assertTrue(chart.description.contains("Dashed: likely body temperature, an estimate"))
+        // The fixture agrees with itself: the chart's last estimate is the one said above it, from the ring's latest.
+        val at98 = readyAt98(f.skin)
+        assertEquals(f.skin.last(), at98.skin)
+        assertEquals("Likely body temperature: 98.1 °F", Likely.line(at98, Units.IMPERIAL))
+        assertEquals(98.1, Likely.points(at98, Units.IMPERIAL).last().v, 0.06)
+        assertEquals(emptySet<Int>(), BodyDetail.page(Recent.TEMPERATURE, state.copy(likely = pending), ctx).chart!!.estimates)
         // Off, or not ready: the ring's alone.
         assertEquals(1, BodyDetail.page(Recent.TEMPERATURE, state.copy(likely = ready(f.skin).copy(show = false)), ctx).chart!!.lines.size)
         assertEquals(1, BodyDetail.page(Recent.TEMPERATURE, state.copy(likely = pending), ctx).chart!!.lines.size)
