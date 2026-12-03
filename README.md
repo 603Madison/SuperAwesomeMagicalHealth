@@ -264,6 +264,36 @@ Install the `.pbw` from a [release](https://github.com/603Madison/SuperAwesomeMa
 open its settings in the Pebble app, type your server's address and sign in. Taps made while the
 server is unreachable wait on your phone and send later. See [pebble/README.md](pebble/README.md).
 
+## Offline, and on satellite
+
+The phone app keeps working with no connection, and uses satellite data (T-Mobile's T-Satellite,
+and other carriers' direct-to-phone satellite data) carefully.
+
+- **Logging works offline.** Everything in **+** (food, drinks and water, mood and check-ins, doses,
+  symptoms, weight, blood pressure and glucose by hand, bladder and bowel, habits, meditation and
+  calm sessions, energy, cycle days and the rest) is kept on the phone first, sealed with the
+  phone's keystore, in the order it was logged. Today shows it straight away, marked "waiting to
+  send", and it goes to your server in that order once there's a connection (to the main, if you
+  have two servers). Each carries its own key, so sending it again after a lost answer never makes
+  it twice. While a sign-in is waiting for your own key, it waits too.
+- **Today, Body (24 hours and the week), Care and your medications** show the last copy the phone
+  saw, with "Offline · as of 2:14 PM", instead of an error. The copy is sealed with the phone's
+  keystore, only ever your own (never a share you're viewing), never kept while your own key is
+  locked on that phone, and deleted when you sign out.
+- **The most urgent readings are checked on the phone** when your server can't be reached: a
+  racing heart at rest (from a chest strap, or two devices agreeing), blood oxygen of 88% or under
+  at rest, 180/120 or more from a cuff, glucose under 3.0 mmol/L (54 mg/dL) from a meter, and a
+  thermometer's 40 °C or more, using the server's own thresholds (the alerts you've turned on). The
+  emergency alarm sounds as it would for your server's alert; when the server sees the same thing
+  later, it doesn't sound again.
+- **Satellite and other slow links: low-data mode.** The app says it's made for constrained
+  satellite networks (Android 16 and later list it among the satellite-ready apps), and on a
+  satellite, bandwidth-constrained or very slow link it sends only what matters: what you log,
+  doses, device readings (gzipped), alerts and key approvals. Meditation recordings, progress
+  photos, medical records and claims updates, Body's year and food database searches wait for a
+  faster connection, each with a calm note and "Do it anyway" where it makes sense. You shows
+  "Low-data mode (satellite)" while it's on.
+
 ## Getting the app
 
 **With F-Droid** (and updates from then on): open
