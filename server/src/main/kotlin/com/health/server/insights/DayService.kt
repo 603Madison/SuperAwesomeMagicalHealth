@@ -73,7 +73,7 @@ data class DayStats(
 ) {
     companion object {
         /** Raised whenever the way days are worked out changes, so kept ones are worked out again. */
-        const val VERSION = 5
+        const val VERSION = 6
     }
 }
 
@@ -388,7 +388,8 @@ class DayService(
         val sessions = records.sleep(userId, start, end)
         // Nights that end today began yesterday evening: their readings count too.
         val from = minOf(start - 14 * HOUR, sessions.minOfOrNull { it.start } ?: start)
-        val all = records.samples(userId, from, end)
+        // A spot reading (a fingertip oximeter's) doesn't stand in for what a worn device measured (Combine.wornFirst).
+        val all = Combine.wornFirst(records.samples(userId, from, end), devices, ctx.choices)
         val today = all.filter { it.start in start until end }
 
         // Sums (steps, calories…): each quarter hour from the device that counted most, so a ring and a
@@ -534,7 +535,7 @@ class DayService(
         val target = target(userId, profile, date, weight, resting, averageActive(before), pregnancy)
         val start = days.start(date)
         val end = days.end(date)
-        val heart = Combine.pick(records.samples(userId, start, end, listOf(Metric.HEART_RATE)), Metric.HEART_RATE, ctx.chosen(Metric.HEART_RATE))
+        val heart = Combine.pick(Combine.wornFirst(records.samples(userId, start, end, listOf(Metric.HEART_RATE)), ctx.devices, ctx.choices), Metric.HEART_RATE, ctx.chosen(Metric.HEART_RATE))
         val workouts = records.workouts(userId, start, end)
         val checkIn = checkIn(userId, date)
         val more = extrasToday(userId, profile, date)

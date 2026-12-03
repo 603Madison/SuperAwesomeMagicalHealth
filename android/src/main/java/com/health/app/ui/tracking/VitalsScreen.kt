@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bloodtype
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,6 +95,8 @@ import kotlin.math.roundToInt
 data class VitalsState(
     val days: Int = 30,
     val summary: VitalsSummary? = null,
+    /** A thermometer's readings (or ones entered by hand) in these days, newest first. */
+    val temperatures: List<com.health.api.Sample> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
 )
@@ -118,7 +121,9 @@ class VitalsViewModel(private val c: Container) : ViewModel() {
         viewModelScope.launch {
             try {
                 val summary = c.ui.vitalsSummary(days)
-                _state.update { if (it.days == days) it.copy(summary = summary, loading = false) else it }
+                // Body temperature is kept apart: a failure there doesn't hide blood pressure and glucose.
+                val temperatures = attempt { c.ui.measurements(com.health.api.Metric.BODY_TEMPERATURE, days) }.getOrDefault(emptyList())
+                _state.update { if (it.days == days) it.copy(summary = summary, temperatures = temperatures, loading = false) else it }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "Couldn't load your readings") }
             }
@@ -167,6 +172,7 @@ fun VitalsRoute() {
             range = vm::range, retry = { vm.load() }, addBloodPressure = { vm.addBloodPressure(it) }, addGlucose = { vm.addGlucose(it) },
             deleteBloodPressure = { vm.deleteBloodPressure(it) }, deleteGlucose = { vm.deleteGlucose(it) }, saveTargets = { vm.saveTargets(it) },
         ),
+        units = profile?.units ?: com.health.api.Units.METRIC,
     )
 }
 
@@ -177,10 +183,18 @@ val VITALS_SECTIONS = listOf(
     ArrangeItem("insights", "What we've noticed"),
     ArrangeItem("bp", "Blood pressure"),
     ArrangeItem("glucose", "Glucose"),
+    ArrangeItem("temperature", "Temperature"),
 )
 
 @Composable
-fun VitalsScreen(state: VitalsState, targets: VitalsTargets, zone: ZoneId, actions: VitalsActions, now: Long = System.currentTimeMillis()) {
+fun VitalsScreen(
+    state: VitalsState,
+    targets: VitalsTargets,
+    zone: ZoneId,
+    actions: VitalsActions,
+    now: Long = System.currentTimeMillis(),
+    units: com.health.api.Units = com.health.api.Units.METRIC,
+) {
     var dialog by remember { mutableStateOf<VitalsDialog?>(null) }
     var removing by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -211,6 +225,7 @@ fun VitalsScreen(state: VitalsState, targets: VitalsTargets, zone: ZoneId, actio
                         "insights" -> summary.patterns.forEach { InsightCard(it) }
                         "bp" -> BloodPressureCard(summary, zone, now) { bp -> removing = "the reading ${bp.systolic}/${bp.diastolic}" to { bp.id?.let(actions.deleteBloodPressure) } }
                         "glucose" -> GlucoseCard(summary, targets.glucoseUnit, zone, now) { g -> removing = "the reading ${Glucose.text(g.mmolL, targets.glucoseUnit)}" to { g.id?.let(actions.deleteGlucose) } }
+                        "temperature" -> if (state.temperatures.isNotEmpty()) TemperatureCard(state.temperatures, units, zone, now)
                     }
                 }
             }
@@ -282,11 +297,34 @@ private fun BloodPressureCard(summary: VitalsSummary, zone: ZoneId, now: Long, o
         readings.reversed().take(6).forEachIndexed { i, bp ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             ReadingRow(
-                "${bp.systolic}/${bp.diastolic}" + (bp.pulse?.let { " · pulse $it" } ?: ""),
+                "${bp.systolic}/${bp.diastolic}" + (bp.pulse?.let { " · pulse $it" } ?: "") + (if (bp.irregularPulse == true) " · irregular pulse" else ""),
                 listOfNotNull(Format.day(dateOf(bp.at, zone), dateOf(now, zone)) + ", " + Format.timeOfDay(bp.at, zone), bp.arm?.let { "$it arm" }, bp.source).joinToString(" · "),
                 bpCategory(bp.systolic, bp.diastolic).let { it.label to bpColor(it) },
             ) { onRemove(bp) }
         }
+    }
+}
+
+/** A thermometer's readings: the latest, and the rest of these days' (shown only when there are some). */
+@Composable
+private fun TemperatureCard(readings: List<com.health.api.Sample>, units: com.health.api.Units, zone: ZoneId, now: Long) {
+    fun text(c: Double) = if (units == com.health.api.Units.IMPERIAL) String.format(java.util.Locale.getDefault(), "%.1f °F", c * 1.8 + 32) else String.format(java.util.Locale.getDefault(), "%.1f °C", c)
+    InfoCard("Temperature", icon = Icons.Rounded.Thermostat) {
+        val sorted = readings.sortedByDescending { it.start }
+        val latest = sorted.first()
+        Stat(text(latest.value), "Latest · " + Format.day(dateOf(latest.start, zone), dateOf(now, zone)) + ", " + Format.timeOfDay(latest.start, zone))
+        Spacer(Modifier.height(8.dp))
+        sorted.drop(1).take(5).forEachIndexed { i, s ->
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Text(text(s.value), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(
+                    listOfNotNull(Format.day(dateOf(s.start, zone), dateOf(now, zone)) + ", " + Format.timeOfDay(s.start, zone), s.source).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Hint("From a thermometer paired in Devices. A fever is 38 °C (100.4 °F) or more.", Modifier.padding(top = 4.dp))
     }
 }
 

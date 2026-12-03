@@ -23,6 +23,8 @@ data class BloodPressure(
     val date: String? = null,
     /** The device's name, for readings a monitor sent. */
     val source: String? = null,
+    /** The monitor noticed an irregular pulse during the reading (Bluetooth's Blood Pressure profile says so); null where it can't tell. */
+    val irregularPulse: Boolean? = null,
 )
 
 /** Where a reading sits; ranges follow the American Heart Association's categories. */

@@ -27,8 +27,10 @@ class RecentService(private val records: Records, private val devices: DeviceSto
         val samples = records.samples(userId, from, to + AHEAD, METRICS)
         val nights = records.sleep(userId, from, to + DAY).filter { it.start < to + AHEAD && it.end > from }
         val present = (samples.map { it.deviceId } + nights.mapNotNull { it.deviceId }).toSet()
-        val mine = samples.filter { chosen == null || it.deviceId == chosen }
-        val straps = Combine.straps(known.associate { it.id to DeviceRef(it.id, it.name, it.kind) })
+        val refs = known.associate { it.id to DeviceRef(it.id, it.name, it.kind) }
+        // All devices together: a spot reading (a fingertip oximeter's pulse) isn't merged into what a ring or watch measured.
+        val mine = if (chosen == null) Combine.wornFirst(samples, refs, com.health.api.DeviceChoices()) else samples.filter { it.deviceId == chosen }
+        val straps = Combine.straps(refs)
         return RecentReadings(
             from = from,
             to = to,
@@ -54,6 +56,8 @@ class RecentService(private val records: Records, private val devices: DeviceSto
         val METRICS = listOf(
             Metric.HEART_RATE, Metric.SPO2, Metric.HRV, Metric.STRESS, Metric.RESPIRATORY_RATE,
             Metric.SKIN_TEMPERATURE, Metric.TEMPERATURE_DEVIATION, Metric.STEPS,
+            // A thermometer's readings (after the rest, so an older app's lists keep their order).
+            Metric.BODY_TEMPERATURE,
         )
 
         private val COUNTS = setOf(Metric.STEPS)

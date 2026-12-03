@@ -176,6 +176,10 @@ class Ingest(
             Metric.UPPER_ARM to (10.0 to 100.0),
             Metric.THIGH to (20.0 to 150.0),
             Metric.CALF to (15.0 to 100.0),
+            // A thermometer's reading of the body itself (not the skin): anything outside 30–45 °C is a misread.
+            Metric.BODY_TEMPERATURE to (30.0 to 45.0),
+            Metric.MUSCLE_MASS to (5.0 to 200.0),
+            Metric.BODY_WATER to (20.0 to 85.0),
         )
     }
 }

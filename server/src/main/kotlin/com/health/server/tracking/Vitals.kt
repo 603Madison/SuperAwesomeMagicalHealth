@@ -47,6 +47,7 @@ class VitalsService(
                     at = r.long("at"), systolic = r.double("v1").roundToInt(), diastolic = (r.doubleOrNull("v2") ?: 0.0).roundToInt(),
                     pulse = r.doubleOrNull("v3")?.roundToInt(), arm = r.stringOrNull("context"), note = r.stringOrNull("note"),
                     id = r.string("id"), date = r.string("date"), source = r.stringOrNull("device_name") ?: "Entered by hand",
+                    irregularPulse = r.longOrNull("irregular")?.let { it != 0L },
                 )
             }
         }
@@ -311,6 +312,7 @@ class VitalsService(
             if (bp.systolic !in 50..260 || bp.diastolic !in 30..180 || bp.diastolic >= bp.systolic) throw ApiError.badRequest("That blood pressure doesn't look right: the top number is 50–260 and above the bottom one, 30–180")
             bp.pulse?.let { if (it !in 25..240) throw ApiError.badRequest("A pulse is between 25 and 240") }
             if (bp.at > now + 3_600_000 || bp.at < 946_684_800_000L) throw ApiError.badRequest("That time doesn't look right")
+            // The irregular-pulse flag is kept as sent: only a monitor sets it.
             return bp.copy(arm = bp.arm?.trim()?.lowercase()?.take(20)?.ifBlank { null }, note = bp.note?.trim()?.take(1000)?.ifBlank { null }, id = null, date = null, source = null)
         }
 
@@ -330,8 +332,9 @@ class VitalsService(
             cleanBp.forEach { r ->
                 update("DELETE FROM vitals WHERE device_id = ? AND kind = 'BP' AND at = ?", deviceId, r.at)
                 update(
-                    "INSERT INTO vitals (id, user_id, kind, at, date, v1, v2, v3, context, note, device_id, created_at) VALUES (?, ?, 'BP', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO vitals (id, user_id, kind, at, date, v1, v2, v3, context, note, device_id, created_at, irregular) VALUES (?, ?, 'BP', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Random.id(), userId, r.at, days.dateOf(r.at).toString(), r.systolic.toDouble(), r.diastolic.toDouble(), r.pulse?.toDouble(), r.arm, r.note, deviceId, now,
+                    r.irregularPulse?.let { if (it) 1 else 0 },
                 )
             }
             cleanGlucose.forEach { r ->

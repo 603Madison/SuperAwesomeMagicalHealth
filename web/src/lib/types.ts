@@ -342,7 +342,11 @@ export type Metric =
   | "BLOOD_PRESSURE_SYSTOLIC" | "BLOOD_PRESSURE_DIASTOLIC" | "BLOOD_GLUCOSE"
   | "WAIST" | "HIPS" | "CHEST" | "BUST" | "UNDERBUST" | "SHOULDERS" | "NECK" | "UPPER_ARM" | "THIGH" | "CALF"
   /** From a chest strap's beat-to-beat timing: the share (0–100) of a five-minute window's stretches that looked irregular. */
-  | "IRREGULAR_RHYTHM";
+  | "IRREGULAR_RHYTHM"
+  /** A thermometer's reading of the body (°C), unlike SKIN_TEMPERATURE, a ring's or watch's through the night. */
+  | "BODY_TEMPERATURE"
+  /** From a body composition scale: muscle in kg, water as a share of weight. */
+  | "MUSCLE_MASS" | "BODY_WATER";
 
 /** Each reading's name (Metric.label). */
 export const METRIC_LABELS: Record<Metric, string> = {
@@ -352,6 +356,7 @@ export const METRIC_LABELS: Record<Metric, string> = {
   WEIGHT: "Weight", BODY_FAT: "Body fat", BLOOD_PRESSURE_SYSTOLIC: "Systolic blood pressure", BLOOD_PRESSURE_DIASTOLIC: "Diastolic blood pressure",
   BLOOD_GLUCOSE: "Blood glucose", WAIST: "Waist", HIPS: "Hips", CHEST: "Chest", BUST: "Bust", UNDERBUST: "Underbust",
   SHOULDERS: "Shoulders", NECK: "Neck", UPPER_ARM: "Upper arm", THIGH: "Thigh", CALF: "Calf", IRREGULAR_RHYTHM: "Irregular rhythm",
+  BODY_TEMPERATURE: "Body temperature", MUSCLE_MASS: "Muscle mass", BODY_WATER: "Body water",
 };
 
 export interface Sample {
@@ -393,9 +398,14 @@ export interface Workout {
   manual?: boolean;
 }
 
-/** Where data comes from. HEART_RATE_STRAP: any standard Bluetooth heart rate strap, worn on the chest. */
+/**
+ * Where data comes from. HEART_RATE_STRAP: any standard Bluetooth heart rate strap, worn on the chest.
+ * BP_MONITOR, GLUCOSE_METER, SCALE, THERMOMETER, PULSE_OXIMETER: devices using Bluetooth's standard
+ * health profiles, read by the phone app itself.
+ */
 export type DeviceKind =
   | "COLMI_RING" | "PEBBLE" | "GARMIN" | "HEALTH_CONNECT" | "GADGETBRIDGE" | "FIT_FILE" | "PHONE" | "HEART_RATE_STRAP" | "BP_MONITOR" | "GLUCOSE_METER"
+  | "SCALE" | "THERMOMETER" | "PULSE_OXIMETER"
   | "MANUAL" | "OTHER";
 
 export interface Device {
@@ -1763,6 +1773,8 @@ export interface BloodPressure {
   id?: string;
   date?: string;
   source?: string;
+  /** The monitor noticed an irregular pulse during the reading; absent where it can't tell. */
+  irregularPulse?: boolean;
 }
 
 export type BpCategory = "LOW" | "NORMAL" | "ELEVATED" | "STAGE_1" | "STAGE_2" | "CRISIS";

@@ -667,6 +667,28 @@ Settings given here win at every start; the rest are on the Admin page.
     before bed and it records all night alongside the ring. A strap reads the heart's own electrical
     beat, so where it measured, its heart rate is used, and it counts most for resting heart rate
     and HRV: wear it now and then to see how far your ring is off.
+  - **Standard Bluetooth health devices**, paired in You › Devices › Add a device, no vendor app
+    or account: anything that uses the Bluetooth SIG's standard health profiles. Readings come in
+    by themselves when a paired device wakes after a reading nearby (Android watches for it with
+    the app closed), and wait in the device's memory otherwise.
+    - **Blood pressure monitors** (for example Omron's Bluetooth cuffs such as the M7 Intelli IT,
+      and A&D's UA-651BLE): each
+      reading with its pulse, and an irregular pulse where the cuff says so.
+    - **Glucose meters** (for example Contour Next One, Accu-Chek Guide and Instant, and i-SENS
+      CareSens): only the records after the last one sent, with meal and carbs;
+      control-solution tests are left out.
+    - **Scales** (Weight Scale and Body Composition profiles: for example Beurer's BF 600 and
+      Sanitas' SBF 70 family, and A&D's UC-352BLE): weight, and body fat, muscle and water where the scale measures them.
+      A scale shared by several people asks which one you are.
+    - **Thermometers** (Health Thermometer profile: for example A&D's UT-201BLE): body temperature, kept apart from a ring's skin temperature.
+    - **Pulse oximeters** that name Bluetooth's Pulse Oximeter profile (PLX) in their manual: blood
+      oxygen and pulse. A fingertip reading is a moment: where a ring measured too,
+      the ring's numbers stand for the day.
+
+    The Add a device screen shows anything nearby that offers one of these profiles; if a device
+    isn't there, it doesn't. Devices that only talk to their own app and cloud don't: **Withings'**
+    newer devices, **Fitbit**, and some **Garmin** features (like its Index scale and BPM). Bring
+    those in through Health Connect instead.
   - **Health Connect**: anything that writes to it, like Garmin Connect, Fitbit, Samsung Health,
     Oura or Gadgetbridge.
   - **Gadgetbridge's database export**, for the many devices Gadgetbridge supports.

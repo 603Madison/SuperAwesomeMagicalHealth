@@ -13,7 +13,9 @@ import com.health.app.devices.strap.StrapConduit
 import com.health.app.devices.strap.StrapRecorder
 import com.health.app.devices.strap.StrapService
 import com.health.app.devices.strap.StrapStore
+import com.health.app.devices.vitals.MonitorReadings
 import com.health.app.devices.vitals.MonitorStore
+import com.health.app.devices.vitals.MonitorWatch
 import com.health.app.devices.vitals.VitalsConduit
 import com.health.api.Share
 import com.health.app.net.ServerApi
@@ -139,9 +141,13 @@ class Container(val context: Context) {
     val healthConnect = HealthConnectConduit(context, syncStore)
     val gadgetbridge = GadgetbridgeConduit(context, syncStore)
 
-    /** Blood pressure monitors and glucose meters paired with this phone. */
+    /**
+     * Standard Bluetooth health devices paired with this phone (monitors, meters, scales,
+     * thermometers, pulse oximeters), and their readings waiting for the server (devices/vitals).
+     */
     val monitors = MonitorStore(context)
-    val vitalsMonitors = VitalsConduit(context, monitors, zone = ::zone)
+    val monitorReadings = MonitorReadings(File(context.filesDir, "health-device-readings.json"))
+    val vitalsMonitors = VitalsConduit(context, monitors, monitorReadings, zone = ::zone)
 
     /** The heart rate strap chosen on this phone, and what its recordings have waiting for the server (devices/strap). */
     val strapStore = StrapStore(context)
@@ -782,6 +788,8 @@ class Container(val context: Context) {
             }
         }
         startCare()
+        // Android watches for the paired health devices waking after a reading (devices/vitals/MonitorWatch).
+        scope.launch { monitors.monitors.map { list -> list.map { it.address }.toSet() }.distinctUntilChanged().collect { MonitorWatch.update(context, monitors.monitors.value) } }
     }
 
     /**
@@ -865,6 +873,7 @@ class Container(val context: Context) {
         // the account when the sign-out wasn't asked for (needs the strap's cursor: before the sync store goes).
         strapRecorder.stop(send = false)
         attempt { strap.signedOut(account, keep = !requested, outbox) }
+        attempt { vitalsMonitors.signedOut(account, keep = !requested, outbox, syncStore.cursor(VitalsConduit.ID)) }
         syncStore.clear()
         if (requested && account != null) {
             outbox.clear(account)
@@ -897,6 +906,7 @@ class Container(val context: Context) {
         // Nothing personal stays in the notification shade.
         androidx.core.app.NotificationManagerCompat.from(context).cancelAll()
         monitors.clear()
+        monitorReadings.clear()
         attempt { DigestWorker.schedule(context, null, zone()) }
         _viewing.value = null
         _viewProfile.value = null

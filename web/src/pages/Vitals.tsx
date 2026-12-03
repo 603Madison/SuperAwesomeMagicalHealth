@@ -162,7 +162,7 @@ function Readings({ bp, glucose, unit, readOnly, onChanged }: { bp: BloodPressur
         <li key={`bp-${row.r.id ?? row.at}`} className="row">
           <div className="row-icon"><HeartPulse size={18} /></div>
           <div className="row-main">
-            <div className="row-title">{row.r.systolic}/{row.r.diastolic} mmHg{row.r.pulse ? ` · pulse ${row.r.pulse}` : ""}</div>
+            <div className="row-title">{row.r.systolic}/{row.r.diastolic} mmHg{row.r.pulse ? ` · pulse ${row.r.pulse}` : ""}{row.r.irregularPulse ? " · irregular pulse" : ""}</div>
             <div className="row-sub">{dayLabel(isoDate(new Date(row.at)))}, {clock(row.at)} · {BP_TEXT[bpCategory(row.r.systolic, row.r.diastolic)]}{row.r.arm ? ` · ${row.r.arm} arm` : ""}{row.r.source ? ` · ${row.r.source}` : ""}{row.r.note ? ` · ${row.r.note}` : ""}</div>
           </div>
           {!readOnly && row.r.id && <div className="row-actions"><Button variant="ghost" aria-label="Delete this reading" onClick={() => remove(() => api.deleteBloodPressure(row.r.id!))}><Trash2 size={16} /></Button></div>}

@@ -50,6 +50,15 @@ enum class Metric(val unit: String, val aggregation: Aggregation, val label: Str
     CALF("cm", Aggregation.LATEST, "Calf"),
     /** From a chest strap's beat-to-beat timing: the share (0–100) of a five-minute window's 128-beat stretches that looked irregular (possibly atrial fibrillation; also extra beats, a loose strap or movement). */
     IRREGULAR_RHYTHM("%", Aggregation.AVERAGE, "Irregular rhythm"),
+    /**
+     * Body temperature from a thermometer (a spot reading: the mouth, an ear, the forehead, under the
+     * arm), unlike [SKIN_TEMPERATURE], which a ring or watch measures through the night.
+     */
+    BODY_TEMPERATURE("°C", Aggregation.LATEST, "Body temperature"),
+    /** From a body composition scale. */
+    MUSCLE_MASS("kg", Aggregation.LATEST, "Muscle mass"),
+    /** From a body composition scale: water as a share of weight. */
+    BODY_WATER("%", Aggregation.LATEST, "Body water"),
 }
 
 /** One reading: at [start], or (for sums like steps) over [start]..[end]. */
@@ -126,6 +135,12 @@ enum class DeviceKind(val label: String) {
     HEART_RATE_STRAP("Heart rate strap"),
     BP_MONITOR("Blood pressure monitor"),
     GLUCOSE_METER("Glucose meter"),
+    /** A scale using Bluetooth's standard Weight Scale (and Body Composition) profiles, read by the app itself. */
+    SCALE("Scale"),
+    /** A thermometer using Bluetooth's standard Health Thermometer profile. */
+    THERMOMETER("Thermometer"),
+    /** A pulse oximeter using Bluetooth's standard Pulse Oximeter profile. */
+    PULSE_OXIMETER("Pulse oximeter"),
     MANUAL("Entered by hand"),
     OTHER("Other device"),
 }

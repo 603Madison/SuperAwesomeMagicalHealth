@@ -140,6 +140,36 @@ object Combine {
         Metric.STRESS to 25.0,
     )
 
+    // ---- Spot readings ----
+
+    /**
+     * Devices that take a reading when someone uses them (a cuff, a fingertip pulse oximeter, a
+     * thermometer, a scale, a glucose meter) rather than being worn: what they give is a moment.
+     */
+    val SPOT_KINDS: Set<DeviceKind> = setOf(DeviceKind.BP_MONITOR, DeviceKind.GLUCOSE_METER, DeviceKind.SCALE, DeviceKind.THERMOMETER, DeviceKind.PULSE_OXIMETER)
+
+    /** What a worn device measures through the day and night, which a spot reading mustn't stand in for. */
+    val WORN_METRICS: Set<Metric> = setOf(Metric.HEART_RATE, Metric.RESTING_HEART_RATE, Metric.SPO2, Metric.RESPIRATORY_RATE)
+
+    fun spots(devices: Map<String, DeviceRef>): Set<String> = devices.values.filter { it.kind in SPOT_KINDS }.mapTo(mutableSetOf()) { it.id }
+
+    /**
+     * Where a worn device (a ring, a watch, a strap) measured [WORN_METRICS], spot devices' readings of
+     * the same are left out of [samples]: a fingertip oximeter's one reading isn't a night's blood
+     * oxygen, nor its pulse the day's heart rate. They still count where nothing worn measured, or
+     * where the person chose that device for the reading.
+     */
+    fun wornFirst(samples: List<StoredSample>, devices: Map<String, DeviceRef>, choices: DeviceChoices): List<StoredSample> {
+        val spots = spots(devices)
+        if (spots.isEmpty() || samples.none { it.deviceId in spots }) return samples
+        val worn = WORN_METRICS.filterTo(mutableSetOf()) { m ->
+            val chosen = choices.choices.lastOrNull { it.metric == m }?.deviceId
+            (chosen == null || chosen !in spots) && samples.any { it.metric == m && it.deviceId !in spots }
+        }
+        if (worn.isEmpty()) return samples
+        return samples.filter { it.metric !in worn || it.deviceId !in spots }
+    }
+
     fun suits(metric: Metric, kind: DeviceKind?, name: String): Double = (SUITS[metric] ?: Suits(1.0, 1.0, 1.0, 1.0, 1.0)).of(placement(kind, name))
 
     /** Short names for devices among [refs]: "ring", "watch" where that tells them apart, the device's own name otherwise. */

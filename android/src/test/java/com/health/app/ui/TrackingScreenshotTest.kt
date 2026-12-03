@@ -53,6 +53,14 @@ import com.health.api.WaterEntry
 import com.health.app.data.Settings
 import com.health.app.data.ThemeMode
 import com.health.app.devices.vitals.FoundMonitor
+import com.health.app.devices.vitals.LastReading
+import com.health.app.devices.vitals.MonitorMapping
+import com.health.app.devices.vitals.VitalsProtocol
+import com.health.app.ui.devices.AddDeviceScreen
+import com.health.app.ui.devices.HealthDeviceActions
+import com.health.app.ui.devices.HealthDeviceScreen
+import com.health.app.ui.devices.HealthDevicesUi
+import com.health.app.ui.devices.Pairing
 import com.health.app.devices.vitals.MonitorKind
 import com.health.app.devices.vitals.PairedMonitor
 import com.health.app.devices.vitals.VitalsConduit
@@ -75,8 +83,6 @@ import com.health.app.ui.tracking.HabitForm
 import com.health.app.ui.tracking.HabitsActions
 import com.health.app.ui.tracking.HabitsScreen
 import com.health.app.ui.tracking.HabitsState
-import com.health.app.ui.tracking.MonitorPairScreen
-import com.health.app.ui.tracking.MonitorsUi
 import com.health.app.ui.tracking.SymptomForm
 import com.health.app.ui.tracking.SymptomsActions
 import com.health.app.ui.tracking.SymptomsScreen
@@ -336,19 +342,69 @@ class TrackingScreenshotTest {
     @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
     fun devicesMonitors() {
         val state = DevicesState(healthConnect = HealthConnectState.ON, statuses = mapOf(VitalsConduit.ID to ConduitStatus(now - 3 * 60_000, true, null, samples = 2)), loading = false)
-        val monitors = MonitorsUi(listOf(PairedMonitor(MonitorKind.BLOOD_PRESSURE, "C4:7C:8D:6A:01:02", "Omron M7")))
-        render { Frame("devices") { DevicesScreen(state, DevicesActions(), now, monitors) } }
+        render { Frame("devices") { DevicesScreen(state, DevicesActions(), now, HealthDevicesUi(pairedDevices, units = Units.IMPERIAL)) } }
         save("devices_monitors")
     }
 
+    /** A cuff, a scale and a thermometer, each with its last reading. */
+    private val pairedDevices by lazy {
+        val local = { minutesAgo: Long -> java.time.Instant.ofEpochMilli(now - minutesAgo * 60_000).atZone(zone).toLocalDateTime() }
+        listOf(
+            PairedMonitor(
+                MonitorKind.BLOOD_PRESSURE, "C4:7C:8D:6A:01:02", "Omron M7", model = "HEM-7361T", battery = 80,
+                last = LastReading(now - 25 * 60_000, MonitorMapping.bloodPressure(
+                    VitalsProtocol.BpReading(128, 82, 97, 66, local(26), 1, VitalsProtocol.BpStatus(bodyMovement = true)), zone, now,
+                )),
+                lastContactAt = now - 25 * 60_000,
+            ),
+            PairedMonitor(
+                MonitorKind.SCALE, "D4:43:8A:12:34:56", "Bathroom scale", battery = 55, userIndex = 2, consentCode = 1234,
+                last = LastReading(now - 6 * 3_600_000, MonitorMapping.weighing(
+                    VitalsProtocol.WeightReading(70.2, local(380), 2, null, null), VitalsProtocol.BodyComposition(24.5, local(380), 2), zone, now,
+                )!!),
+            ),
+            PairedMonitor(MonitorKind.THERMOMETER, "E0:11:22:33:44:55", "Thermometer"),
+        )
+    }
+
     @Test
-    fun monitorPair() {
+    @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
+    fun addDevice() {
         val found = listOf(
             FoundMonitor("C4:7C:8D:6A:01:02", "BLESmart_0000021F", MonitorKind.BLOOD_PRESSURE, -58),
             FoundMonitor("D0:3E:7D:11:42:9A", "Contour7830H", MonitorKind.GLUCOSE, -71),
+            FoundMonitor("D4:43:8A:12:34:56", "SBF72", MonitorKind.SCALE, -64),
+            FoundMonitor("E0:11:22:33:44:55", "TAT-5000", MonitorKind.THERMOMETER, -80),
+            FoundMonitor("F1:22:33:44:55:66", "PO60", MonitorKind.PULSE_OXIMETER, -67),
         )
-        render(dark = true) { Frame("devices") { MonitorPairScreen(found, searching = false, error = null, onBack = {}, onSearchAgain = {}) {} } }
-        save("monitor_pair_dark")
+        render { Frame("devices") { AddDeviceScreen(found, searching = true, error = null, pairing = null, onBack = {}, onSearchAgain = {}, onPick = {}) } }
+        save("add_device")
+    }
+
+    @Test
+    fun addDeviceNothingFound() {
+        render(dark = true) { Frame("devices") { AddDeviceScreen(emptyList(), searching = false, error = null, pairing = null, onBack = {}, onSearchAgain = {}, onPick = {}) } }
+        save("add_device_empty_dark")
+    }
+
+    @Test
+    fun addDevicePairing() {
+        val scale = FoundMonitor("D4:43:8A:12:34:56", "SBF72", MonitorKind.SCALE, -64)
+        render { Frame("devices") { AddDeviceScreen(emptyList(), searching = false, error = null, pairing = Pairing(scale), onBack = {}, onSearchAgain = {}, onPick = {}) } }
+        save("add_device_scale")
+    }
+
+    @Test
+    fun healthDevicePage() {
+        val status = ConduitStatus(now - 25 * 60_000, true, null, samples = 1)
+        render { Frame("devices") { HealthDeviceScreen(pairedDevices[0], status, false, Units.METRIC, com.health.api.GlucoseUnit.MMOL_L, now, zone, {}, HealthDeviceActions()) } }
+        save("health_device")
+    }
+
+    @Test
+    fun healthDevicePageNew() {
+        render(dark = true) { Frame("devices") { HealthDeviceScreen(pairedDevices[2], null, false, Units.IMPERIAL, com.health.api.GlucoseUnit.MMOL_L, now, zone, {}, HealthDeviceActions()) } }
+        save("health_device_new_dark")
     }
 
     @Test

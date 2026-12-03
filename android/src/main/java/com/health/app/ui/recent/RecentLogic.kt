@@ -54,7 +54,7 @@ object Recent {
         HRV -> listOf(Metric.HRV)
         STRESS -> listOf(Metric.STRESS)
         BREATHING -> listOf(Metric.RESPIRATORY_RATE)
-        TEMPERATURE -> listOf(Metric.SKIN_TEMPERATURE, Metric.TEMPERATURE_DEVIATION)
+        TEMPERATURE -> listOf(Metric.SKIN_TEMPERATURE, Metric.TEMPERATURE_DEVIATION, Metric.BODY_TEMPERATURE)
         STEPS -> listOf(Metric.STEPS)
         else -> emptyList()
     }
@@ -92,10 +92,13 @@ object Recent {
 
     /**
      * Whether a kind of device records what the page shows (a night, heart rate, steps…), so its
-     * row on Devices opens its last 24 hours. Blood pressure monitors, glucose meters and what's
+     * row on Devices opens its last 24 hours. Blood pressure monitors, glucose meters, scales,
+     * thermometers and pulse oximeters (a reading now and then) and what's
      * entered by hand don't.
      */
-    fun records(kind: DeviceKind): Boolean = kind !in setOf(DeviceKind.BP_MONITOR, DeviceKind.GLUCOSE_METER, DeviceKind.MANUAL)
+    fun records(kind: DeviceKind): Boolean = kind !in setOf(
+        DeviceKind.BP_MONITOR, DeviceKind.GLUCOSE_METER, DeviceKind.SCALE, DeviceKind.THERMOMETER, DeviceKind.PULSE_OXIMETER, DeviceKind.MANUAL,
+    )
 
     /** When the chosen device last synced, or for all of them the latest any did; null if none ever has. */
     fun lastSync(readings: RecentReadings, known: List<Device>): Long? {
@@ -186,7 +189,7 @@ object Recent {
 
     /** A reading in the person's units (temperatures in °F for imperial); the rest as they come. */
     fun shown(metric: Metric, value: Double, units: Units): Double = when (metric) {
-        Metric.SKIN_TEMPERATURE -> temperature(value, units)
+        Metric.SKIN_TEMPERATURE, Metric.BODY_TEMPERATURE -> temperature(value, units)
         Metric.TEMPERATURE_DEVIATION -> temperatureChange(value, units)
         else -> value
     }
@@ -198,14 +201,14 @@ object Recent {
         Metric.SPO2 -> "%"
         Metric.STRESS -> ""
         Metric.RESPIRATORY_RATE -> "per min"
-        Metric.SKIN_TEMPERATURE, Metric.TEMPERATURE_DEVIATION -> if (units == Units.IMPERIAL) "°F" else "°C"
+        Metric.SKIN_TEMPERATURE, Metric.TEMPERATURE_DEVIATION, Metric.BODY_TEMPERATURE -> if (units == Units.IMPERIAL) "°F" else "°C"
         Metric.STEPS -> "steps"
         else -> metric.unit
     }
 
     /** A value already in the person's units (see [shown]), as its number alone: "64", "33.4", "+0.3", "4,210". */
     fun number(metric: Metric, shownValue: Double): String = when (metric) {
-        Metric.SKIN_TEMPERATURE -> String.format(Locale.getDefault(), "%.1f", shownValue)
+        Metric.SKIN_TEMPERATURE, Metric.BODY_TEMPERATURE -> String.format(Locale.getDefault(), "%.1f", shownValue)
         Metric.TEMPERATURE_DEVIATION -> {
             val sign = if (shownValue > 0.049) "+" else if (shownValue < -0.049) "−" else "±"
             sign + String.format(Locale.getDefault(), "%.1f", kotlin.math.abs(shownValue))
@@ -238,7 +241,7 @@ object Recent {
         val high = stat("Highest", series.max)
         val average = stat("Average", series.average)
         return when (metric) {
-            Metric.HEART_RATE, Metric.SKIN_TEMPERATURE, Metric.RESPIRATORY_RATE -> listOfNotNull(low, high, average)
+            Metric.HEART_RATE, Metric.SKIN_TEMPERATURE, Metric.BODY_TEMPERATURE, Metric.RESPIRATORY_RATE -> listOfNotNull(low, high, average)
             Metric.SPO2 -> listOfNotNull(low, average)
             Metric.HRV, Metric.TEMPERATURE_DEVIATION -> listOfNotNull(average)
             Metric.STRESS -> listOfNotNull(average, high)
