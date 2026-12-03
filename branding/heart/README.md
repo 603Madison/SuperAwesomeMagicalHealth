@@ -1,67 +1,56 @@
-# The heart logo (a draft)
+# The app icon: the heart
 
-A rounded heart with the current logo's heartbeat inside, in the family's Aurora (purple into
-green), drawn with the current icon's white strokes. **The app icon hasn't changed yet**: this
-folder holds everything needed to switch, for when the owner decides. The heart already shows in
-the apps, on You › About and in the little moment seven taps on its version open.
+A night tile (`#141a2e`) with a soft purple aurora glow at its top left (`#a06cff`); a solid heart,
+a little wider than tall, in a pink lilac to mint gradient (`#e3b8ff` → `#7fe3c4`); the heartbeat
+cut through it in the tile's colour; and a white four-point sparkle at the top right. (The owner
+chose it as "E6" from a set of drafts.)
 
-Everything here is written by `make.py` (no dependencies) from one heart and one heartbeat, so
-change the shapes there and run it again:
+Everything is written by `make.py` (no dependencies) from one heart, one heartbeat and one
+placement, so change them there and run it again:
 
 ```bash
 python3 branding/heart/make.py
 ```
 
-The apps draw the same path data themselves (`web/src/components/HeartMark.tsx`,
-`android/…/ui/you/HeartMark.kt`): change those too if the shape changes.
+It writes this folder's SVGs and PNGs **and the app's own copies** (below), checks that the
+Android foreground stays inside the 66 dp safe zone, and prints the heartbeat's outline for the
+in-app heart. The PNGs are drawn by a headless Chrome or Chromium if one is installed; without
+one, they're left as they are.
 
-## What's here
+The apps draw the heart themselves too, without the tile or sparkle
+(`web/src/components/HeartMark.tsx`, `android/…/ui/you/HeartMark.kt`: About's header and the little
+moment seven taps on its version open), with the heartbeat cut out so the page shows through: the
+icon's colours on a dark page, deeper ones on a light page (`#a24fe0` → `#0a8f6c`, both at least
+3:1 against it). If the shape changes, copy its path data, `ECG_CUT`, the placement and the view
+box there.
+
+## What it writes
 
 | File | What it is |
 | --- | --- |
-| `svg/heart-icon.svg` | The app icon: the Aurora tile with the heart in white (replaces `web/public/icon.svg`). |
-| `svg/heart-icon-small.svg` | The same for 16 to 32 px (the favicon): the heart a little larger, the heartbeat's ends shorter, so it never runs into the sides. |
-| `svg/heart-mark-light.svg`, `svg/heart-mark-dark.svg` | The heart on its own in the Aurora gradient, for a light or a dark page. |
-| `svg/heart-monochrome.svg` | One colour (`currentColor`), no fill: themed icons, printing. |
-| `android/res/drawable/ic_launcher_foreground.xml` | The adaptive icon's foreground: the heart in white inside the 66 dp safe zone. |
-| `android/res/drawable/ic_launcher_monochrome.xml` | The themed icon's layer (Android 13 and later). |
-| `android/res/drawable/heart_mark_light.xml`, `heart_mark_dark.xml` | The heart mark as vector drawables, for a light or a dark background. |
-| `android/res/mipmap-anydpi/ic_launcher.xml`, `ic_launcher_round.xml` | The adaptive icon, pointing its monochrome layer at its own drawable. |
-| `png/heart-icon-512.png`, `png/heart-icon-192.png` | The app icon as bitmaps (F-Droid wants a 512 px PNG). |
+| `svg/heart-icon.svg` | The app icon: the rounded tile, the heart, the sparkle. |
+| `svg/heart-icon-full.svg` | The same with square corners, for Apple's own mask. |
+| `svg/heart-icon-small.svg` | The favicon (16 to 32 px): the heart and sparkle larger, a bolder heartbeat that's just the spike. |
+| `svg/heart-mark-light.svg`, `svg/heart-mark-dark.svg` | The heart on its own, heartbeat cut out, for a light or a dark page. |
+| `svg/heart-monochrome.svg` | One colour (`currentColor`): the heart with its heartbeat cut out, and the sparkle. Themed icons, printing. |
+| `png/heart-icon-512.png`, `png/heart-icon-192.png` | The app icon as bitmaps, corners transparent. |
+| `png/apple-touch-icon-180.png` | The square-cornered icon at 180 px. |
 
-The background layer doesn't change: `android/src/main/res/drawable/ic_launcher_background.xml`
-is already the Aurora gradient.
+And in the app:
 
-## Switching the app icon to the heart
+| File | From |
+| --- | --- |
+| `android/src/main/res/drawable/ic_launcher_background.xml` | The adaptive icon's background: the night tile and its glow (a radial gradient), over the whole 108 dp canvas. |
+| `android/src/main/res/drawable/ic_launcher_foreground.xml` | Its foreground: the heart, heartbeat and sparkle, placed as on the tile (the tile is the middle 72 dp), all inside the 66 dp safe zone so no launcher's mask clips the sparkle. Also the Android 12+ splash screen's icon. |
+| `android/src/main/res/drawable/ic_launcher_monochrome.xml` | The themed icon's layer (Android 13+): the heart with its heartbeat cut out (even-odd), and the sparkle. |
+| `android/src/main/res/mipmap-anydpi/ic_launcher.xml`, `ic_launcher_round.xml` | The adaptive icon (minSdk is 28, so no bitmap mipmaps). |
+| `web/public/icon.svg` | The web app's icon: its sidebar and sign-in logos, and web push notifications. |
+| `web/public/favicon.svg` | `svg/heart-icon-small.svg`: the browser tab (`web/index.html`). |
+| `web/public/apple-touch-icon.png` | `png/apple-touch-icon-180.png`: the home screen icon on iPhones and iPads. |
+| `fdroid/repo-icon.png`, `fdroid/metadata/app.superawesomemagical.health/en-US/images/icon.png` | `png/heart-icon-512.png`: F-Droid's app icon, and the repository's (`fdroid/build.py` also puts it on its page). |
 
-1. **Android** (adaptive and themed icons): copy the launcher files over the app's own.
+The splash screen's background is the tile's colour (`@color/splash`, set in both themes'
+`Theme.Health`), so the app opens on the heart over the night tile.
 
-   ```bash
-   cp branding/heart/android/res/drawable/ic_launcher_foreground.xml android/src/main/res/drawable/
-   cp branding/heart/android/res/drawable/ic_launcher_monochrome.xml android/src/main/res/drawable/
-   cp branding/heart/android/res/mipmap-anydpi/ic_launcher*.xml android/src/main/res/mipmap-anydpi/
-   ```
-
-   Today `ic_launcher.xml` uses the foreground as its monochrome layer too; the heart has a layer of
-   its own (no fill), so the themed icon is a clean outline.
-
-2. **Web** (favicon, Apple touch icon, the sidebar and sign-in logos, web push notifications all
-   use `/icon.svg`; there's no web manifest): replace `web/public/icon.svg` with
-   `svg/heart-icon.svg`. For a crisper favicon, also copy `svg/heart-icon-small.svg` to
-   `web/public/favicon.svg` and point `<link rel="icon">` in `web/index.html` at it (leave
-   `apple-touch-icon` on `/icon.svg`).
-
-3. **F-Droid**: the app's icon and the repository's icon are both the 512 px PNG.
-
-   ```bash
-   cp branding/heart/png/heart-icon-512.png fdroid/metadata/app.superawesomemagical.health/en-US/images/icon.png
-   cp branding/heart/png/heart-icon-512.png fdroid/repo-icon.png
-   ```
-
-   `fdroid/build.py` copies `repo-icon.png` into the repository and onto its page (`icon.png`).
-
-4. Run the checks in CLAUDE.md, look at the launcher icon on a phone (light and dark wallpaper,
-   and themed icons on), and mention the new icon in the release notes.
-
-The Pebble watch app's menu icon (`pebble/resources/images/menu_icon.png`, 25 px) isn't part of
-this draft.
+The Pebble watch app's menu icon (`pebble/resources/images/menu_icon.png`, 25 px) is already a
+small purple heart with a heartbeat; it isn't drawn from here.

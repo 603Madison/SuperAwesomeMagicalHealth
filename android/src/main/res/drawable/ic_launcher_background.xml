@@ -1,23 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Aurora: the family's purple fading into its green, top left to bottom right. -->
+<!-- The app icon's background: the night tile, with a soft purple aurora at its top left. Written by branding/heart/make.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="0"
-                android:startY="0"
-                android:endX="108"
-                android:endY="108">
-                <item android:offset="0" android:color="#FF6A3FD6" />
-                <item android:offset="0.55" android:color="#FF4F48C9" />
-                <item android:offset="1" android:color="#FF0F9D77" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <group android:scaleX="0.140625" android:scaleY="0.140625" android:translateX="18" android:translateY="18">
+        <path android:pathData="M-128 -128h768v768h-768z" android:fillColor="#FF141A2E" />
+        <path android:pathData="M-128 -128h768v768h-768z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="128" android:centerY="25.6" android:gradientRadius="435.2">
+                    <item android:offset="0" android:color="#73A06CFF" />
+                    <item android:offset="1" android:color="#00A06CFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
 </vector>
