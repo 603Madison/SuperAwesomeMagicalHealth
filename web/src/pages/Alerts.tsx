@@ -9,6 +9,8 @@ import {
   type AlertClock, type AlertNumber,
 } from "../lib/alerts";
 import { dayLabel } from "../lib/format";
+import { F, useFields } from "../lib/fields";
+import { illnessStartPath, startsIllness } from "../lib/illness";
 import { useSession } from "../lib/session";
 import { clockTime, dateIn } from "../lib/today";
 import {
@@ -114,6 +116,7 @@ function AlertCard({ alert: a, isNew, clock, onPutAway }: { alert: HealthAlert; 
   const titleId = useId();
   const away = isAway(a);
   const urgent = a.level === "URGENT" && !away;
+  const { has } = useFields();
   const level = a.level.toLowerCase();
   const evidence = a.evidence ?? [];
   const from = devicesText(a.devices);
@@ -163,6 +166,7 @@ function AlertCard({ alert: a, isNew, clock, onPutAway }: { alert: HealthAlert; 
         <>
           {details}
           <div className="alert-actions">
+            {startsIllness(a.kind) && has(F.SYMPTOMS_ILLNESS) && <Link to={illnessStartPath(a.start)} className="btn btn-tonal">Start tracking</Link>}
             <Menu label={`Put away: ${a.title}`} buttonClass="btn btn-ghost alert-put-away" trigger={<>Put away</>} items={[
               ...(isAboutIllness(a)
                 ? ILLNESS_FEEDBACK.map(([id, label]) => ({ label, onSelect: () => onPutAway(undefined, id) }))

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { BarChart3, CloudSun, History, Pencil, Plus, Sparkles, Square, Stethoscope, Trash2, Zap } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BarChart3, CloudSun, History, Pencil, Plus, Sparkles, Square, Stethoscope, Thermometer, Trash2, Zap } from "lucide-react";
 import { api } from "../lib/api";
+import { F, useFields } from "../lib/fields";
+import { ILLNESS_PATH, illnessCheckInPath } from "../lib/illness";
 import { clock, dayLabel, hm, isoDate, localInput, shortDate } from "../lib/format";
 import { useSession } from "../lib/session";
 import { useReadOnly } from "../lib/viewing";
@@ -29,6 +32,8 @@ export function Symptoms() {
   const entries = useLoad(() => api.symptoms(30), []);
   const migraines = useLoad(() => api.migraines(90), []);
   const summary = useLoad(() => api.symptomsSummary(days), [days]);
+  const { has } = useFields();
+  const ill = useLoad(() => (has(F.SYMPTOMS_ILLNESS) ? api.illness().catch(() => null) : Promise.resolve(null)), [has(F.SYMPTOMS_ILLNESS)]);
   const [logging, setLogging] = useState<SymptomEntry | { symptom: string } | null>(null);
   const [migraine, setMigraine] = useState<Migraine | null>(null);
   const open = (migraines.data ?? []).find((m) => m.end == null);
@@ -45,7 +50,17 @@ export function Symptoms() {
   ].sort((a, b) => b.at - a.at);
 
   const range = <Segmented label="Range" value={days} onChange={setDays} options={[{ value: 30, label: "Month" }, { value: 90, label: "3 months" }, { value: 365, label: "Year" }]} />;
+  const illOpen = ill.data?.open?.episode.end == null ? ill.data?.open : undefined;
   const sections: Section[] = [
+    // A cold, flu or COVID, on its own page.
+    { id: "illness", label: "Feeling ill", when: has(F.SYMPTOMS_ILLNESS) && (!readOnly || !!ill.data?.open || (ill.data?.past.length ?? 0) > 0), node: (
+      <Card title="Feeling ill" icon={<Thermometer size={18} />} link={{ to: ILLNESS_PATH, label: "Open Feeling ill" }} className="span-2">
+        {illOpen ? <p>{illOpen.line}</p> : (
+          <p className="muted">{readOnly ? "Colds, flu and COVID tracked before." : "A cold, flu or COVID? Track it day by day, and see which it looks most like and when people tend to feel better."}</p>
+        )}
+        {!readOnly && <Link to={illOpen ? illnessCheckInPath() : ILLNESS_PATH} className="btn btn-tonal illness-go">{illOpen ? "Check in" : "I'm feeling ill"}</Link>}
+      </Card>
+    ) },
     { id: "quick", label: "Quick log", when: !readOnly, node: (
       <Card title="Quick log" icon={<Stethoscope size={18} />} className="span-2">
         <div className="tag-list">

@@ -7,6 +7,7 @@ import { careAreas, careOrder, type CareArea, type CareAreaInfo } from "../lib/c
 import { careCard, claimsShown, denialLine, newDenialsText } from "../lib/claims";
 import { wearState, wornFor, onFor, WORN_KINDS } from "../lib/continence";
 import { F, useFields, useFoodNumbers } from "../lib/fields";
+import { ILLNESS_PATH, careIllness, illnessCheckInPath } from "../lib/illness";
 import { clock, num, useToday } from "../lib/format";
 import { useScreenLayout } from "../lib/layout";
 import { NAMES } from "../lib/nav";
@@ -64,6 +65,8 @@ export function Care() {
   const calm = useLoad(() => (!viewing || is("MIND") ? Promise.all([api.meditationSummary(30), loadMeditations().catch(() => [])]).catch(() => null) : Promise.resolve(null)), [!!viewing, is("MIND"), logged]);
   // Insurance claims: the person's own only, once an insurer is connected.
   const claims = useLoad(() => (!viewing ? api.claimsSummary().catch(() => null) : Promise.resolve(null)), [!!viewing, logged]);
+  // A cold, flu or COVID going on: Symptoms' card says where it is.
+  const ill = useLoad(() => (is("SYMPTOMS") && has(F.SYMPTOMS_ILLNESS) ? api.illness().catch(() => null) : Promise.resolve(null)), [is("SYMPTOMS"), has(F.SYMPTOMS_ILLNESS), logged]);
   const [changing, setChanging] = useState(false);
   const [arranging, setArranging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -198,7 +201,20 @@ export function Care() {
         );
       }
       case "VITALS": return <AreaCard {...props} sub={lineText(vitalsLine(m.vitals, m.vitals?.targets.glucoseUnit ?? "MMOL_L")) ?? "No readings today"} />;
-      case "SYMPTOMS": return <AreaCard {...props} sub={lineText(symptomsLine(m.symptoms)) ?? "Nothing logged today"} />;
+      case "SYMPTOMS": {
+        const open = ill.data?.open;
+        const now = open && open.episode.end == null ? careIllness(open) : null;
+        return (
+          <AreaCard {...props} sub={lineText(symptomsLine(m.symptoms)) ?? "Nothing logged today"}>
+            {now && (
+              <NowBox title={now.title} sub={now.sub}
+                action={now.checkIn && !readOnly
+                  ? <Button variant="primary" className="care-btn" onClick={() => navigate(illnessCheckInPath())} aria-label={`Check in: ${open!.line}`}>Check in</Button>
+                  : <Button variant="tonal" className="care-btn is-soft" onClick={() => navigate(ILLNESS_PATH)} aria-label={`Open: ${open!.line}`}>Open</Button>} />
+            )}
+          </AreaCard>
+        );
+      }
       case "HABITS": return <AreaCard {...props} sub={lineText(habitsLine(m.habits ?? [])) ?? "None set up yet"} />;
       case "HORMONES": return <AreaCard {...props} sub={lineText(hormonesLine(m.hormones)) ?? "Nothing due"} />;
       case "MEDITATION": {

@@ -888,7 +888,9 @@ export type AppPage =
   /** Guided meditation: everyone's (a viewer reaches its sessions only with Mind shared). */
   | "MEDITATION"
   /** Insurance claims: the person's own, never shared. */
-  | "CLAIMS";
+  | "CLAIMS"
+  /** Feeling ill: a cold, flu or COVID episode (part of Symptoms). */
+  | "ILLNESS";
 
 /** A feature's own page (AppPage.of). */
 export const MODULE_PAGE: Record<Module, AppPage> = {
@@ -2190,7 +2192,9 @@ export type WebhookEvent =
   | "GLUCOSE_HIGH" | "MIGRAINE" | "HABIT_DUE" | "APPOINTMENT_SOON" | "DEVICE_BATTERY_LOW" | "DEVICE_QUIET" | "DIGEST" | "TEST"
   | "BLADDER_TRAINING" | "CONTINENCE_CHANGE" | "SUPPLIES_LOW" | "CYCLE_REMINDER" | "VOICE_PRACTICE" | "HEALTH_ALERT"
   /** The nightly meditation reminder ("meditation.reminder"): only ever "time to wind down". */
-  | "WIND_DOWN";
+  | "WIND_DOWN"
+  /** Feeling ill: time for another COVID home test, 48 hours after a negative one ("illness.retest"). */
+  | "ILLNESS_RETEST";
 
 export interface Webhook {
   name: string;
@@ -3210,7 +3214,7 @@ export type TodaySection =
 export type QuickAction =
   | "FOOD" | "WATER" | "MOOD" | "PERIOD" | "BLADDER" | "DOSE" | "WEIGHT" | "COFFEE" | "DRINK" | "WORKOUT" | "SLEEP"
   | "CHECK_IN" | "SYMPTOM" | "BLOOD_PRESSURE" | "GLUCOSE" | "HABIT" | "ENERGY" | "OVERLOAD" | "CALM" | "MOMENT"
-  | "PHOTO" | "MEASUREMENTS" | "APPOINTMENT" | "MEDITATE";
+  | "PHOTO" | "MEASUREMENTS" | "APPOINTMENT" | "MEDITATE" | "ILL";
 
 /** Quick actions, in the default order, with the feature each needs (null: always). */
 export const QUICK_ACTIONS: { id: QuickAction; label: string; module: Module | null }[] = [
@@ -3227,6 +3231,7 @@ export const QUICK_ACTIONS: { id: QuickAction; label: string; module: Module | n
   { id: "PHOTO", label: "Photo", module: "PHOTOS" }, { id: "MEASUREMENTS", label: "Measurements", module: "BODY" },
   { id: "APPOINTMENT", label: "Appointment", module: "APPOINTMENTS" },
   { id: "MEDITATE", label: "Meditate", module: null },
+  { id: "ILL", label: "Feeling ill", module: "SYMPTOMS" },
 ];
 /* How many quick actions show in Today's row (QuickAction.SHOWN) is lib/today.ts's QUICK_ROW. */
 
@@ -3516,7 +3521,9 @@ export type TimelineKind =
   | "ENERGY" | "OVERLOAD" | "FOCUS" | "ROUTINE" | "SYMPTOM" | "BLOOD_PRESSURE" | "GLUCOSE" | "WEIGHT" | "MEASUREMENT"
   | "HABIT" | "APPOINTMENT" | "VOICE_PRACTICE" | "TRANSITION_MOMENT" | "CYCLE_DAY" | "PHOTO" | "HEALTH_ALERT"
   /** A claim the insurer denied, on the day of the care (never shared). */
-  | "CLAIM" | "OTHER";
+  | "CLAIM"
+  /** Feeling ill: it began, a check-in, a home test, feeling better. */
+  | "ILLNESS" | "OTHER";
 
 /** One thing in the day's timeline ("Your day"). */
 export interface TimelineItem {
@@ -3549,7 +3556,9 @@ export type NowKind =
   /** A claim newly denied, not opened or put away yet (never shared). */
   | "CLAIM_DENIED"
   /** The account itself: a password reset an admin started, or one just done (never shared). */
-  | "ACCOUNT" | "OTHER";
+  | "ACCOUNT"
+  /** Feeling ill: today's check-in, not done yet (or a nudge about it). */
+  | "ILLNESS_CHECK_IN" | "OTHER";
 
 /** What a "Right now" item's one action does (NowAction's keys). */
 export type NowActionKey =
@@ -3561,7 +3570,9 @@ export type NowActionKey =
   /** Opens Security (two-factor, sign-ins, access history). */
   | "security.open"
   /** Opens a sign-in waiting for the person's own key, to approve or turn away (ids: requestId). */
-  | "key.approve";
+  | "key.approve"
+  /** Opens today's check-in for an illness (ids: episodeId). */
+  | "illness.checkin";
 
 /** The one thing a "Right now" item offers. */
 export interface NowAction {
@@ -3979,3 +3990,178 @@ export const HA_TEXT = {
   STANDBY_BANNER: "You're on the standby server. Everything is here to read; to change anything, use the main.",
   HANDING_OVER: "This server is handing over to the other one: try again in a moment.",
 } as const;
+
+// ---------------------------------------------------------------- Feeling ill: cold, flu or COVID (Illness.kt, with SYMPTOMS)
+
+export type IllnessLike = "COLD" | "FLU" | "COVID";
+
+/** Each one's name, alone ("Cold") and in a sentence ("a cold"). */
+export const ILLNESS_LIKE: Record<IllnessLike, { label: string; inSentence: string }> = {
+  COLD: { label: "Cold", inSentence: "a cold" },
+  FLU: { label: "Flu", inSentence: "flu" },
+  COVID: { label: "COVID", inSentence: "COVID" },
+};
+
+export type IllnessSymptom =
+  | "FEVER" | "CHILLS" | "COUGH" | "SORE_THROAT" | "RUNNY_NOSE" | "SNEEZING" | "HEADACHE" | "BODY_ACHES" | "TIREDNESS"
+  | "TASTE_SMELL" | "SHORT_OF_BREATH" | "NAUSEA" | "DIARRHOEA";
+
+/** What a check-in asks, in order (IllnessSymptom's labels). */
+export const ILLNESS_SYMPTOMS: { id: IllnessSymptom; label: string }[] = [
+  { id: "FEVER", label: "Fever or feeling feverish" }, { id: "CHILLS", label: "Chills" }, { id: "COUGH", label: "Cough" },
+  { id: "SORE_THROAT", label: "Sore throat" }, { id: "RUNNY_NOSE", label: "Runny or stuffy nose" }, { id: "SNEEZING", label: "Sneezing" },
+  { id: "HEADACHE", label: "Headache" }, { id: "BODY_ACHES", label: "Body aches" }, { id: "TIREDNESS", label: "Tiredness" },
+  { id: "TASTE_SMELL", label: "Loss or change of taste or smell" }, { id: "SHORT_OF_BREATH", label: "Short of breath" },
+  { id: "NAUSEA", label: "Feeling sick or being sick" }, { id: "DIARRHOEA", label: "Diarrhoea" },
+];
+
+/** How bad: 1 a little, 2 quite bad, 3 very bad. */
+export const ILLNESS_LEVELS = ["A little", "Quite bad", "Very bad"];
+
+export type IllnessOnset = "SUDDEN" | "GRADUAL";
+export const ILLNESS_ONSETS: { id: IllnessOnset; label: string }[] = [
+  { id: "SUDDEN", label: "Suddenly, within a few hours" }, { id: "GRADUAL", label: "Gradually, over a day or two" },
+];
+
+export type IllnessTestKind = "COVID_HOME" | "COVID_PCR" | "FLU";
+export const ILLNESS_TESTS: { id: IllnessTestKind; label: string }[] = [
+  { id: "COVID_HOME", label: "COVID home test" }, { id: "COVID_PCR", label: "COVID PCR test" }, { id: "FLU", label: "Flu test" },
+];
+export type IllnessTestResult = "POSITIVE" | "NEGATIVE";
+
+export interface IllnessTest {
+  at: number;
+  kind: IllnessTestKind;
+  result: IllnessTestResult;
+  id?: string;
+}
+
+/** One illness, from when symptoms began to feeling better. Sealed on the server. */
+export interface IllnessEpisode {
+  onset: number;
+  end?: number;
+  onsetKind?: IllnessOnset;
+  exposure: IllnessLike[];
+  tests: IllnessTest[];
+  note?: string;
+  id?: string;
+  date?: string;
+}
+
+/** POST /api/illness. */
+export interface IllnessStart {
+  onset: number;
+  onsetKind?: IllnessOnset;
+  exposure?: IllnessLike[];
+  checkIn?: IllnessCheckIn;
+  note?: string;
+}
+
+/** How it's going: POST /api/illness/{id}/checkins. */
+export interface IllnessCheckIn {
+  at: number;
+  /** IllnessSymptom name to how bad (1–3). */
+  symptoms: Partial<Record<string, number>>;
+  other?: string[];
+  /** 1 very unwell … 5 well. */
+  feeling?: number;
+  /** Typed in, in °C. */
+  temperatureC?: number;
+  helps?: string[];
+  note?: string;
+  episodeId?: string;
+  id?: string;
+  date?: string;
+}
+
+export const ILLNESS_HELPS = ["rest", "fluids", "a warm drink", "honey", "a steamy shower", "fresh air", "sleep"];
+export const ILLNESS_FEELINGS = ["Very unwell", "Unwell", "So-so", "A little better", "Well"];
+
+export interface IllnessReason {
+  like: IllnessLike;
+  text: string;
+  supports: boolean;
+}
+
+export interface IllnessPicture {
+  mostLike?: IllnessLike;
+  alsoPossible: IllnessLike[];
+  headline: string;
+  reasons: IllnessReason[];
+  tested: boolean;
+  testAdvice?: string;
+  /** Always said: only a test can tell COVID and flu apart. */
+  onlyATest: string;
+}
+
+export type IllnessTrend = "UNKNOWN" | "EASING" | "STEADY" | "WORSENING" | "WORSE_AGAIN";
+
+export interface IllnessCourse {
+  day: number;
+  stage: string;
+  trend: IllnessTrend;
+  trendText: string;
+  betterBy?: string;
+  next: string[];
+  callDoctor?: string;
+  feverDays: number;
+  lastFeverAt?: number;
+  aroundOthers: string;
+}
+
+export interface IllnessHelp {
+  emergencyTitle: string;
+  emergency: string[];
+  doctorTitle: string;
+  doctor: string[];
+  earlyCall?: string;
+  earlyReasons: string[];
+}
+
+export interface IllnessSignDay {
+  date: string;
+  temperatureC?: number;
+  restingHr?: number;
+  hrv?: number;
+  breathing?: number;
+  skinTemp?: number;
+  load?: number;
+}
+
+export interface IllnessUsual {
+  restingHr?: number;
+  hrv?: number;
+  breathing?: number;
+}
+
+/** GET /api/illness/{id}. */
+export interface IllnessView {
+  episode: IllnessEpisode;
+  checkIns: IllnessCheckIn[];
+  picture: IllnessPicture;
+  course: IllnessCourse;
+  help: IllnessHelp;
+  days: IllnessSignDay[];
+  usual?: IllnessUsual;
+  signs: string[];
+  medicines: string[];
+  checkedInToday: boolean;
+  /** "Feeling ill · day 3 · most like a cold · easing". */
+  line: string;
+}
+
+export interface IllnessPast {
+  id: string;
+  onset: number;
+  end?: number;
+  days: number;
+  mostLike?: IllnessLike;
+  tested: boolean;
+  line: string;
+}
+
+/** GET /api/illness. */
+export interface IllnessOverview {
+  open?: IllnessView;
+  past: IllnessPast[];
+}

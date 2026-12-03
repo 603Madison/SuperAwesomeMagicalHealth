@@ -59,6 +59,7 @@ const Admin = lazyPage(() => import("./pages/Admin"), "Admin");
 const Vitals = lazyPage(() => import("./pages/Vitals"), "Vitals");
 const Habits = lazyPage(() => import("./pages/Habits"), "Habits");
 const Symptoms = lazyPage(() => import("./pages/Symptoms"), "Symptoms");
+const Illness = lazyPage(() => import("./pages/Illness"), "Illness");
 const Hormones = lazyPage(() => import("./pages/Hormones"), "Hormones");
 const Appointments = lazyPage(() => import("./pages/Appointments"), "Appointments");
 const Reports = lazyPage(() => import("./pages/Reports"), "Reports");
@@ -179,6 +180,8 @@ function Shell() {
           <Route path="/vitals" element={<Shared id="VITALS"><Vitals /></Shared>} />
           <Route path="/habits" element={<Shared id="HABITS"><Habits /></Shared>} />
           <Route path="/symptoms" element={<Shared id="SYMPTOMS"><Sealed title="Symptoms & pain"><Symptoms /></Sealed></Shared>} />
+          <Route path="/symptoms/illness" element={<Shared id="SYMPTOMS"><Sealed title="Feeling ill"><Illness /></Sealed></Shared>} />
+          <Route path="/symptoms/illness/:id" element={<Shared id="SYMPTOMS"><Sealed title="Feeling ill"><Illness /></Sealed></Shared>} />
           <Route path="/hormones" element={<Shared id="HORMONES"><Sealed title="Hormone therapy"><Hormones /></Sealed></Shared>} />
           <Route path="/appointments" element={<Shared id="APPOINTMENTS"><Sealed title="Appointments"><Appointments /></Sealed></Shared>} />
           <Route path="/neuro" element={<Shared id="NEURO"><Sealed title="Autism & ADHD"><Neuro /></Sealed></Shared>} />

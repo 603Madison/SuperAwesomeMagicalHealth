@@ -418,7 +418,7 @@ class IllnessHooks(
             Reminder(
                 key = "illness:retest:${e.tests.last().id}", at = at, event = WebhookEvent.ILLNESS_RETEST,
                 title = "Time for another COVID test", body = "It's 48 hours since a negative home test. Two negatives, 48 hours apart, tell you more than one.",
-                privateTitle = "A reminder", privateBody = "", url = "/illness",
+                privateTitle = "A reminder", privateBody = "", url = "/symptoms/illness",
             ),
         )
     }
