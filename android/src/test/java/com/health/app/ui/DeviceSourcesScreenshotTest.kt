@@ -260,8 +260,10 @@ class DeviceSourcesScreenshotTest {
             RingReading.SPO2 to ReadingStatus(answer = Answer.COMPLETE),
             RingReading.HRV to ReadingStatus(latest = now - 50 * 60_000, arrivedAt = now - 7 * 60_000, answer = Answer.COMPLETE),
             RingReading.STRESS to ReadingStatus(answer = Answer.SILENT),
-            RingReading.SKIN_TEMPERATURE to ReadingStatus(offered = false),
+            // Still finding out whether this R02 keeps it.
+            RingReading.SKIN_TEMPERATURE to ReadingStatus(answer = Answer.SILENT),
         ),
+        temperature = null,
     )
 
     private val devicesState = DevicesState(

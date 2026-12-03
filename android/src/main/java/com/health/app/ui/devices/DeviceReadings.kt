@@ -44,14 +44,20 @@ import com.health.app.ui.theme.AppTheme
 object RingReadingText {
     enum class Tone { COMING_IN, WAITING, NOT_COMING }
 
-    fun of(reading: RingReading, status: ReadingStatus?, now: Long): Pair<String, Tone> = when {
+    /** [checking]: the app is still finding out whether the ring keeps it (skin temperature, on most rings). */
+    fun of(reading: RingReading, status: ReadingStatus?, now: Long, checking: Boolean = false): Pair<String, Tone> = when {
         status == null -> "At the next sync" to Tone.WAITING
         !status.offered -> "Not on this ring" to Tone.NOT_COMING
         status.latest != null -> (if (reading == RingReading.SLEEP) "Night ended ${Format.ago(status.latest, now)}" else "Latest ${Format.ago(status.latest, now)}") to Tone.COMING_IN
+        checking -> "Checking whether this ring measures it" to Tone.WAITING
         status.answer == Answer.REFUSED -> "This ring doesn't measure it" to Tone.NOT_COMING
         status.answer == Answer.SILENT -> "No answer from the ring yet" to Tone.NOT_COMING
         else -> "Waiting for its first reading" to Tone.WAITING
     }
+
+    /** The readings to list for the ring: all but those it doesn't keep (skin temperature, once a ring is found not to). */
+    fun listed(readings: RingReadingsState?): List<RingReading> =
+        RingReading.entries.filter { readings?.readings?.get(it)?.offered != false }
 }
 
 /** Each reading the ring can bring in, and when it last did ([readings] null before the ring's first sync). */
@@ -60,8 +66,9 @@ fun RingReadingsList(readings: RingReadingsState?, now: Long, modifier: Modifier
     Column(modifier.fillMaxWidth()) {
         Text("What it brings in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
-        RingReading.entries.forEach { reading ->
-            val (text, tone) = RingReadingText.of(reading, readings?.readings?.get(reading), now)
+        RingReadingText.listed(readings).forEach { reading ->
+            val checking = reading == RingReading.SKIN_TEMPERATURE && readings != null && readings.temperature == null
+            val (text, tone) = RingReadingText.of(reading, readings?.readings?.get(reading), now, checking)
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(toneColor(tone), size = 8.dp)
                 Spacer(Modifier.width(8.dp))

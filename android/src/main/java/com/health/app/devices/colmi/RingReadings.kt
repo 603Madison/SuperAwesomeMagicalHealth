@@ -44,9 +44,54 @@ data class RingReadingsState(
     /** Which of the ring's own measurements the app has turned on ([RingReadingsState.AUTO_MEASURE] once all are). */
     val autoMeasure: Int = 0,
     val readings: Map<RingReading, ReadingStatus> = emptyMap(),
+    /** Whether the ring keeps skin temperature: true or false once the app knows, null while it's finding out. */
+    val temperature: Boolean? = null,
+    /** While finding out: the syncs in a row that asked for skin temperature and got nothing that reads… */
+    val temperatureMisses: Int = 0,
+    /** …and when the first of them was. */
+    val temperatureMissedSince: Long? = null,
 ) {
     /** Whether the ring's own measurements still need turning on (a new ring, or an app that now turns on more). */
     fun needsAutoMeasure(address: String): Boolean = this.address != address || autoMeasure < AUTO_MEASURE
+
+    /** This state, if it's about the ring at [address]; else a fresh one for that ring. */
+    fun of(address: String): RingReadingsState = if (this.address == address) this else RingReadingsState(address = address)
+
+    /**
+     * Whether to ask the ring at [address] (called [name]) for skin temperature, and to turn its
+     * measuring on: the rings known to keep it, and any other until it's found not to.
+     */
+    fun asksTemperature(address: String, name: String?): Boolean =
+        ColmiProtocol.measuresTemperature(name) || of(address).temperature != false
+
+    /**
+     * After asking the ring (called [name]) about skin temperature in a sync at [now]. Readings, or
+     * the ring's own word, make it a ring that keeps it; refusing to measure it (before any reading
+     * came) makes it one that doesn't; nothing that reads [PROBE_SYNCS] syncs in a row, over at
+     * least [PROBE_SPAN_MS] (a ring only keeps a reading each half hour, once it's been turned on,
+     * and may only measure while it's worn), does too. A sync that broke off before asking tells
+     * nothing. Once it's known, skin temperature is listed for the ring, or left out.
+     */
+    fun probedTemperature(name: String?, probe: TemperatureProbe, now: Long): RingReadingsState {
+        val gave = readings[RingReading.SKIN_TEMPERATURE]?.latest != null
+        val found: RingReadingsState = when {
+            ColmiProtocol.measuresTemperature(name) || probe.readings -> knows(true)
+            temperature == false -> this
+            probe.refused && !gave -> knows(false)
+            probe.saysSo == true -> knows(true)
+            temperature != null || probe.reply == null -> this
+            else -> {
+                val since = temperatureMissedSince ?: now
+                val misses = temperatureMisses + 1
+                if (misses >= PROBE_SYNCS && now - since >= PROBE_SPAN_MS) knows(false) else copy(temperatureMisses = misses, temperatureMissedSince = since)
+            }
+        }
+        val offered = found.temperature != false
+        val status = (found.readings[RingReading.SKIN_TEMPERATURE] ?: ReadingStatus()).copy(offered = offered)
+        return found.copy(readings = found.readings + (RingReading.SKIN_TEMPERATURE to status))
+    }
+
+    private fun knows(keeps: Boolean) = copy(temperature = keeps, temperatureMisses = 0, temperatureMissedSince = null)
 
     /**
      * After a sync of the ring at [address]: each reading's newest time from what came in, how the
@@ -75,14 +120,33 @@ data class RingReadingsState(
                 offered = reading in offered,
             )
         }
-        return copy(address = address, readings = next, autoMeasure = if (this.address == address) autoMeasure else 0)
+        return of(address).copy(readings = next)
     }
 
     companion object {
-        /** Raised when the app turns on more of the ring's own measurements, so paired rings get them too. */
-        const val AUTO_MEASURE = 2
+        /**
+         * Raised when the app turns on more of the ring's own measurements, so paired rings get them
+         * too (3: skin temperature on any ring that may keep it, not only R09s and R10s).
+         */
+        const val AUTO_MEASURE = 3
+
+        /** Syncs in a row with nothing that reads, and how long they must span, before a ring is taken not to keep skin temperature. */
+        const val PROBE_SYNCS = 3
+        const val PROBE_SPAN_MS = 2 * 24 * 3_600_000L
     }
 }
+
+/** What one sync found out about the ring's skin temperature. */
+data class TemperatureProbe(
+    /** The ring's own word, in its reply to setting the clock (null: it didn't say). */
+    val saysSo: Boolean? = null,
+    /** It refused to turn measuring skin temperature on. */
+    val refused: Boolean = false,
+    /** How it answered the request for skin temperature; null when it wasn't asked, or the asking broke off. */
+    val reply: Answer? = null,
+    /** Whether that reply held readings a finger could give. */
+    val readings: Boolean = false,
+)
 
 /** Keeps [RingReadingsState] on the phone (its own preferences, so the sync store stays as it is). */
 class RingReadingsStore(context: Context) {

@@ -50,7 +50,7 @@ class ColmiReadingsTest {
     }
 
     @Test
-    fun `only the rings that keep temperature are asked to measure it`() {
+    fun `R09s and R10s are known by name to keep temperature, others are asked`() {
         assertEquals(3, ColmiConduit.autoMeasurements(temperature = false).size)
         assertEquals(4, ColmiConduit.autoMeasurements(temperature = true).size)
         assertTrue(ColmiProtocol.measuresTemperature("R09_1A2B"))

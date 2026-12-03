@@ -8,6 +8,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.UUID
 
 /** How a ring answered a request. */
 @Serializable
@@ -32,8 +33,33 @@ enum class Answer {
 /** What a request for a log brought: how the ring answered, and the log, if it had one. */
 data class Reply<T>(val answer: Answer, val value: T?)
 
+/** What [ColmiRing] needs of a Bluetooth connection: a [GattConnection], or a pretend ring in tests. */
+interface RingLink {
+    val notifications: ReceiveChannel<Notification>
+
+    fun hasService(service: UUID): Boolean
+
+    suspend fun enableNotifications(service: UUID, characteristic: UUID)
+
+    suspend fun write(service: UUID, characteristic: UUID, value: ByteArray)
+
+    suspend fun read(service: UUID, characteristic: UUID): ByteArray?
+}
+
+/** This connection as a ring's link. */
+fun GattConnection.asRingLink(): RingLink {
+    val gatt = this
+    return object : RingLink {
+        override val notifications: ReceiveChannel<Notification> get() = gatt.notifications
+        override fun hasService(service: UUID) = gatt.hasService(service)
+        override suspend fun enableNotifications(service: UUID, characteristic: UUID) = gatt.enableNotifications(service, characteristic)
+        override suspend fun write(service: UUID, characteristic: UUID, value: ByteArray) = gatt.write(service, characteristic, value)
+        override suspend fun read(service: UUID, characteristic: UUID): ByteArray? = gatt.read(service, characteristic)
+    }
+}
+
 /** A conversation with a connected ring: one request at a time, each read until its reply is whole. */
-class ColmiRing(private val gatt: GattConnection) {
+class ColmiRing(private val gatt: RingLink) {
     var hasBigData = false
         private set
 
@@ -43,8 +69,17 @@ class ColmiRing(private val gatt: GattConnection) {
         if (hasBigData) attempt { gatt.enableNotifications(ColmiProtocol.BIG_SERVICE, ColmiProtocol.BIG_NOTIFY) }.onFailure { hasBigData = false }
     }
 
-    suspend fun setTime(now: LocalDateTime) {
-        request(ColmiProtocol.setTime(now), ColmiProtocol.CMD_SET_TIME, timeoutMs = 3_000) { true }
+    /**
+     * Sets the ring's clock. The reply also says whether the ring keeps skin temperature (null
+     * when it didn't say).
+     */
+    suspend fun setTime(now: LocalDateTime): Boolean? {
+        var temperature: Boolean? = null
+        request(ColmiProtocol.setTime(now), ColmiProtocol.CMD_SET_TIME, timeoutMs = 3_000) { p ->
+            temperature = ColmiProtocol.saysItKeepsTemperature(p)
+            true
+        }
+        return temperature
     }
 
     suspend fun battery(): ColmiProtocol.Battery? {
@@ -99,7 +134,7 @@ class ColmiRing(private val gatt: GattConnection) {
     /** The blood oxygen the ring holds (the last week or so), as one reply. */
     suspend fun spo2(): Reply<ByteArray> = bigData(ColmiProtocol.BIG_DATA_SPO2, ColmiProtocol.spo2Request())
 
-    /** The skin temperature the ring holds, as one reply (only some rings keep it: ColmiProtocol.measuresTemperature). */
+    /** The skin temperature the ring holds, as one reply (only some rings keep it: RingReadingsState.asksTemperature). */
     suspend fun temperature(): Reply<ByteArray> = bigData(ColmiProtocol.BIG_DATA_TEMPERATURE, ColmiProtocol.temperatureRequest())
 
     /** Sends a big-data [request] and puts the [type] reply together from its notifications. */

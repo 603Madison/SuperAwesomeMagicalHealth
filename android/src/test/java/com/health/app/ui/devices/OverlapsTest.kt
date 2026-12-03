@@ -115,5 +115,25 @@ class OverlapsTest {
         assertEquals("No answer from the ring yet", RingReadingText.of(RingReading.STRESS, ReadingStatus(answer = Answer.SILENT), now).first)
         assertEquals("Waiting for its first reading", RingReadingText.of(RingReading.SPO2, ReadingStatus(answer = Answer.COMPLETE), now).first)
         assertEquals("At the next sync", RingReadingText.of(RingReading.HEART_RATE, null, now).first)
+        assertEquals(
+            "Checking whether this ring measures it" to RingReadingText.Tone.WAITING,
+            RingReadingText.of(RingReading.SKIN_TEMPERATURE, ReadingStatus(answer = Answer.SILENT), now, checking = true),
+        )
+        assertEquals("Latest 5 min ago", RingReadingText.of(RingReading.SKIN_TEMPERATURE, ReadingStatus(latest = now - 300_000), now, checking = true).first)
+    }
+
+    @Test
+    fun `skin temperature is listed until the ring is found not to keep it`() {
+        val all = com.health.app.devices.colmi.RingReadingsState(
+            address = "A",
+            readings = RingReading.entries.associateWith { ReadingStatus() },
+        )
+        assertEquals(RingReading.entries, RingReadingText.listed(null))
+        assertEquals(RingReading.entries, RingReadingText.listed(all))
+        val without = all.copy(
+            readings = all.readings + (RingReading.SKIN_TEMPERATURE to ReadingStatus(offered = false)),
+            temperature = false,
+        )
+        assertEquals(RingReading.entries - RingReading.SKIN_TEMPERATURE, RingReadingText.listed(without))
     }
 }

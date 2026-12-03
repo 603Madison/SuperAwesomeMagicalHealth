@@ -77,14 +77,24 @@ object ColmiProtocol {
     }
 
     /**
-     * Whether the ring keeps skin temperature: only the models Gadgetbridge knows do (its
-     * ColmiR09Coordinator, "R09_…", and YawellR10Coordinator, "R10_" and four hex digits).
-     * Other rings aren't asked: nothing public says how they'd answer.
+     * Whether the ring is known by its name alone to keep skin temperature: the models Gadgetbridge
+     * knows do (its ColmiR09Coordinator, "R09_…", and YawellR10Coordinator, "R10_" and four hex
+     * digits). Other rings are asked, and how they answer is remembered ([RingReadingsState.probedTemperature]):
+     * some R02s keep it too, as the QRing app shows.
      */
     fun measuresTemperature(name: String?): Boolean {
         val n = name?.trim()?.uppercase() ?: return false
         return n.startsWith("R09_") || Regex("^R10_[0-9A-F]{4}$").matches(n)
     }
+
+    /**
+     * What the ring says about skin temperature in its reply to setting the clock: the reply's
+     * first data byte is 1 when it keeps it (Puxtril "Commands", SetTimeResponse.supportsTemperature;
+     * tahnok's colmi_r02_client reads it as the QRing app's mSupportTemperature). Null when [packet]
+     * isn't that reply.
+     */
+    fun saysItKeepsTemperature(packet: ByteArray): Boolean? =
+        if (command(packet) == CMD_SET_TIME && packet.size >= 2) (packet[1].toInt() and 0xFF) == 1 else null
 
     /** Whether [packet] is the ring saying it couldn't do [command] (the reply's command with [ERROR_FLAG] set). */
     fun isRefusal(packet: ByteArray, command: Int): Boolean =
