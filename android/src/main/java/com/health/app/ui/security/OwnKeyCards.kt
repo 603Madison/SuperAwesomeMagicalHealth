@@ -42,6 +42,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -207,9 +208,10 @@ fun OwnKeyOfferScreen(onSetUp: () -> Unit, onNotNow: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(Modifier.size(84.dp).clip(RoundedCornerShape(24.dp))) {
-                    Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
-                    Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize())
+                // The tile is the layers' middle two thirds (as a launcher shows it), its corners as the web icon's.
+                Box(Modifier.size(84.dp).clip(RoundedCornerShape(19.dp))) {
+                    Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize().scale(1.5f))
+                    Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize().scale(1.5f))
                 }
                 AppCard(padding = 20.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

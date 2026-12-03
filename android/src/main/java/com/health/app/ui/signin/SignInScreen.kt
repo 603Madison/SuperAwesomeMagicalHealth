@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -276,9 +277,10 @@ fun SignInScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // The launcher icon is adaptive (painterResource can't draw those): its parts, drawn here.
-                Box(Modifier.size(84.dp).clip(RoundedCornerShape(24.dp))) {
-                    Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
-                    Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize())
+                // The tile is the layers' middle two thirds (as a launcher shows it), its corners as the web icon's.
+                Box(Modifier.size(84.dp).clip(RoundedCornerShape(19.dp))) {
+                    Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize().scale(1.5f))
+                    Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize().scale(1.5f))
                 }
                 Text(
                     config?.second?.serverName ?: "SuperAwesomeMagicalHealth",

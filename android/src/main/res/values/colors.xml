@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="background">#FFF5F7FB</color>
+    <!-- The app icon's night tile (branding/heart/make.py): the splash screen's background, in both themes. -->
+    <color name="splash">#FF141A2E</color>
 </resources>

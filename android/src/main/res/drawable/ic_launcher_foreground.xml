@@ -1,23 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A ring (the score rings, and a smart ring) with a heartbeat across it, inside the 66dp safe zone. -->
+<!-- The app icon's foreground: the heart in pink lilac to mint, the heartbeat in the tile's colour, and a white sparkle, inside the 66dp safe zone. Written by branding/heart/make.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:pathData="M54,30 a24,24 0 1,1 0,48 a24,24 0 1,1 0,-48"
-        android:strokeColor="#55FFFFFF"
-        android:strokeWidth="5.5" />
-    <path
-        android:pathData="M54,30 A24,24 0 1,1 31.2,61.4"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5.5"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M36,55 L45,55 L49,46 L55,64 L59,52 L62,55 L72,55"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group android:scaleX="0.140625" android:scaleY="0.140625" android:translateX="18" android:translateY="18">
+        <group android:pivotX="256" android:pivotY="254.6" android:scaleX="1.1" android:scaleY="1.03" android:translateX="-4" android:translateY="10">
+            <path android:pathData="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9Z" android:strokeWidth="20" android:strokeLineJoin="round">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="linear" android:startX="119.17" android:startY="128.95" android:endX="368.47" android:endY="401.54">
+                        <item android:offset="0" android:color="#FFE3B8FF" />
+                        <item android:offset="1" android:color="#FF7FE3C4" />
+                    </gradient>
+                </aapt:attr>
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:type="linear" android:startX="119.17" android:startY="128.95" android:endX="368.47" android:endY="401.54">
+                        <item android:offset="0" android:color="#FFE3B8FF" />
+                        <item android:offset="1" android:color="#FF7FE3C4" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:pathData="M168 250L204 250L224 202L262 298L288 236L304 250L344 250" android:strokeColor="#FF141A2E" android:strokeWidth="22" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        </group>
+        <path android:pathData="M396 82Q403.04 106.96 428 114Q403.04 121.04 396 146Q388.96 121.04 364 114Q388.96 106.96 396 82Z" android:fillColor="#FFFFFFFF" />
+    </group>
 </vector>

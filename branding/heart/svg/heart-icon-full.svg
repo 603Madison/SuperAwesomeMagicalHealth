@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="h" gradientUnits="userSpaceOnUse" x1="119.17" y1="128.95" x2="368.47" y2="401.54">
+      <stop offset="0" stop-color="#e3b8ff"/>
+      <stop offset="1" stop-color="#7fe3c4"/>
+    </linearGradient>
+    <radialGradient id="g" cx="0.25" cy="0.05" r="0.85">
+      <stop offset="0" stop-color="#a06cff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#a06cff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="#141a2e"/>
+  <rect width="512" height="512" fill="url(#g)"/>
+  <g transform="translate(252 264.6) scale(1.1 1.03) translate(-256 -254.6)">
+    <path d="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9Z" fill="url(#h)" stroke="url(#h)" stroke-width="20" stroke-linejoin="round"/>
+    <path d="M168 250L204 250L224 202L262 298L288 236L304 250L344 250" fill="none" stroke="#141a2e" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="M396 82Q403.04 106.96 428 114Q403.04 121.04 396 146Q388.96 121.04 364 114Q388.96 106.96 396 82Z" fill="#ffffff"/>
+</svg>

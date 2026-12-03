@@ -1,10 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="96 104 320 300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="88 108 336 292">
   <defs>
-    <linearGradient id="h" gradientUnits="userSpaceOnUse" x1="120" y1="130" x2="392" y2="380">
-      <stop offset="0" stop-color="#cdbdff"/>
-      <stop offset="1" stop-color="#62e0b3"/>
+    <linearGradient id="h" gradientUnits="userSpaceOnUse" x1="119.17" y1="128.95" x2="368.47" y2="401.54">
+      <stop offset="0" stop-color="#e3b8ff"/>
+      <stop offset="1" stop-color="#7fe3c4"/>
     </linearGradient>
   </defs>
-  <path d="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9Z" fill="url(#h)" fill-opacity="0.14" stroke="url(#h)" stroke-width="28" stroke-linejoin="round"/>
-  <path d="M168 250h36l20-48 38 96 26-62 16 14h40" fill="none" stroke="url(#h)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(256 254.6) scale(1.1 1.03) translate(-256 -254.6)">
+    <path d="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9ZM168 261L204 261A11 11 0 0 0 214.15 254.23L223.74 231.23L251.77 302.05A11 11 0 0 0 272.14 302.25L292.24 254.33L296.76 258.28A11 11 0 0 0 304 261L344 261A11 11 0 0 0 355 250A11 11 0 0 0 344 239L308.13 239L295.24 227.72A11 11 0 0 0 277.86 231.75L262.29 268.86L234.23 197.95A11 11 0 0 0 213.85 197.77L196.67 239L168 239A11 11 0 0 0 157 250A11 11 0 0 0 168 261Z" fill="url(#h)" fill-rule="evenodd"/>
+    <path d="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9Z" fill="none" stroke="url(#h)" stroke-width="20" stroke-linejoin="round"/>
+  </g>
 </svg>

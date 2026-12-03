@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="96 104 320 300">
-  <path d="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9Z" fill="none" stroke="currentColor" stroke-width="28" stroke-linejoin="round"/>
-  <path d="M168 250h36l20-48 38 96 26-62 16 14h40" fill="none" stroke="currentColor" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g transform="translate(252 264.6) scale(1.1 1.03) translate(-256 -254.6)">
+    <path d="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9ZM168 261L204 261A11 11 0 0 0 214.15 254.23L223.74 231.23L251.77 302.05A11 11 0 0 0 272.14 302.25L292.24 254.33L296.76 258.28A11 11 0 0 0 304 261L344 261A11 11 0 0 0 355 250A11 11 0 0 0 344 239L308.13 239L295.24 227.72A11 11 0 0 0 277.86 231.75L262.29 268.86L234.23 197.95A11 11 0 0 0 213.85 197.77L196.67 239L168 239A11 11 0 0 0 157 250A11 11 0 0 0 168 261Z" fill="currentColor" fill-rule="evenodd"/>
+    <path d="M237.8 370.9L138.5 255.6A76 76 0 1 1 256 159.4A76 76 0 1 1 373.5 255.6L274.2 370.9A24 24 0 0 1 237.8 370.9Z" fill="none" stroke="currentColor" stroke-width="20" stroke-linejoin="round"/>
+  </g>
+  <path d="M396 82Q403.04 106.96 428 114Q403.04 121.04 396 146Q388.96 121.04 364 114Q388.96 106.96 396 82Z" fill="currentColor"/>
 </svg>

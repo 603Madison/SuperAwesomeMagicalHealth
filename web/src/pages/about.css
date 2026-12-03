@@ -1,12 +1,12 @@
 /* pages/About.tsx: loaded with the page (its own chunk); the theme's tokens are global, in styles.css. */
 
-/* The heart (components/HeartMark.tsx): the logo's Aurora (its dark-theme colours, then the light),
-   and New Hampshire's purple lilac for the moment. */
-.heart-mark { --heart-a: #cdbdff; --heart-b: #62e0b3; --lilac-a: #e6d6ff; --lilac-b: #9a6cf0; flex: none; }
+/* The heart (components/HeartMark.tsx): the app icon's pink lilac to mint on a dark page, deeper ones
+   on a light page (branding/heart/make.py), and New Hampshire's purple lilac for the moment. */
+.heart-mark { --heart-a: #e3b8ff; --heart-b: #7fe3c4; --lilac-a: #e6d6ff; --lilac-b: #9a6cf0; flex: none; }
 @media (prefers-color-scheme: light) {
-  :root:not([data-scheme="dark"]) .heart-mark { --heart-a: #6a3fd6; --heart-b: #00805e; --lilac-a: #d4b8fb; --lilac-b: #7f4fd6; }
+  :root:not([data-scheme="dark"]) .heart-mark { --heart-a: #a24fe0; --heart-b: #0a8f6c; --lilac-a: #d4b8fb; --lilac-b: #7f4fd6; }
 }
-:root[data-scheme="light"] .heart-mark { --heart-a: #6a3fd6; --heart-b: #00805e; --lilac-a: #d4b8fb; --lilac-b: #7f4fd6; }
+:root[data-scheme="light"] .heart-mark { --heart-a: #a24fe0; --heart-b: #0a8f6c; --lilac-a: #d4b8fb; --lilac-b: #7f4fd6; }
 
 .about-page { max-width: 720px; }
 .about-hero { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 8px 16px 24px; }
