@@ -22,10 +22,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.QuestionAnswer
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -50,6 +56,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.health.api.Appointment
 import com.health.api.AppointmentQuestion
+import com.health.api.Fields
+import com.health.api.VideoLinks
 import com.health.api.SuggestedQuestion
 import com.health.app.Container
 import com.health.app.attempt
@@ -64,6 +72,7 @@ import com.health.app.ui.components.InfoCard
 import com.health.app.ui.components.Loading
 import com.health.app.ui.components.ScreenTitle
 import com.health.app.ui.components.appContainer
+import com.health.app.ui.components.showsField
 import androidx.compose.material.icons.rounded.History
 import com.health.app.ui.components.ArrangeItem
 import com.health.app.ui.modules.ArrangeAction
@@ -139,14 +148,18 @@ fun AppointmentsRoute(onOpen: (String?) -> Unit) {
     val c = appContainer()
     val vm = viewModel { AppointmentsViewModel(c) }
     val state by vm.state.collectAsState()
-    AppointmentsScreen(state, c.zone(), onOpen = onOpen, onRetry = { vm.load() })
+    val context = LocalContext.current
+    AppointmentsScreen(
+        state, c.zone(), onOpen = onOpen, onRetry = { vm.load() },
+        onJoin = { link -> if (!VideoVisit.open(context, link)) c.tell("Nothing on this phone can open that link") },
+    )
 }
 
 /** Appointments' sections, in the default order (the sections of [FeatureScreens.APPOINTMENTS]). */
 val APPOINTMENT_SECTIONS = listOf(ArrangeItem("upcoming", "Coming up"), ArrangeItem("past", "Before"))
 
 @Composable
-fun AppointmentsScreen(state: AppointmentsState, zone: ZoneId, onOpen: (String?) -> Unit, onRetry: () -> Unit = {}) {
+fun AppointmentsScreen(state: AppointmentsState, zone: ZoneId, onOpen: (String?) -> Unit, onRetry: () -> Unit = {}, onJoin: (String) -> Unit = {}) {
     val readOnly = LocalReadOnly.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenTitle("Appointments", "Questions to ask, and what was said") {
@@ -168,6 +181,10 @@ fun AppointmentsScreen(state: AppointmentsState, zone: ZoneId, onOpen: (String?)
                                 state.upcoming.forEachIndexed { i, a ->
                                     if (i > 0) Spacer(Modifier.height(4.dp))
                                     AppointmentRow(a, zone, state.now) { onOpen(a.id) }
+                                    // A video visit not over yet: Join, saying where it goes (a share never has the link).
+                                    if (!readOnly && VideoVisit.joinable(a, state.now)) {
+                                        JoinRow(a, soon = VideoVisit.joinable(a, state.now, VideoLinks.JOIN_FROM_MINUTES), onJoin = onJoin)
+                                    }
                                 }
                             }
                         }
@@ -200,6 +217,33 @@ fun AppointmentRow(a: Appointment, zone: ZoneId, now: Long, onClick: () -> Unit)
     )
 }
 
+/** Join for a video visit, with where it goes beside it ("Opens zoom.us"); the stronger button when it's about to start. */
+@Composable
+fun JoinRow(a: Appointment, soon: Boolean, onJoin: (String) -> Unit) {
+    val link = a.videoLink ?: return
+    val opens = VideoVisit.opens(link) ?: return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 56.dp, bottom = 6.dp),
+    ) {
+        val said = Modifier.semantics { contentDescription = "Join the video visit: ${a.title}. $opens" }
+        if (soon) {
+            Button(onClick = { onJoin(link) }, modifier = said) { JoinLabel() }
+        } else {
+            FilledTonalButton(onClick = { onJoin(link) }, modifier = said) { JoinLabel() }
+        }
+        Text(opens, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun JoinLabel() {
+    Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp))
+    Spacer(Modifier.width(6.dp))
+    Text("Join")
+}
+
 @Composable
 fun AppointmentEditorRoute(id: String?, onDone: () -> Unit) {
     val c = appContainer()
@@ -216,6 +260,7 @@ fun AppointmentEditorRoute(id: String?, onDone: () -> Unit) {
         onBack = onDone,
         onSave = { vm.save(it); onDone() },
         onDelete = { vm.delete(it); onDone() },
+        videoField = showsField(Fields.APPOINTMENTS_VIDEO),
     )
 }
 
@@ -230,6 +275,8 @@ fun AppointmentEditor(
     onBack: () -> Unit,
     onSave: (Appointment) -> Unit,
     onDelete: (String) -> Unit,
+    /** Whether the video visit link shows (its field, Fields.APPOINTMENTS_VIDEO; always when there is one). */
+    videoField: Boolean = true,
 ) {
     val readOnly = LocalReadOnly.current
     val start = existing ?: Appointment(
@@ -239,6 +286,12 @@ fun AppointmentEditor(
     var title by remember { mutableStateOf(start.title) }
     var with by remember { mutableStateOf(start.with.orEmpty()) }
     var place by remember { mutableStateOf(start.place.orEmpty()) }
+    // The video visit's link as typed; a pasted invitation becomes just its link ([picked] says so).
+    var link by remember { mutableStateOf(start.videoLink.orEmpty()) }
+    var picked by remember { mutableStateOf(false) }
+    val linkNote = VideoLinkInput.note(link)
+    val linkOk = linkNote?.second != false
+    val showsLink = videoField || start.videoLink != null
     var date by remember { mutableStateOf(startAt.toLocalDate()) }
     var time by remember { mutableStateOf(startAt.toLocalTime().withSecond(0).withNano(0)) }
     var duration by remember { mutableStateOf(start.durationMinutes) }
@@ -255,6 +308,7 @@ fun AppointmentEditor(
         at = at, title = title.trim(), with = with.trim().ifBlank { null }, place = place.trim().ifBlank { null },
         durationMinutes = duration, remindBefore = remind.sortedDescending(), questions = questions,
         notes = notes.trim().ifBlank { null },
+        videoLink = VideoLinkInput.saved(link),
     )
 
     fun addQuestion(text: String, suggested: Boolean = false) {
@@ -265,7 +319,7 @@ fun AppointmentEditor(
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         BackBar(onBack, if (existing == null) "Add an appointment" else existing.title) {
-            if (!readOnly) TextButton(enabled = title.isNotBlank(), onClick = { onSave(build()) }) { Text("Save") }
+            if (!readOnly) TextButton(enabled = title.isNotBlank() && linkOk, onClick = { onSave(build()) }) { Text("Save") }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             InfoCard("What and when") {
@@ -276,6 +330,34 @@ fun AppointmentEditor(
                 )
                 OutlinedTextField(with, { with = it }, label = { Text("With (optional)") }, singleLine = true, readOnly = readOnly, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 OutlinedTextField(place, { place = it }, label = { Text("Where (optional)") }, singleLine = true, readOnly = readOnly, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                if (showsLink && !readOnly) {
+                    OutlinedTextField(
+                        link,
+                        { typed -> VideoLinkInput.after(typed).let { (kept, wasPicked) -> link = kept; picked = wasPicked } },
+                        label = { Text("Video visit link (optional)") },
+                        placeholder = { Text("https://") },
+                        singleLine = true,
+                        isError = !linkOk,
+                        leadingIcon = { Icon(Icons.Rounded.Videocam, null) },
+                        trailingIcon = if (link.isNotEmpty()) {
+                            { IconButton(onClick = { link = ""; picked = false }) { Icon(Icons.Rounded.Close, "Remove the link") } }
+                        } else {
+                            null
+                        },
+                        supportingText = {
+                            Text(
+                                when {
+                                    linkNote != null && !linkNote.second -> linkNote.first
+                                    picked && linkNote != null -> "Found the link in what you pasted. ${linkNote.first}."
+                                    linkNote != null -> linkNote.first
+                                    else -> "Paste the link, or the whole invitation: the link is picked out. Only you see it."
+                                },
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                     OutlinedButton(enabled = !readOnly, onClick = { picking = "date" }) { Text(CareFormat.date(date)) }
                     OutlinedButton(enabled = !readOnly, onClick = { picking = "time" }) { Text("%d:%02d".format(time.hour, time.minute)) }
@@ -342,7 +424,7 @@ fun AppointmentEditor(
             }
 
             if (!readOnly) {
-                Button(onClick = { onSave(build()) }, enabled = title.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Save") }
+                Button(onClick = { onSave(build()) }, enabled = title.isNotBlank() && linkOk, modifier = Modifier.fillMaxWidth()) { Text("Save") }
                 if (existing?.id != null) {
                     TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete this appointment", color = MaterialTheme.colorScheme.error) }
                 }

@@ -15,6 +15,7 @@ import com.health.api.ReportSectionKey
 import com.health.api.SuggestedQuestion
 import com.health.api.TimelineItem
 import com.health.api.TimelineKind
+import com.health.api.VideoLinks
 import com.health.api.WebhookEvent
 import com.health.server.ApiError
 import com.health.server.health.ProfileStore
@@ -37,6 +38,12 @@ import java.util.Locale
  * Appointments: when and with whom, questions to ask (the person's own, and ones suggested from
  * what they've logged since the last appointment), notes afterwards, and reminders before.
  * Sealed like every sensitive entry: where someone goes can say a lot about their health.
+ *
+ * A video visit's link ([Appointment.videoLink], https only) is the person's own: it goes to their
+ * own apps (the appointment, Today's Join) and nowhere else. Never to someone viewing a share
+ * ([SharedView.limit]), never in the AI connector's or the assistant's tools ([CareText]), reports,
+ * exports, digests, emails, webhooks or push (a reminder with Join opens this server's page, which
+ * has it). Meeting links often carry a passcode. The server never calls a link.
  */
 class AppointmentsService(
     private val entries: EntryStore,
@@ -135,6 +142,9 @@ class AppointmentsService(
                 val at = a.at - minutes * 60_000L
                 if (at < from || at >= to || a.at < from) return@mapNotNull null
                 val whenText = "${relative(minutes)}, at ${time(zone, a.at)}"
+                // Near the time, Join: it opens the appointment's page in the person's own app, which has the link (never the notification).
+                val join = a.videoLink != null && minutes <= VideoLinks.REMINDER_JOIN_MINUTES
+                // What a webhook gets: never the link.
                 val details = buildJsonObject {
                     put("title", a.title); a.with?.let { put("with", it) }; a.place?.let { put("place", it) }
                     put("at", a.at); put("minutesBefore", minutes)
@@ -147,8 +157,8 @@ class AppointmentsService(
                     body = listOfNotNull(whenText, a.with?.let { "with $it" }, a.place?.let { "at $it" }).joinToString(" "),
                     privateTitle = "Appointment coming up",
                     privateBody = whenText.replaceFirstChar { it.uppercase() },
-                    url = "/appointments",
-                    actions = listOf(ReminderAction("open", "Open")),
+                    url = if (join) "/appointments?join=${a.id}" else "/appointments",
+                    actions = if (join) listOf(ReminderAction("join", "Join"), ReminderAction("open", "Open")) else listOf(ReminderAction("open", "Open")),
                     data = buildJsonObject { put("at", a.at); put("minutesBefore", minutes) },
                     detailedData = details,
                 )
@@ -207,6 +217,8 @@ class AppointmentsService(
             TimelineItem(
                 Feed.id(TimelineKind.APPOINTMENT, a.id ?: a.at), TimelineKind.APPOINTMENT, a.at, end = a.durationMinutes?.let { a.at + it * 60_000L },
                 title = a.title, detail = where(a), module = Module.APPOINTMENTS, page = AppPage.APPOINTMENTS, ref = a.id,
+                // For Join, until it's over (a share's feed never has it: SharedView.limit).
+                videoLink = a.videoLink?.takeIf { end(a) > clock() },
             )
         }
 
@@ -217,6 +229,8 @@ class AppointmentsService(
         return today(userId, date, profile.timezone).first.take(3).map { a ->
             val day = zone.dateOf(a.at)
             val open = a.questions.count { !it.done }
+            val link = a.videoLink?.takeIf { joinable(a, at) }
+            if (link != null) return@map joinNow(a, link, zone, at, open)
             val whenText = when (day) {
                 date -> "Today"
                 date.plusDays(1) -> "Tomorrow"
@@ -240,9 +254,47 @@ class AppointmentsService(
         }
     }
 
+    /** A video visit about to start or going on: Join, as its one action, saying where the link goes. */
+    private fun joinNow(a: Appointment, link: String, zone: Days, at: Long, open: Int): NowItem = NowItem(
+        id = "appointment:${a.id}",
+        kind = NowKind.APPOINTMENT_SOON,
+        title = a.title,
+        detail = Feed.line(
+            if (at < a.at) "Starts at ${time(zone, a.at)}" else "Now, until ${time(zone, end(a))}",
+            a.with?.let { "with $it" },
+            VideoLinks.host(link)?.let { "opens $it" },
+            if (open > 0) "${plural(open, "question")} ready" else null,
+        ),
+        module = Module.APPOINTMENTS,
+        page = AppPage.APPOINTMENTS,
+        action = NowAction("Join", NowAction.APPOINTMENT_JOIN, mapOf("appointmentId" to a.id.orEmpty(), "url" to link)),
+        priority = 85,
+        at = a.at,
+    )
+
     private fun where(a: Appointment): String? = Feed.line(a.with?.let { "With $it" }, a.place)
 
     companion object {
+        /** When [a] ends: its length, or an hour. */
+        fun end(a: Appointment): Long = a.at + (a.durationMinutes ?: 60) * 60_000L
+
+        /** Whether Join is offered at [now]: from [VideoLinks.JOIN_FROM_MINUTES] before [a] until it ends. */
+        fun joinable(a: Appointment, now: Long): Boolean =
+            a.videoLink != null && now >= a.at - VideoLinks.JOIN_FROM_MINUTES * 60_000L && now < end(a)
+
+        /** A video visit's link as kept (https only, trimmed); null for none. Anything else is refused, saying why. */
+        fun videoLink(text: String?): String? {
+            val t = text?.trim()?.ifEmpty { null } ?: return null
+            VideoLinks.clean(t)?.let { return it }
+            throw ApiError.badRequest(
+                when {
+                    t.length > VideoLinks.MAX_LENGTH -> "That video visit link is too long"
+                    !t.startsWith("https://", ignoreCase = true) -> "A video visit link needs to be a web address starting with https://"
+                    else -> "That doesn't look like a video visit link. Paste just the link, starting with https://"
+                },
+            )
+        }
+
         fun validated(a: Appointment): Appointment {
             val title = a.title.trim().take(120).ifBlank { throw ApiError.badRequest("An appointment needs a title") }
             a.durationMinutes?.let { if (it !in 1..1440) throw ApiError.badRequest("An appointment lasts 1 minute to a day") }
@@ -257,6 +309,7 @@ class AppointmentsService(
                 remindBefore = a.remindBefore.distinct().sortedDescending().take(5),
                 id = null,
                 date = null,
+                videoLink = videoLink(a.videoLink),
             )
         }
 

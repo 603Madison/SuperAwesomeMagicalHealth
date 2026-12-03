@@ -60,10 +60,22 @@ object TodayRows {
         items.filter { it.action?.action in setOf(NowAction.CONTINENCE_CHANGE, NowAction.DOSE_TAKE, NowAction.ENERGY_ADD, NowAction.VOICE_START) }
             .sortedByDescending { it.priority }
 
+    /** The video visit's link a Right now item's Join opens: only an https one ([com.health.api.VideoLinks]); null for any other action. */
+    fun joinLink(item: NowItem): String? =
+        item.action?.takeIf { it.action == NowAction.APPOINTMENT_JOIN }?.let { com.health.api.VideoLinks.clean(id(it, "url")) }
+
+    /** The video visit's link Join on a timeline row opens: an appointment's, until it's over (an hour, without its end). */
+    fun joinLink(item: TimelineItem, now: Long): String? {
+        if (item.kind != TimelineKind.APPOINTMENT) return null
+        if ((item.end ?: (item.at + 60 * 60_000L)) <= now) return null
+        return com.health.api.VideoLinks.clean(item.videoLink)
+    }
+
     /** What an action's button says to a screen reader: "Take Estradiol", "Log a change", "Log food". */
     fun spoken(item: NowItem): String {
         val action = item.action ?: return item.title
         return when (action.action) {
+            NowAction.APPOINTMENT_JOIN -> "Join the video visit: ${item.title}"
             NowAction.FOOD_ADD -> "Log food"
             NowAction.ENERGY_ADD -> if (item.module == Module.NEURO) "Check in on your energy and focus" else "Log your energy"
             NowAction.VOICE_START -> "Start voice practice"
@@ -95,7 +107,7 @@ object TodayRows {
             // Autism & ADHD has energy and focus (its page, where the check-ins are off); without it, Mind's budget.
             NowAction.ENERGY_ADD -> if (Module.NEURO in modules) "neuro" else "neuro/energy"
             NowAction.VOICE_START -> id(action, "lessonId")?.let { "transition/voice-lesson?id=$it" } ?: "transition/voice-training"
-            NowAction.APPOINTMENT_OPEN -> id(action, "appointmentId", "id")?.let { "appointments/edit?id=$it" } ?: "appointments"
+            NowAction.APPOINTMENT_OPEN, NowAction.APPOINTMENT_JOIN -> id(action, "appointmentId", "id")?.let { "appointments/edit?id=$it" } ?: "appointments"
             NowAction.ALERT_OPEN -> "alerts"
             // The evening's wind-down: the Meditation page, its player opening on that one.
             NowAction.MEDITATION_OPEN -> id(action, "meditationId", "id")?.let { "meditation?play=$it" } ?: "meditation"

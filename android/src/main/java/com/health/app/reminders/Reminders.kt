@@ -135,6 +135,15 @@ class Reminders(
                         .setContentText(alarm.privateBody)
                         .build(),
                 )
+            } else if (alarm.joinUrl != null) {
+                // Without names but with a Join: a locked screen shows the same words without the button.
+                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(
+                    NotificationCompat.Builder(context, channel)
+                        .setSmallIcon(R.drawable.ic_notification)
+                        .setContentTitle(title)
+                        .setContentText(body)
+                        .build(),
+                )
             } else {
                 // Without names, the reminder itself is the discreet version: nothing to hide.
                 builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -143,6 +152,9 @@ class Reminders(
                 builder.addAction(0, "Taken", doseIntent(ReminderReceiver.ACTION_TAKEN, dose))
                     .addAction(0, "Snooze 10 min", doseIntent(ReminderReceiver.ACTION_SNOOZE, dose))
             }
+            // A video visit near its time: Join opens its link on this phone. Only the word "Join" shows (never the link
+            // or who it's with), and the version for a locked screen has no actions at all.
+            joinIntent(alarm)?.let { builder.addAction(0, "Join", it) }
             @Suppress("MissingPermission") // checked in canNotify()
             manager.notify(notificationId(alarm), builder.build())
         }
@@ -182,6 +194,12 @@ class Reminders(
             .putExtra(MainActivity.EXTRA_OPEN, routeOf(alarm.kind)),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    /** Join for [alarm]'s video visit: the link opened with the phone's own apps (https only); null without one. */
+    private fun joinIntent(alarm: PlannedAlarm): PendingIntent? {
+        val view = com.health.app.ui.care.VideoVisit.intent(alarm.joinUrl) ?: return null
+        return PendingIntent.getActivity(context, ("join:" + alarm.key).hashCode(), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
 
     private fun fireIntent(at: Long): PendingIntent = PendingIntent.getBroadcast(
         context, REQUEST_FIRE,

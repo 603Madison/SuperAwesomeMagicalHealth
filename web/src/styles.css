@@ -1664,6 +1664,18 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
 .day-failed { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); }
 .day-more { margin: 0 0 6px; padding-left: 0; }
 
+/* Join for a video visit, with where it goes beside it. */
+.join { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.join-btn { min-height: 40px; padding: 0 16px; font-size: 0.93rem; gap: 6px; }
+.join-host { color: var(--muted); font-size: 0.87rem; overflow-wrap: anywhere; }
+.day-join { display: flex; margin: -4px 0 10px 84px; }
+.appointment-card .join { margin-top: 4px; }
+.appointment-card.is-joining { box-shadow: 0 0 0 2px var(--primary); }
+.video-link-field { display: flex; flex-direction: column; gap: 4px; }
+.video-link-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-height: 0; }
+.video-link-row p { margin: 0; }
+.video-link-row .is-wrong { color: var(--danger); }
+
 /* For you: a thing or two worth knowing, a card each. */
 .insight-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .insight-cards > .insight-row { padding: 4px 8px; border-radius: 20px; background: var(--card); border: 1px solid color-mix(in srgb, var(--outline) 30%, transparent); }

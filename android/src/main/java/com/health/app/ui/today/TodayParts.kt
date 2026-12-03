@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MonitorHeart
@@ -359,6 +360,9 @@ fun DayCard(
     routeOf: (TimelineItem) -> String?,
     onOpen: (String) -> Unit,
     stagesOf: (TimelineItem) -> List<StageSpan> = { emptyList() },
+    /** A video visit's link, for Join beside its row ([TodayRows.joinLink]); null for none. */
+    joinOf: (TimelineItem) -> String? = { null },
+    onJoin: (String) -> Unit = {},
     error: String? = null,
     onRetry: () -> Unit = {},
 ) {
@@ -395,6 +399,7 @@ fun DayCard(
                     stages = if (waiting) emptyList() else stagesOf(item),
                     waiting = waiting,
                 )
+                if (!waiting) joinOf(item)?.let { link -> DayJoin(item.title, link, onJoin) }
             }
         }
     }
@@ -436,6 +441,27 @@ private fun TimelineRow(
             detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (stages.isNotEmpty()) StageStrip(stages, Modifier.padding(top = 6.dp))
         }
+    }
+}
+
+/** Join for a video visit under its row in Your day, with where it goes beside it ("Opens zoom.us"). */
+@Composable
+private fun DayJoin(title: String, link: String, onJoin: (String) -> Unit) {
+    val opens = com.health.app.ui.care.VideoVisit.opens(link) ?: return
+    Row(
+        Modifier.fillMaxWidth().padding(start = 112.dp, end = 16.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.material3.FilledTonalButton(
+            onClick = { onJoin(link) },
+            modifier = Modifier.semantics { contentDescription = "Join the video visit: $title. $opens" },
+        ) {
+            Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Join")
+        }
+        Text(opens, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
     }
 }
 

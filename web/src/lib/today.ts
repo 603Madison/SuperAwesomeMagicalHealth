@@ -78,7 +78,7 @@ export interface Say {
 
 /** The actions this version knows how to do; a newer server's others show no button. */
 export const NOW_ACTIONS: NowActionKey[] = [
-  "continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open", "claim.open",
+  "continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "appointment.join", "alert.open", "meditation.open", "claim.open",
   "security.open", "key.approve",
 ];
 
@@ -103,6 +103,8 @@ export interface ActionIds {
   requestId?: string;
   /** A denied claim, to open (claim.open). */
   claimId?: string;
+  /** A video visit's link, to open here (appointment.join): only an https one. */
+  url?: string;
 }
 
 const MEAL_IDS: Meal[] = ["BREAKFAST", "LUNCH", "DINNER", "SNACK"];
@@ -122,6 +124,8 @@ export function actionIds(a: Pick<NowAction, "ids">): ActionIds {
     meditationId: ids.meditationId || undefined,
     claimId: ids.claimId || undefined,
     requestId: ids.requestId || undefined,
+    // Opened only if it's an https link (lib/videoLink.ts, openLink).
+    url: ids.url || undefined,
   };
 }
 

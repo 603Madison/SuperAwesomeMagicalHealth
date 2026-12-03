@@ -183,6 +183,9 @@ object Fields {
     // Food: vitamins, minerals and the finer fats (the Food page's section, and "More nutrients" on foods).
     const val NUTRITION_MICROS = "nutrition.micros"
 
+    // Appointments: a video visit's link, with Join (the person's own, never shared).
+    const val APPOINTMENTS_VIDEO = "appointments.videoLink"
+
     // Food: grades (A to F) on foods, for how well each fits the person's goals. Some find them unhelpful: off turns them off everywhere.
     const val FOOD_GRADES = "food.grades"
 
@@ -196,6 +199,7 @@ object Fields {
         NUTRITION_MICROS,
         FOOD_GRADES,
         MEDITATION_FELT_AFTER,
+        APPOINTMENTS_VIDEO,
     )
 
     /** Every field, for settings pages: key to its feature and label. */
@@ -269,5 +273,6 @@ object Fields {
         NUTRITION_WATER to (Module.NUTRITION to "Water"),
         NUTRITION_MICROS to (Module.NUTRITION to "Vitamins & minerals"),
         FOOD_GRADES to (Module.NUTRITION to "Food grades"),
+        APPOINTMENTS_VIDEO to (Module.APPOINTMENTS to "Video visit links"),
     )
 }

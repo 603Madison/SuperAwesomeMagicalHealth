@@ -2114,6 +2114,11 @@ export interface Appointment {
   remindBefore: number[];
   id?: string;
   date?: string;
+  /**
+   * A video visit's link, https only (lib/videoLink.ts; F.APPOINTMENTS_VIDEO). The person's own: never
+   * sent to someone viewing a share, the AI, reports, exports, digests or notifications. Left out: none.
+   */
+  videoLink?: string;
 }
 
 export interface SuggestedQuestion {
@@ -3539,6 +3544,8 @@ export interface TimelineItem {
   page?: AppPage;
   /** What the apps can open or edit: the entry's id (a date, YYYY-MM-DD, for a day's entry like the cycle or the check-in). */
   ref?: string;
+  /** An appointment's video visit link, for Join, until it's over (lib/videoLink.ts): the person's own feed only, never a share's. */
+  videoLink?: string;
 }
 
 /** What's live now ("Right now"). OTHER stands in for a kind this version doesn't know. */
@@ -3554,6 +3561,8 @@ export type NowKind =
 /** What a "Right now" item's one action does (NowAction's keys). */
 export type NowActionKey =
   | "continence.change" | "dose.take" | "food.add" | "energy.add" | "voice.start" | "appointment.open" | "alert.open"
+  /** Joins a video visit: this device opens ids.url (an https link), never the server (ids: appointmentId, url). */
+  | "appointment.join"
   /** Opens a guided meditation, ready to start (ids: meditationId). */
   | "meditation.open"
   /** Opens a claim (GET /api/claims/{claimId}, which marks it seen) (ids: claimId). */

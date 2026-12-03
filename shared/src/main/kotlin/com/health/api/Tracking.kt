@@ -457,6 +457,13 @@ data class Appointment(
     val remindBefore: List<Int> = listOf(1440, 60),
     val id: String? = null,
     val date: String? = null,
+    /**
+     * A video visit's link (telehealth), https only ([VideoLinks]), sealed with the rest. The
+     * person's own: never sent to someone viewing a share, an AI connector or the assistant, nor in
+     * reports, exports, digests, emails, webhooks or push (meeting links often carry a passcode).
+     * Shown where [Fields.APPOINTMENTS_VIDEO] is on. Omitted or null on a save: no link.
+     */
+    val videoLink: String? = null,
 )
 
 /** A question worth asking, from what was logged since the last appointment. */

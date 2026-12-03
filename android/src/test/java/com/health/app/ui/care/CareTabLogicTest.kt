@@ -319,6 +319,45 @@ class CareTabLogicTest {
         assertEquals(listOf("Nothing coming up"), card(CareArea.APPOINTMENTS, data.copy(appointments = emptyList())).lines)
         val soon = card(CareArea.APPOINTMENTS, c = ctx(at = at(LocalDate.of(2026, 11, 19), 13)))
         assertEquals(at(LocalDate.of(2026, 11, 19), 14, 30), soon.dueAt)
+        assertNull(c.now)
+    }
+
+    @Test
+    fun `a video visit's card has Join, saying where it goes, never while viewing a share`() {
+        val link = "https://zoom.us/j/81234567890?pwd=SecretPass123"
+        val video = data.copy(appointments = listOf(data.appointments!![0].copy(videoLink = link)))
+        val c = card(CareArea.APPOINTMENTS, video)
+        val join = c.now!!
+        assertEquals("Video visit", join.title)
+        assertEquals("Opens zoom.us", join.detail)
+        assertEquals(CareActionKind.JOIN, join.action!!.kind)
+        assertEquals("Join", join.action!!.label)
+        assertEquals(link, join.action!!.url)
+        assertEquals(listOf("Check-up with Dr Patel · 2 questions ready to ask"), c.lines)
+        assertNull(card(CareArea.APPOINTMENTS, video, ctx(readOnly = true, viewing = true)).now)
+        // Over: no Join (and it isn't the next one any more).
+        assertNull(card(CareArea.APPOINTMENTS, video, ctx(at = at(LocalDate.of(2026, 11, 19), 15, 0))).now)
+        // A link that isn't https: no Join.
+        assertNull(card(CareArea.APPOINTMENTS, data.copy(appointments = listOf(data.appointments!![0].copy(videoLink = "javascript:alert(1)")))).now)
+    }
+
+    @Test
+    fun `the form keeps just the link from a pasted invitation, and says what's wrong with one it can't keep`() {
+        val link = "https://zoom.us/j/81234567890?pwd=SecretPass123"
+        assertEquals(link to true, VideoLinkInput.after("Join Zoom Meeting\n$link\nMeeting ID: 812 3456 7890"))
+        assertEquals(link to false, VideoLinkInput.after(link))
+        assertEquals("https://zo" to false, VideoLinkInput.after("https://zo"))
+        assertEquals("Opens zoom.us" to true, VideoLinkInput.note(link))
+        assertNull(VideoLinkInput.note("  "))
+        assertEquals(false, VideoLinkInput.note("http://zoom.us/j/1")!!.second)
+        assertTrue(VideoLinkInput.note("http://zoom.us/j/1")!!.first.contains("https://"))
+        assertEquals(false, VideoLinkInput.note("https://zoom")!!.second)
+        assertEquals(link, VideoLinkInput.saved("  $link "))
+        assertNull(VideoLinkInput.saved(""))
+        assertNull(VideoLinkInput.saved("javascript:alert(1)"))
+        // Join opens only an https link.
+        assertNull(VideoVisit.intent("http://zoom.us/j/1"))
+        assertNull(VideoVisit.intent("intent://scan/#Intent;scheme=zxing;end"))
     }
 
     @Test

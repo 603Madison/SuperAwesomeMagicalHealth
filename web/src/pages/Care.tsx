@@ -16,6 +16,7 @@ import { useSession } from "../lib/session";
 import { dosesLater, dosesDue } from "../lib/today";
 import { LAYOUT_NAV, SENSITIVE, arrange, type DueDose, type Medication, type SupplyStatus } from "../lib/types";
 import { useReadOnly, useViewing } from "../lib/viewing";
+import { joinable, linkHost, openLink } from "../lib/videoLink";
 import { FEATURES } from "../components/features";
 import { ArrangeButton, ArrangePanel } from "../components/Arrange";
 import { useLogged } from "../components/logStore";
@@ -147,6 +148,11 @@ export function Care() {
         const questions = a2?.questions.filter((q) => !q.done).length ?? 0;
         return (
           <AreaCard {...props} title={a2 ? "Next appointment" : undefined} sub={a2 ? whenText(a2.at) : "Nothing booked"}>
+            {/* A video visit: Join, saying where it goes (the person's own; a share never has the link). */}
+            {a2 && !readOnly && joinable(a2, now) && (
+              <NowBox title="Video visit" sub={linkHost(a2.videoLink) ? `Opens ${linkHost(a2.videoLink)}` : undefined}
+                action={<Button variant="primary" className="care-btn" aria-label={`Join the video visit: ${a2.title}`} onClick={() => { if (!openLink(a2.videoLink)) errorToast(new Error("That link can't be opened")); }}>Join</Button>} />
+            )}
             {a2 && <p className="care-line">{[a2.title, a2.with, questions > 0 && `${questions} ${questions === 1 ? "question" : "questions"} ready to ask`].filter(Boolean).join(" · ")}</p>}
           </AreaCard>
         );

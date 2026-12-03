@@ -194,7 +194,10 @@ database, and shown to an AI connector only if the person says so when making it
   every **dose change**, your **levels against the target ranges your clinician set**, and when
   labs are next due.
 - **Appointments**: who, when and where, reminders before, **questions to ask** (suggested from
-  what you've logged since the last one, from every feature that's on), and notes afterwards.
+  what you've logged since the last one, from every feature that's on), and notes afterwards. A
+  **video visit link** (paste the link, or the whole invitation) puts **Join** on the card, in
+  Right now from 15 minutes before, and on the reminder, saying where it goes ("Opens zoom.us").
+  The link is yours alone: never shared, never in reports, exports, digests or anything the AI sees.
 - **Autism & ADHD**, in Mind, in your words: **about me** (senses you avoid or seek, how you
   like to communicate, what helps, accommodations, warning signs, interests and stims) to show
   people who support you; times things got **too much** (overwhelm, meltdowns, shutdowns) with

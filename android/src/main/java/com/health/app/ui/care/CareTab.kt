@@ -96,6 +96,8 @@ class CareActions(
     val take: (DueDose, String?) -> Unit = { _, _ -> },
     val change: () -> Unit = {},
     val retry: () -> Unit = {},
+    /** Opens a video visit's link on this phone. */
+    val join: (String) -> Unit = {},
 )
 
 /**
@@ -146,7 +148,8 @@ fun CareRoute(open: (String) -> Unit) {
         clock = { Format.timeOfDay(it, zone) },
     )
     val asOf by c.offlineCache.asOf.collectAsState()
-    CareScreen(state, ctx, CareActions(open = open, take = vm::take, change = { changing = true }, retry = vm::load), offlineAsOf = asOf.takeIf { viewing == null })
+    val join = { link: String -> if (!VideoVisit.open(context, link)) c.tell("Nothing on this phone can open that link") }
+    CareScreen(state, ctx, CareActions(open = open, take = vm::take, change = { changing = true }, retry = vm::load, join = join), offlineAsOf = asOf.takeIf { viewing == null })
     if (changing) ChangeSheet(onDismiss = { changing = false })
 }
 
@@ -163,6 +166,7 @@ fun CareScreen(state: CareState, ctx: CareContext, actions: CareActions, offline
             CareActionKind.TAKE -> a.dose?.let { d -> if (needsSite(d)) picking = d else actions.take(d, null) }
             CareActionKind.CHANGE, CareActionKind.PUT_ON -> actions.change()
             CareActionKind.START -> a.route?.let(actions.open)
+            CareActionKind.JOIN -> a.url?.let(actions.join)
         }
         Unit
     }

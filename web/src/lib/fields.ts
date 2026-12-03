@@ -88,6 +88,9 @@ export const F = {
   NUTRITION_WATER: "nutrition.water",
   NUTRITION_MICROS: "nutrition.micros",
   FOOD_GRADES: "food.grades",
+
+  // Appointments: a video visit's link, with Join (the person's own, never shared).
+  APPOINTMENTS_VIDEO: "appointments.videoLink",
 } as const;
 
 /** On for everyone who has the feature, until hidden (the server's Fields.DEFAULTS). */
@@ -100,6 +103,7 @@ export const DEFAULT_FIELDS: string[] = [
   F.NUTRITION_MICROS,
   F.FOOD_GRADES,
   F.MEDITATION_FELT_AFTER,
+  F.APPOINTMENTS_VIDEO,
 ];
 
 /** Every field, in the order settings pages list them: its feature and label. */
@@ -173,6 +177,7 @@ export const ALL_FIELDS: { key: string; module: Module; label: string }[] = [
   { key: F.NUTRITION_WATER, module: "NUTRITION", label: "Water" },
   { key: F.NUTRITION_MICROS, module: "NUTRITION", label: "Vitamins & minerals" },
   { key: F.FOOD_GRADES, module: "NUTRITION", label: "Food grades" },
+  { key: F.APPOINTMENTS_VIDEO, module: "APPOINTMENTS", label: "Video visit links" },
 ];
 
 export const fieldLabel = (key: string) => ALL_FIELDS.find((f) => f.key === key)?.label ?? key;

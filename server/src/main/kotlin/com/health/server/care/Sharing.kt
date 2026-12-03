@@ -269,6 +269,9 @@ object SharedView {
         onHormones = p.onHormones.takeIf { Module.HORMONES in modules || Module.TRANSITION in modules },
     )
 
+    /** An appointment as a viewer sees it: never its video visit's link (meeting links often carry a passcode). */
+    fun limit(a: com.health.api.Appointment): com.health.api.Appointment = a.copy(videoLink = null)
+
     /** Which supplies a viewer sees: bladder and bowel ones with that shared, period products with the cycle. */
     fun showsSupply(kind: com.health.api.SupplyKind, modules: Set<Module>): Boolean = when (kind.category) {
         com.health.api.SupplyCategory.CONTINENCE -> Module.CONTINENCE in modules
@@ -343,7 +346,7 @@ object SharedView {
                 symptoms = m.symptoms.takeIf { on(Module.SYMPTOMS) },
                 hormones = m.hormones.takeIf { on(Module.HORMONES) },
                 lifeStage = m.lifeStage.takeIf { on(Module.CYCLE) },
-                appointments = m.appointments.takeIf { on(Module.APPOINTMENTS) },
+                appointments = m.appointments?.map(::limit)?.takeIf { on(Module.APPOINTMENTS) },
                 // Energy days are also Mind's energy budget, so Mind alone shows just the energy.
                 neuro = if (on(Module.NEURO)) m.neuro else m.neuro?.takeIf { on(Module.MIND) }?.let { NeuroToday(energyLeft = it.energyLeft, socialBattery = it.socialBattery) },
                 transition = m.transition.takeIf { on(Module.TRANSITION) },
@@ -367,7 +370,8 @@ object SharedView {
             .map { item ->
                 val page = item.page?.takeIf { p -> !p.ownOnly && (p.module == null || p.module in modules) }
                 val detail = if (!foodNumbers && item.kind == com.health.api.TimelineKind.MEAL) withoutCalories(item.detail) else item.detail
-                item.copy(page = page, detail = detail)
+                // Never a video visit's link.
+                item.copy(page = page, detail = detail, videoLink = null)
             },
     )
 

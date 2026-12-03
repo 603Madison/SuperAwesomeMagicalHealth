@@ -77,6 +77,27 @@ class TodayRowsTest {
     }
 
     @Test
+    fun `a video visit's Join opens only an https link, and its row has Join until it's over`() {
+        val link = "https://zoom.us/j/81234567890?pwd=SecretPass123"
+        val join = now(NowKind.APPOINTMENT_SOON, NowAction.APPOINTMENT_JOIN, mapOf("appointmentId" to "ap1", "url" to link), title = "Telehealth check-in")
+        assertEquals(link, TodayRows.joinLink(join))
+        assertEquals("Join the video visit: Telehealth check-in", TodayRows.spoken(join))
+        assertNull(TodayRows.joinLink(now(NowKind.APPOINTMENT_SOON, NowAction.APPOINTMENT_JOIN, mapOf("url" to "javascript:alert(1)"))))
+        assertNull(TodayRows.joinLink(now(NowKind.APPOINTMENT_SOON, NowAction.APPOINTMENT_OPEN, mapOf("url" to link))))
+        // Without a link it can open, the appointment itself.
+        assertEquals("appointments/edit?id=ap1", TodayRows.route(now(NowKind.APPOINTMENT_SOON, NowAction.APPOINTMENT_JOIN, mapOf("appointmentId" to "ap1")), modules, "2026-11-17"))
+        // Not something to log from +.
+        assertTrue(TodayRows.logNow(listOf(join)).isEmpty())
+
+        val row = TimelineItem("appointment:ap1", TimelineKind.APPOINTMENT, 1_000_000, end = 1_000_000 + 30 * 60_000L, title = "Telehealth check-in", videoLink = link)
+        assertEquals(link, TodayRows.joinLink(row, 900_000))
+        assertNull(TodayRows.joinLink(row, 1_000_000 + 30 * 60_000L))
+        assertEquals(link, TodayRows.joinLink(row.copy(end = null), 1_000_000 + 59 * 60_000L))
+        assertNull(TodayRows.joinLink(row.copy(kind = TimelineKind.MEAL), 900_000))
+        assertNull(TodayRows.joinLink(row.copy(videoLink = null), 900_000))
+    }
+
+    @Test
     fun `each action goes to the app's own flow`() {
         val today = "2026-11-17"
         fun route(action: String, ids: Map<String, String> = emptyMap(), page: AppPage? = null, m: Set<Module> = modules) =

@@ -69,6 +69,8 @@ class TodayActions(
     val addIdea: (FoodSuggestion) -> Unit = {},
     /** Saves an energy and focus check-in, from Right now's quick check-in. */
     val checkEnergy: (EnergyCheck) -> Unit = {},
+    /** Opens a video visit's link on this phone (Right now's Join, and Your day's). */
+    val join: (String) -> Unit = {},
 )
 
 @Composable
@@ -101,6 +103,7 @@ fun TodayRoute(onOpen: (String) -> Unit) {
             takeDose = { med, at, name -> vm.takeDose(med, at, name) },
             addIdea = vm::addIdea,
             checkEnergy = log::saveEnergyCheck,
+            join = { link -> if (!com.health.app.ui.care.VideoVisit.open(c.context, link)) c.tell("Nothing on this phone can open that link") },
         ),
         modules = modules,
         checkIns = com.health.app.ui.modules.neuro.quickCheckIn(modules, com.health.app.ui.components.shownFields()),
@@ -183,6 +186,8 @@ fun TodayScreen(
                             TodayRows.checksIn(item, modules, checkIns) -> checking = true
                             a.action == NowAction.CONTINENCE_CHANGE -> changing = true
                             a.action == NowAction.DOSE_TAKE -> TodayRows.id(a, "medicationId")?.let { med -> actions.takeDose(med, TodayRows.id(a, "scheduledFor")?.toLongOrNull(), item.title) }
+                            // A video visit: its link opens on this phone (only an https one); without one, the appointment.
+                            TodayRows.joinLink(item) != null -> actions.join(TodayRows.joinLink(item)!!)
                             else -> TodayRows.route(item, modules, state.today.toString())?.let(actions.open)
                         }
                     }
@@ -211,6 +216,7 @@ fun TodayScreen(
                                         dayItems, TodayRows.nowLine(summary, now), isToday, zone,
                                         routeOf = { TodayRows.route(it, modules, measurements) }, onOpen = actions.open,
                                         stagesOf = { TodayRows.stages(it, summary) },
+                                        joinOf = { if (!readOnly && isToday) TodayRows.joinLink(it, now) else null }, onJoin = actions.join,
                                         error = state.feedError.takeIf { state.feed == null && dayItems.isEmpty() }, onRetry = actions.retry,
                                     )
                                 }

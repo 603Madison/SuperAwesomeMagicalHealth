@@ -125,6 +125,22 @@ class CarePlannerTest {
         assertEquals("Check-up with Dr Patel in 1 hour", plan[1].title)
         assertEquals("An appointment in 1 hour", plan[1].privateTitle)
         assertEquals("Health centre", plan[1].body)
+        assertTrue(plan.all { it.joinUrl == null })
+    }
+
+    @Test
+    fun `a video visit's reminder near the time has Join, and its words never name the link`() {
+        val link = "https://zoom.us/j/81234567890?pwd=SecretPass123"
+        val appointment = Appointment(at("2026-11-14T09:30"), "Telehealth check-in", with = "Dr Patel", remindBefore = listOf(1440, 60, 30), id = "a", videoLink = link)
+        val plan = CarePlanner.plan(inputs(modules = setOf(Module.APPOINTMENTS), appointments = listOf(appointment)), at("2026-11-12T00:00"), at("2026-11-15T00:00"), zone)
+        assertEquals(listOf(null, link, link), plan.map { it.joinUrl })
+        plan.forEach { alarm ->
+            val words = listOf(alarm.title, alarm.body, alarm.privateTitle, alarm.privateBody).joinToString("\n")
+            assertFalse(words, words.contains("zoom") || words.contains("SecretPass") || words.contains("https"))
+        }
+        // A link that isn't https never comes through to Join.
+        val http = CarePlanner.plan(inputs(modules = setOf(Module.APPOINTMENTS), appointments = listOf(appointment.copy(videoLink = "http://zoom.us/j/1"))), at("2026-11-14T08:00"), at("2026-11-14T09:30"), zone)
+        assertTrue(http.isNotEmpty() && http.all { it.joinUrl == null })
     }
 
     @Test

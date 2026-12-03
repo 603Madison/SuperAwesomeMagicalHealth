@@ -29,6 +29,8 @@ import { InsightRow, pagePath, usePageOpens } from "../components/Insights";
 import { useLogged } from "../components/logStore";
 import { Optional, lazyPage } from "../components/LazyPage";
 import { KeyRequestDialog } from "../components/OwnKey";
+import { JoinButton } from "../components/JoinButton";
+import { cleanLink, openLink } from "../lib/videoLink";
 
 // What Today opens only now and then (the first-run prompt, a change, a check, a workout) loads when it's opened.
 const FirstRunPrompt = lazyPage(() => import("./Conditions"), "FirstRunPrompt");
@@ -135,6 +137,10 @@ export function Today() {
         return;
       case "voice.start": navigate("/transition/voice"); return;
       case "appointment.open": navigate("/appointments"); return;
+      // A video visit: its link opens here, in a new tab (only an https one); without one, the appointment.
+      case "appointment.join":
+        if (!openLink(ids.url)) navigate(ids.appointmentId ? `/appointments?join=${encodeURIComponent(ids.appointmentId)}` : "/appointments");
+        return;
       case "alert.open": navigate("/alerts"); return;
       // The evening's wind-down: the player, on the meditation it suggests.
       case "meditation.open": navigate(ids.meditationId ? playPath(ids.meditationId) : "/meditation"); return;
@@ -373,9 +379,12 @@ function YourDay({ items, lockedNote, error, loading, onRetry, now, isToday, lin
         </span>
       </>
     );
+    // A video visit not over yet: Join, beside the row (the person's own day only; a share's never has the link).
+    const join = link && item.kind === "APPOINTMENT" && (item.end ?? item.at + 60 * 60_000) > Date.now() ? cleanLink(item.videoLink) : null;
     return (
       <li key={item.id} className="day-row">
         {canOpen(item) ? <button type="button" className="day-row-btn" onClick={() => onOpen(item)}>{body}</button> : <div className="day-row-btn">{body}</div>}
+        {join && <JoinButton link={join} title={item.title} primary={false} className="day-join" />}
       </li>
     );
   };

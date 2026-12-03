@@ -369,7 +369,7 @@ a date for a day's entry like the cycle or the check-in; none for a meal, which 
 | `SYMPTOM` | Symptoms and migraines (`SYMPTOMS`) |
 | `BLOOD_PRESSURE`, `GLUCOSE` | Each reading; a sensor's day as one item, with its time in range (`VITALS`) |
 | `HABIT` | Habits done that day, by hand or by what's recorded (`HABITS`) |
-| `APPOINTMENT` | The day's appointments, later ones too (`APPOINTMENTS`) |
+| `APPOINTMENT` | The day's appointments, later ones too (`APPOINTMENTS`); `videoLink` until it's over, for Join (the person's own feed only: never a share's) |
 | `VOICE_PRACTICE`, `TRANSITION_MOMENT` | Voice practice; moments of euphoria and dysphoria (`TRANSITION`) |
 | `CYCLE_DAY` | The day logged, as its day in the cycle: bleeding, pain and symptoms (`CYCLE`) |
 | `PHOTO` | Photos added, by album and pose (`PHOTOS`) |
@@ -386,7 +386,7 @@ means something.
 |---|---|---|
 | `HEALTH_ALERT` | An alert not put away (last 36 h); one that could need care now says when to call emergency services. Priority 100 urgent, 90 a doctor's look, 60 to keep an eye on | Open: `alert.open` (`alertId`) |
 | `DOSE_OVERDUE`, `DOSE_DUE` | Today's scheduled doses not marked: past their time (85), or due within the hour (80) | Take: `dose.take` (`medicationId`, `scheduledFor`) |
-| `APPOINTMENT_SOON` | The next three in the next seven days, not over yet: today 75, tomorrow 55, later 35 | Open: `appointment.open` (`appointmentId`) |
+| `APPOINTMENT_SOON` | The next three in the next seven days, not over yet: today 75, tomorrow 55, later 35. A video visit from 15 minutes before until it ends: 85, detail "Starts at 2:30 PM · with Dr Patel · opens zoom.us" ("Now, until 3:00 PM · …" once begun) | Open: `appointment.open` (`appointmentId`); a video visit then: Join, `appointment.join` (`appointmentId`, `url`: the device opens it, https only; an app that doesn't know it opens the appointment) |
 | `WEARING` | What's on now (bladder and bowel), with how long and the usual: 70 once a change reminder is due, else 45 | Change: `continence.change` (`supplyId`) |
 | `VOICE_PRACTICE_DUE` | With a voice plan, no practice yet today, not a rest day, from its reminder time (40) | Start: `voice.start` (`lessonId`, the next lesson) |
 | `FOOD_TODAY` | Food so far against the day's target (30) | Add: `food.add` (`meal`, the meal it is now, and `date`) |
@@ -959,6 +959,25 @@ the chosen option's index (0–3), and `itemScores` turns them into points (some
 |---|---|
 | `GET /api/appointments?days=365&upcoming=true` · `POST` · `GET /{id}` · `PUT /{id}` · `DELETE /{id}` | `Appointment` (without `upcoming`: the last `days` and everything ahead) |
 | `GET /api/appointments/{id}/suggestions` | `[SuggestedQuestion]` from what was logged since the last appointment (or 30 days), by every feature that's on; ones already on the list are left out |
+
+**Video visits.** `Appointment.videoLink` is a telehealth link (Zoom, Teams, Meet, doxy.me…),
+sealed with the rest of the appointment. It must be `https://` with a real host name, nothing
+around it, no spaces and no sign-in part (`https://name@host`), at most 2,000 characters; it's
+trimmed, and blank or left out means none (a `PUT` without it takes it away). Anything else (an
+`http:`, `javascript:` or `data:` address, words around the link) is a 400 saying why. The apps
+pick the first https link out of a pasted invitation themselves (`VideoLinks.find`), and say so.
+The form shows it where `Fields.APPOINTMENTS_VIDEO` (`appointments.videoLink`, on by default) is.
+
+The link is the person's own, since meeting links often carry a passcode. It goes only to their
+own apps: the appointment, Today's `appointment.join` and the timeline's `videoLink`. It's never
+sent to someone viewing a share (`X-SAMH-View`: `/api/appointments`, the day and the feed leave it
+out), the AI connector's or the assistant's `appointments` tool, reports, exports (CSV, FHIR, PDF),
+the weekly digest and its email, webhooks or push. A reminder 60 minutes or less before a video
+visit has Join: on the web, a push whose `url` is `/appointments?join=<id>` (that appointment, in
+view, with its Join; the link itself never in the notification); on Android, a Join action opening
+the link with the phone's own apps, nothing of it in the words, and nothing on a locked screen but
+"Join". Opening a link happens on the device; the server never calls one. Join says where it goes
+("Opens zoom.us").
 
 ## Conditions and goals
 

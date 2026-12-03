@@ -172,7 +172,12 @@ data class CareContext(
 )
 
 /** A card's one thing to do. */
-enum class CareActionKind { TAKE, CHANGE, PUT_ON, START }
+enum class CareActionKind {
+    TAKE, CHANGE, PUT_ON, START,
+
+    /** A video visit: the phone opens [CareAction.url] (https only, [VideoVisit]). */
+    JOIN,
+}
 
 /** The button: its word, what it says to a screen reader, and what it acts on. */
 data class CareAction(
@@ -181,6 +186,8 @@ data class CareAction(
     val description: String,
     val dose: DueDose? = null,
     val route: String? = null,
+    /** For [CareActionKind.JOIN]: the video visit's link. */
+    val url: String? = null,
 )
 
 /** The live row inside a card (the next dose, what's being worn, voice practice), with its one action. */
@@ -373,8 +380,12 @@ object CareCards {
             CareWords.appointmentWhat(next),
             open.takeIf { it > 0 }?.let { if (it == 1) "1 question ready to ask" else "$it questions ready to ask" },
         ).joinToString(" · ")
+        // A video visit: Join, saying where it goes (the person's own: a share never has the link, and viewing has no actions).
+        val join = next.videoLink?.takeIf { !ctx.readOnly && VideoVisit.joinable(next, ctx.now) }?.let { link ->
+            CareNow("Video visit", VideoVisit.opens(link), CareAction(CareActionKind.JOIN, "Join", "Join the video visit: ${next.title}", url = link))
+        }
         return CareCard(
-            CareArea.APPOINTMENTS, title = "Next appointment", subtitle = CareWords.appointmentWhen(next.at, ctx),
+            CareArea.APPOINTMENTS, title = "Next appointment", subtitle = CareWords.appointmentWhen(next.at, ctx), now = join,
             lines = listOf(line), dueAt = next.at.takeIf { it <= ctx.now + CareOrder.AHEAD_MS },
         )
     }

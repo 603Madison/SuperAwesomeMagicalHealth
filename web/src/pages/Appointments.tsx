@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CalendarClock, CalendarPlus, Check, FileText, History, MapPin, MessageCircleQuestion, Plus, Sparkles, Trash2, UserRound, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { CalendarClock, CalendarPlus, Check, FileText, History, MapPin, MessageCircleQuestion, Plus, Sparkles, Trash2, UserRound, Video, X } from "lucide-react";
 import { api } from "../lib/api";
 import { clock, dayOf, isoDate, localInput, shiftDate, today } from "../lib/format";
 import { useReadOnly } from "../lib/viewing";
@@ -8,6 +8,9 @@ import type { Appointment, AppointmentQuestion, SuggestedQuestion } from "../lib
 import { Button, Card, CardAction, ErrorNotice, Field, Modal, PageHeader, Spinner, errorToast, toast, useLoad } from "../components/ui";
 import { useArrange, type Section } from "../components/Arrange";
 import { layoutKey } from "../lib/types";
+import { F, useFields } from "../lib/fields";
+import { JOIN_FROM_MINUTES, cleanLink, joinable, linkNote, pickLink } from "../lib/videoLink";
+import { JoinButton } from "../components/JoinButton";
 
 const REMINDERS: { minutes: number; label: string }[] = [
   { minutes: 2880, label: "2 days before" }, { minutes: 1440, label: "A day before" }, { minutes: 180, label: "3 hours before" },
@@ -31,6 +34,11 @@ export function Appointments() {
   const readOnly = useReadOnly();
   const { data, error, loading, reload } = useLoad(() => api.appointments(730), []);
   const [editing, setEditing] = useState<Appointment | "new" | null>(null);
+  // From a reminder's Join (?join=<id>): that appointment, marked and in view, with its Join.
+  const joining = useSearchParams()[0].get("join");
+  useEffect(() => {
+    if (joining && data) document.getElementById(`appointment-${joining}`)?.scrollIntoView({ block: "center" });
+  }, [joining, data]);
   const now = Date.now();
   const upcoming = (data ?? []).filter((a) => a.at + (a.durationMinutes ?? 60) * 60_000 >= now).sort((a, b) => a.at - b.at);
   const past = (data ?? []).filter((a) => a.at + (a.durationMinutes ?? 60) * 60_000 < now).sort((a, b) => b.at - a.at);
@@ -46,7 +54,7 @@ export function Appointments() {
         {upcoming.map((a) => {
           const done = a.questions.filter((q) => q.done).length;
           return (
-            <Card key={a.id} className="appointment-card" onClick={() => setEditing(a)}>
+            <Card key={a.id} id={`appointment-${a.id}`} className={`appointment-card ${a.id === joining ? "is-joining" : ""}`} onClick={() => setEditing(a)}>
               <div className="appointment-when">
                 <span className="tone-chip tone-info">{inDays(a.at)}</span>
                 <span className="muted small">{appointmentWhen(a.at)}{a.durationMinutes ? ` · ${a.durationMinutes} min` : ""}</span>
@@ -57,6 +65,7 @@ export function Appointments() {
                 {a.place && <span><MapPin size={14} /> {a.place}</span>}
               </div>
               <p className="small"><MessageCircleQuestion size={14} style={{ verticalAlign: -2 }} /> {a.questions.length === 0 ? "No questions yet" : `${a.questions.length} ${a.questions.length === 1 ? "question" : "questions"}${done ? `, ${done} asked` : ""}`}</p>
+              {!readOnly && joinable(a, now) && <JoinButton link={a.videoLink} title={a.title} primary={joinable(a, now, JOIN_FROM_MINUTES) || a.id === joining} />}
             </Card>
           );
         })}
@@ -99,6 +108,12 @@ function AppointmentDialog({ appointment, past, readOnly, onClose, onSaved }: { 
   const [at, setAt] = useState(localInput(a.at));
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
+  // The video visit's link as typed; a pasted invitation becomes just its link ([picked] says so).
+  const [link, setLink] = useState(a.videoLink ?? "");
+  const [picked, setPicked] = useState(false);
+  const { has } = useFields();
+  const showsLink = has(F.APPOINTMENTS_VIDEO) || !!appointment?.videoLink;
+  const note = linkNote(link);
   const navigate = useNavigate();
   const suggestions = useLoad<SuggestedQuestion[]>(() => (appointment?.id && !readOnly ? api.appointmentSuggestions(appointment.id) : Promise.resolve([])), [appointment?.id]);
   const isPast = new Date(at).getTime() < Date.now();
@@ -107,10 +122,11 @@ function AppointmentDialog({ appointment, past, readOnly, onClose, onSaved }: { 
   const addQuestion = () => { const t = question.trim(); if (t) { setQ([...a.questions, { text: t, done: false, suggested: false }]); setQuestion(""); } };
   const previous = past.find((p) => p.at < new Date(at).getTime() && p.id !== appointment?.id);
   const save = async () => {
-    if (!a.title.trim()) return;
+    if (!a.title.trim() || (note && !note.ok)) return;
     setBusy(true);
     try {
-      await api.saveAppointment({ ...a, title: a.title.trim(), at: new Date(at).getTime() });
+      // Cleared: no link (left out, the server keeps none).
+      await api.saveAppointment({ ...a, title: a.title.trim(), at: new Date(at).getTime(), videoLink: cleanLink(link) ?? undefined });
       toast("Saved");
       onSaved();
       onClose();
@@ -131,7 +147,7 @@ function AppointmentDialog({ appointment, past, readOnly, onClose, onSaved }: { 
   return (
     <Modal wide title={appointment ? a.title || "Appointment" : "Add an appointment"} onClose={onClose} footer={<>
       {appointment && <Button variant="ghost" onClick={remove}><Trash2 size={16} /> Delete</Button>}
-      <Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!a.title.trim()} onClick={save}>Save</Button>
+      <Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!a.title.trim() || (note != null && !note.ok)} onClick={save}>Save</Button>
     </>}>
       <div className="two-col">
         <Field label="What"><input autoFocus={!appointment} value={a.title} onChange={(e) => setA({ ...a, title: e.target.value })} placeholder="e.g. Check-up" /></Field>
@@ -141,6 +157,19 @@ function AppointmentDialog({ appointment, past, readOnly, onClose, onSaved }: { 
         <Field label="When"><input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field>
         <Field label="Where" help="Optional"><input value={a.place ?? ""} onChange={(e) => setA({ ...a, place: e.target.value || undefined })} placeholder="e.g. Riverside clinic, or video call" /></Field>
       </div>
+      {showsLink && (
+        <div className="video-link-field">
+          <Field label="Video visit link" help={picked ? "Found the link in what you pasted, and kept just that." : "Optional. Paste the link, or the whole invitation: the link is picked out. Only you see it."}>
+            <input type="url" inputMode="url" autoComplete="off" spellCheck={false} value={link} placeholder="https://"
+              aria-invalid={note != null && !note.ok} aria-describedby="video-link-note"
+              onChange={(e) => { const p = pickLink(e.target.value); setLink(p.text); setPicked(p.picked); }} />
+          </Field>
+          <div className="video-link-row">
+            {note && <p id="video-link-note" className={`small ${note.ok ? "muted" : "is-wrong"}`} role={note.ok ? undefined : "alert"}>{note.ok && <Video size={14} style={{ verticalAlign: -2 }} aria-hidden="true" />} {note.note}</p>}
+            {link && <Button variant="ghost" onClick={() => { setLink(""); setPicked(false); }}><X size={16} /> Remove the link</Button>}
+          </div>
+        </div>
+      )}
       <Field label="Remind me">
         <div className="tag-list">
           {REMINDERS.map((r) => {

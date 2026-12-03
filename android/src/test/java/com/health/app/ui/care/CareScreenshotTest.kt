@@ -225,6 +225,25 @@ class CareScreenshotTest {
     @Test
     fun careVioletBoldDark() = render("care-tab-violet-bold-dark", loaded, ctx(locked = true), dark = true, palette = Palette.VIOLET, bold = true)
 
+    /** A video visit about to start: the Appointments card's Join, saying where it goes (sample data only). */
+    @Test
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    fun careVideoVisit() = render(
+        "care-tab-video-visit",
+        CareState(
+            today,
+            data.copy(
+                appointments = listOf(
+                    Appointment(
+                        at(today, 18, 20), "Telehealth check-in", 30, "Dr Patel", "Video call",
+                        listOf(AppointmentQuestion("Can we look at my estradiol dose?")), id = "v1", videoLink = "https://zoom.us/j/81234567890?pwd=SampleOnly",
+                    ),
+                ),
+            ),
+        ),
+        ctx(modules = setOf(Module.APPOINTMENTS, Module.MEDICATIONS)),
+    )
+
     /** Viewing someone's share: only what's shared, nothing to do, and no choosing. */
     @Test
     fun careViewing() = render(

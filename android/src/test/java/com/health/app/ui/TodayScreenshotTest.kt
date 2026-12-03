@@ -295,6 +295,30 @@ class TodayScreenshotTest {
         assertEquals(1, retried)
     }
 
+    /** A video visit about to start: Join is Right now's one action, saying where it goes, and its row in Your day has Join too. */
+    @Test
+    fun aVideoVisitAboutToStartHasJoin() {
+        val link = "https://zoom.us/j/81234567890?pwd=SampleOnly"
+        val visit = feed.copy(
+            now = listOf(
+                NowItem("appointment:v1", NowKind.APPOINTMENT_SOON, "Telehealth check-in", "Starts at 1:55 PM · with Dr Patel · opens zoom.us · 2 questions ready",
+                    module = Module.APPOINTMENTS, page = AppPage.APPOINTMENTS,
+                    action = NowAction("Join", NowAction.APPOINTMENT_JOIN, mapOf("appointmentId" to "v1", "url" to link)), priority = 85, at = at(13, 55)),
+            ) + feed.now.filter { it.kind != NowKind.HEALTH_ALERT },
+            items = listOf(
+                TimelineItem("appointment:v1", TimelineKind.APPOINTMENT, at(13, 55), end = at(14, 25), title = "Telehealth check-in", detail = "With Dr Patel · Video call",
+                    module = Module.APPOINTMENTS, page = AppPage.APPOINTMENTS, ref = "v1", videoLink = link),
+            ) + feed.items,
+        )
+        val joined = mutableListOf<String>()
+        render { TodayScreen(state.copy(feed = visit), Units.METRIC, zone, TodayActions(join = { joined += it }), modules = modules + Module.APPOINTMENTS, now = now, alerts = 0, alert = null) }
+        shows("opens zoom.us")
+        shows("Opens zoom.us")
+        compose.onNodeWithContentDescription("Join the video visit: Telehealth check-in").performClick()
+        assertEquals(listOf(link), joined)
+        save("today_video_visit")
+    }
+
     @Test
     fun viewingAShareHasNoButtonsOrBell() {
         render(readOnly = true) { Today(s = state.copy(feed = feed.copy(now = emptyList())), a = null, unseen = 0) }

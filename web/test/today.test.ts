@@ -66,12 +66,12 @@ test("an action this version knows gets a button; a newer server's doesn't", () 
   assert.equal(knownAction(item("a", "WEARING", 45, { action: { label: "Change", action: "continence.change", ids: { supplyId: "s1" } } }))?.label, "Change");
   assert.equal(knownAction(item("b", "OTHER", 40, { action: { label: "Do", action: "something.new" as never } })), null);
   assert.equal(knownAction(item("c", "FOOD_TODAY", 30)), null);
-  assert.deepEqual(NOW_ACTIONS, ["continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "alert.open", "meditation.open", "claim.open", "security.open", "key.approve"]);
+  assert.deepEqual(NOW_ACTIONS, ["continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "appointment.join", "alert.open", "meditation.open", "claim.open", "security.open", "key.approve"]);
 });
 
 test("an action's ids, read: times as numbers, meals checked, an appointment's or alert's id by either name", () => {
   assert.deepEqual(actionIds({ ids: { medicationId: "m1", scheduledFor: "1763380800000" } }), {
-    medicationId: "m1", scheduledFor: 1763380800000, supplyId: undefined, meal: undefined, date: undefined, lessonId: undefined, appointmentId: undefined, alertId: undefined, meditationId: undefined, claimId: undefined, requestId: undefined,
+    medicationId: "m1", scheduledFor: 1763380800000, supplyId: undefined, meal: undefined, date: undefined, lessonId: undefined, appointmentId: undefined, alertId: undefined, meditationId: undefined, claimId: undefined, requestId: undefined, url: undefined,
   });
   assert.equal(actionIds({ ids: { meal: "LUNCH", date: "2026-11-13" } }).meal, "LUNCH");
   assert.equal(actionIds({ ids: { meal: "ELEVENSES" } }).meal, undefined);
@@ -83,6 +83,11 @@ test("an action's ids, read: times as numbers, meals checked, an appointment's o
   assert.equal(actionIds({ ids: { meditationId: "wind-down-10" } }).meditationId, "wind-down-10");
   assert.equal(actionIds({ ids: { claimId: "cl1" } }).claimId, "cl1");
   assert.equal(actionIds({ ids: { requestId: "s9" } }).requestId, "s9");
+  // A video visit's Join: its link and its appointment.
+  const join = actionIds({ ids: { appointmentId: "a3", url: "https://zoom.us/j/1" } });
+  assert.equal(join.url, "https://zoom.us/j/1");
+  assert.equal(join.appointmentId, "a3");
+  assert.equal(knownAction(item("j", "APPOINTMENT_SOON", 85, { action: { label: "Join", action: "appointment.join", ids: { url: "https://zoom.us/j/1" } } }))?.label, "Join");
 });
 
 test("the alert Today leads with comes from Right now: the most pressing, and it isn't repeated below", () => {

@@ -77,6 +77,11 @@ data class TimelineItem(
     val page: AppPage? = null,
     /** What the apps can open or edit: the entry's id (a date, `YYYY-MM-DD`, for a day's entry like the cycle or the check-in). */
     val ref: String? = null,
+    /**
+     * An appointment's video visit link, for Join, until it's over ([VideoLinks]): the person's own
+     * feed only, never a share's.
+     */
+    val videoLink: String? = null,
 )
 
 /** What's live now ("Right now"). [OTHER] stands in for a kind this version doesn't know. */
@@ -113,7 +118,7 @@ data class NowAction(
     val label: String,
     /** What it does: one of the keys below. */
     val action: String,
-    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "alertId", "meditationId", "claimId". */
+    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "url" (a video visit's), "alertId", "meditationId", "claimId". */
     val ids: Map<String, String> = emptyMap(),
 ) {
     companion object {
@@ -129,6 +134,12 @@ data class NowAction(
         const val VOICE_START = "voice.start"
         /** Opens an appointment ([ids]: appointmentId). */
         const val APPOINTMENT_OPEN = "appointment.open"
+        /**
+         * Joins a video visit: the device opens [ids]' "url" (an https link, [VideoLinks]) itself; the
+         * server never calls it ([ids]: appointmentId, url). From [VideoLinks.JOIN_FROM_MINUTES]
+         * before the appointment until it ends. An app that doesn't know it opens the appointment.
+         */
+        const val APPOINTMENT_JOIN = "appointment.join"
         /** Opens a health alert ([ids]: alertId). */
         const val ALERT_OPEN = "alert.open"
         /** Opens a guided meditation, ready to start ([ids]: meditationId). */

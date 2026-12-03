@@ -74,12 +74,17 @@ fun Route.careRoutes(services: Services) {
     }
 
     route("/api/appointments") {
+        // Through a share: never a video visit's link (SharedView.limit).
         get {
             val upcoming = call.request.queryParameters["upcoming"] == "true"
-            call.respond(appointments.list(call.requireUser(services).id, call.days(365), upcoming))
+            val list = appointments.list(call.requireUser(services).id, call.days(365), upcoming)
+            call.respond(if (call.viewScope == null) list else list.map(SharedView::limit))
         }
         post { call.respond(appointments.save(call.requireUser(services).id, call.receive<Appointment>())) }
-        get("/{id}") { call.respond(appointments.get(call.requireUser(services).id, call.id())) }
+        get("/{id}") {
+            val appointment = appointments.get(call.requireUser(services).id, call.id())
+            call.respond(if (call.viewScope == null) appointment else SharedView.limit(appointment))
+        }
         // Through a share: only questions from the features shared.
         get("/{id}/suggestions") { call.respond(appointments.suggestions(call.requireUser(services).id, call.id(), call.viewScope?.modules)) }
         put("/{id}") { call.respond(appointments.save(call.requireUser(services).id, call.receive<Appointment>(), call.id())) }

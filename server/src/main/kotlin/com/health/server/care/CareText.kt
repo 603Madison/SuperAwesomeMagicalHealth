@@ -48,7 +48,8 @@ object CareText {
     }
 
     suspend fun appointments(services: Services, user: User, count: Int): String = buildString {
-        val list = services.appointments.list(user.id, count, upcoming = false)
+        // The AI connector's and the assistant's tool: never a video visit's link (it can carry a passcode).
+        val list = services.appointments.list(user.id, count, upcoming = false).map(SharedView::limit)
         if (list.isEmpty()) {
             append("No appointments in the last $count days or coming up.")
             return@buildString

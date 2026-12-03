@@ -43,6 +43,11 @@ data class PlannedAlarm(
     val silent: Boolean = false,
     /** For doses: which, so Taken and Snooze work (its [PlannedDose.at] is when it was due). */
     val dose: PlannedDose? = null,
+    /**
+     * An appointment's video visit link, for the notification's Join (opened on this phone, never
+     * shown: no link or provider in the words, so a locked screen says nothing of it).
+     */
+    val joinUrl: String? = null,
 )
 
 /** Everything reminders are planned from, kept on the phone so they work offline. */
@@ -274,6 +279,8 @@ object CarePlanner {
                     body = a.place?.takeIf { it.isNotBlank() } ?: "Your questions are in the app.",
                     privateTitle = "An appointment $whenText", privateBody = "Open the app for the details.",
                     silent = quiet(inputs.prefs, at, zone),
+                    // Near the time, Join (a day ahead, it would be no use).
+                    joinUrl = com.health.api.VideoLinks.clean(a.videoLink)?.takeIf { minutes <= com.health.api.VideoLinks.REMINDER_JOIN_MINUTES },
                 )
             }
         }

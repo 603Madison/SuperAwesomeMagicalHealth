@@ -339,6 +339,23 @@ class CareScreenshotTest {
         save("appointment_editor_light")
     }
 
+    /** A video visit: Join on its card in the list, saying where it goes (sample data only). */
+    @Test
+    fun appointmentsWithAVideoVisit() {
+        val visit = appointments[0].copy(at = now + 10 * 60_000L, title = "Telehealth check-in", place = "Video call", videoLink = "https://zoom.us/j/81234567890?pwd=SampleOnly")
+        render { Frame("health") { AppointmentsScreen(AppointmentsState(now, listOf(visit) + appointments.drop(1), loading = false), zone, onOpen = {}) } }
+        save("appointments_video_visit_light")
+    }
+
+    /** The form with a video visit's link pasted in: just the link kept, where it goes said under it. */
+    @Test
+    @Config(qualifiers = "w411dp-h2200dp-xxhdpi")
+    fun appointmentEditorWithAVideoLink() {
+        val visit = appointments[0].copy(title = "Telehealth check-in", place = "Video call", videoLink = "https://zoom.us/j/81234567890?pwd=SampleOnly")
+        render(dark = true) { Frame("health") { AppointmentEditor(visit, suggestions, zone, {}, {}, {}) } }
+        save("appointment_editor_video_dark")
+    }
+
     @Test
     @Config(qualifiers = "w411dp-h2200dp-xxhdpi")
     fun appointmentEditorDark() {
