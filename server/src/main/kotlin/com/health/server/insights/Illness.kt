@@ -246,7 +246,14 @@ object IllnessRules {
         if (!anything || ranked.all { it.value <= 0 }) {
             return IllnessPicture(headline = "Too early to say", reasons = emptyList(), testAdvice = testAdvice)
         }
-        val also = ranked.drop(1).filter { it.value >= top.value - 3 }.map { it.key }
+        // Symptoms alone can't tell flu from COVID (CDC): with one of them most likely, the other stays possible until a test rules COVID out.
+        val covidOut = pcrNegative || twoApart
+        val twin = when (top.key) {
+            IllnessLike.FLU -> IllnessLike.COVID.takeIf { !covidOut }
+            IllnessLike.COVID -> IllnessLike.FLU
+            IllnessLike.COLD -> null
+        }
+        val also = ranked.drop(1).filter { it.value >= top.value - 3 || it.key == twin }.map { it.key }
         val shown = setOf(top.key) + also
         return IllnessPicture(
             mostLike = top.key,
