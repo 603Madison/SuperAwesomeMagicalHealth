@@ -517,7 +517,18 @@ sleep session and a workout by device and start time, so the app can resend a wh
 whenever it likes. Batches over 20,000 samples are refused; send them in parts. A device's `kind`
 is a `DeviceKind`: `COLMI_RING`, `PEBBLE`, `GARMIN`, `HEALTH_CONNECT`, `GADGETBRIDGE`, `FIT_FILE`,
 `PHONE`, `HEART_RATE_STRAP` (any standard Bluetooth heart rate strap, worn on the chest),
-`BP_MONITOR`, `GLUCOSE_METER`, `MANUAL` or `OTHER`.
+`BP_MONITOR`, `GLUCOSE_METER`, `SCALE`, `THERMOMETER`, `PULSE_OXIMETER` (devices using Bluetooth's
+standard health profiles, read by the phone app itself), `MANUAL` or `OTHER`.
+
+**Standard health devices.** The phone app pairs blood pressure monitors, glucose meters, scales
+(Weight Scale and Body Composition, with the User Data Service's consent for a shared scale),
+thermometers and pulse oximeters itself, and sends their readings as one device each: a cuff's in
+`bloodPressure` (with `irregularPulse` where its measurement status says), a meter's in
+`glucose` (only the records after the last one it sent; control-solution tests and faulty strips
+are left out, carbs and the like go in its `note`), a scale's as `WEIGHT`, `BODY_FAT`,
+`MUSCLE_MASS` and `BODY_WATER` samples, a thermometer's as `BODY_TEMPERATURE` (°C, 30–45, apart
+from a ring's `SKIN_TEMPERATURE`), and an oximeter's as `SPO2` and `HEART_RATE` samples (spot
+checks as they are, continuous readings a minute each). These are spot readings: see below.
 
 **Comparing two devices.** Readings are set side by side only over the time both measured: heart
 rate five minutes at a time, the rest half an hour at a time (`ComparedValue.pairs` counts the
@@ -547,6 +558,11 @@ person chose one of several for): the result, each device's value and share (`So
   counted. Hourly steps come from the same quarter hours. A reading longer than an hour (a day's
   total from Health Connect, say) is spread over its time but only tops up what the others
   counted then.
+- **Spot readings:** a device used now and then rather than worn (`BP_MONITOR`, `GLUCOSE_METER`,
+  `SCALE`, `THERMOMETER`, `PULSE_OXIMETER`) doesn't stand in for what a worn one measured: where a
+  ring, watch or strap measured heart rate, resting heart rate, blood oxygen or breathing that day,
+  a spot device's readings of the same are left out of the day's numbers and the 24 hours'
+  merged line, unless the person chose that device for the reading. With nothing worn, they count.
 - **Heart rate:** merged every 5 minutes (each device's average there, then the average of the
   devices that had readings), so one that samples every minute doesn't outweigh one that samples
   every five. Where a chest strap measured, its reading alone is used: it reads the heart's own
@@ -769,7 +785,11 @@ show on a locked screen.
 | `GET /api/vitals/summary?days=30` | `VitalsSummary`: averages, category, time in range, GMI, patterns |
 
 Targets are `Profile.vitalsTargets`. Monitors send readings in `IngestBatch.bloodPressure` and
-`IngestBatch.glucose` (`IngestResult.readings` counts them; a resend replaces them); samples of the
+`IngestBatch.glucose` (`IngestResult.readings` counts them; a resend replaces them).
+`BloodPressure.irregularPulse` is true where a monitor noticed an irregular pulse, false where it
+checked and didn't, and absent where it can't tell (entered by hand). Body temperature from a
+thermometer is a sample (`GET /api/measurements?metric=BODY_TEMPERATURE`), shared with this
+feature; samples of the
 `BLOOD_PRESSURE_*` and `BLOOD_GLUCOSE` metrics (from Health Connect) count too. Only readings
 entered by hand can be deleted.
 
