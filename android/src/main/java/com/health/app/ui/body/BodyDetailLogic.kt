@@ -239,7 +239,7 @@ object BodyDetail {
     fun dayMetric(id: String, readings: RecentReadings): Metric? {
         val present = Recent.series(readings).keys
         return when (id) {
-            Recent.TEMPERATURE -> listOf(Metric.TEMPERATURE_DEVIATION, Metric.SKIN_TEMPERATURE).firstOrNull { it in present }
+            Recent.TEMPERATURE -> listOf(Metric.TEMPERATURE_DEVIATION, Metric.SKIN_TEMPERATURE, Metric.BODY_TEMPERATURE).firstOrNull { it in present }
             else -> Recent.metrics(id).firstOrNull { it in present }
         }
     }

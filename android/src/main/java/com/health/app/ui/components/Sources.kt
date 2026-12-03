@@ -128,9 +128,9 @@ object Sources {
     fun value(metric: Metric, value: Double, units: Units): String = when (metric) {
         Metric.HEART_RATE, Metric.RESTING_HEART_RATE -> "${value.roundToInt()} bpm"
         Metric.HRV -> "${value.roundToInt()} ms"
-        Metric.SPO2, Metric.BODY_FAT -> "${Format.compact(value)}%"
+        Metric.SPO2, Metric.BODY_FAT, Metric.BODY_WATER -> "${Format.compact(value)}%"
         Metric.RESPIRATORY_RATE -> "${Format.compact(value)} per min"
-        Metric.SKIN_TEMPERATURE -> if (units == Units.IMPERIAL) "${Format.compact(value * 1.8 + 32)} °F" else "${Format.compact(value)} °C"
+        Metric.SKIN_TEMPERATURE, Metric.BODY_TEMPERATURE -> if (units == Units.IMPERIAL) "${Format.compact(value * 1.8 + 32)} °F" else "${Format.compact(value)} °C"
         Metric.TEMPERATURE_DEVIATION -> Format.temperatureDelta(value, units)
         Metric.STRESS -> "${value.roundToInt()}"
         Metric.STEPS -> "${Format.number(value)} steps"

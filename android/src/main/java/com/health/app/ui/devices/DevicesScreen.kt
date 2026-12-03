@@ -69,8 +69,6 @@ import com.health.app.devices.colmi.ColmiConduit
 import com.health.app.devices.gadgetbridge.GadgetbridgeConduit
 import com.health.app.devices.healthconnect.HealthConnectConduit
 import com.health.app.devices.vitals.VitalsConduit
-import com.health.app.ui.tracking.MonitorsCard
-import com.health.app.ui.tracking.MonitorsUi
 import com.health.app.sync.ConduitStatus
 import com.health.app.ui.Format
 import com.health.app.ui.components.AppCard
@@ -113,7 +111,14 @@ class DevicesActions(
 )
 
 @Composable
-fun DevicesRoute(onFindRing: () -> Unit, onFindMonitor: () -> Unit = {}, onRecent: (String) -> Unit = {}, onFindStrap: () -> Unit = {}, onCompare: () -> Unit = {}) {
+fun DevicesRoute(
+    onFindRing: () -> Unit,
+    onAddDevice: () -> Unit = {},
+    onRecent: (String) -> Unit = {},
+    onFindStrap: () -> Unit = {},
+    onCompare: () -> Unit = {},
+    onOpenDevice: (String) -> Unit = {},
+) {
     val c = appContainer()
     val context = LocalContext.current
     // The last 24 hours and comparing devices are only ever the person's own.
@@ -122,8 +127,9 @@ fun DevicesRoute(onFindRing: () -> Unit, onFindMonitor: () -> Unit = {}, onRecen
     val vm = viewModel { DevicesViewModel(c) }
     val state by vm.state.collectAsState()
     val pairedMonitors by c.monitors.monitors.collectAsState()
+    val profile by c.profile.collectAsState()
     val monitorBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.all { it }) onFindMonitor() else c.tell("The app needs Bluetooth permission to find your monitor")
+        if (result.values.all { it }) onAddDevice() else c.tell("The app needs Bluetooth permission to find your device")
     }
     val healthConnect = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         vm.healthConnectGranted(granted)
@@ -183,10 +189,16 @@ fun DevicesRoute(onFindRing: () -> Unit, onFindMonitor: () -> Unit = {}, onRecen
             recent = recent,
             compare = compare,
         ),
-        monitors = MonitorsUi(
+        monitors = HealthDevicesUi(
             pairedMonitors,
-            find = { if (ColmiConduit.hasPermission(context)) onFindMonitor() else monitorBluetooth.launch(ColmiConduit.permissions()) },
-            forget = { kind -> c.monitors.forget(kind) },
+            units = profile?.units ?: com.health.api.Units.METRIC,
+            glucoseUnit = profile?.vitalsTargets?.glucoseUnit ?: com.health.api.GlucoseUnit.MMOL_L,
+            add = { if (ColmiConduit.hasPermission(context)) onAddDevice() else monitorBluetooth.launch(ColmiConduit.permissions()) },
+            open = onOpenDevice,
+            sync = {
+                c.vitalsMonitors.askAll()
+                vm.sync(VitalsConduit.ID)
+            },
         ),
         zone = c.zone(),
     )
@@ -197,7 +209,7 @@ fun DevicesScreen(
     state: DevicesState,
     actions: DevicesActions,
     now: Long = System.currentTimeMillis(),
-    monitors: MonitorsUi = MonitorsUi(),
+    monitors: HealthDevicesUi = HealthDevicesUi(),
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
     var renaming by remember { mutableStateOf<Device?>(null) }
@@ -219,10 +231,10 @@ fun DevicesScreen(
             StrapCard(state, actions, now, zone)
             HealthConnectCard(state, actions, now)
             GadgetbridgeCard(state, actions, now)
-            // Blood pressure monitors and glucose meters (ui/tracking).
-            MonitorsCard(
-                MonitorsUi(monitors.monitors, state.statuses[VitalsConduit.ID], state.running == VitalsConduit.ID, monitors.find, { actions.sync(VitalsConduit.ID) }, monitors.forget),
-                now,
+            // Standard Bluetooth health devices: monitors, meters, scales, thermometers, pulse oximeters (HealthDevices.kt).
+            HealthDevicesCard(
+                monitors.devices, state.statuses[VitalsConduit.ID], state.running == VitalsConduit.ID, monitors.units, monitors.glucoseUnit, now,
+                onAdd = monitors.add, onOpen = monitors.open, onSync = monitors.sync,
             )
         }
         if (state.overlaps.isNotEmpty()) {

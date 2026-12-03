@@ -215,6 +215,20 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!--
+            Standard health devices (monitors, meters, scales, thermometers, pulse oximeters): told
+            by Android's background scan when a paired one wakes after a reading, and watching again
+            after a restart or an update.
+        -->
+        <receiver
+            android:name=".devices.vitals.MonitorSeenReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Reports and exports handed to the share sheet. -->
         <provider
             android:name="androidx.core.content.FileProvider"

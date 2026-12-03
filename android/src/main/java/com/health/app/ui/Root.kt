@@ -118,7 +118,6 @@ import com.health.app.ui.settings.WhereDataGoesRoute
 import com.health.app.ui.today.TodayRoute
 import com.health.app.ui.today.TodayViewModel
 import com.health.app.ui.tracking.HabitsRoute
-import com.health.app.ui.tracking.MonitorPairRoute
 import com.health.app.ui.tracking.SymptomsRoute
 import com.health.app.ui.tracking.VitalsRoute
 import com.health.app.ui.you.YouRoute
@@ -414,17 +413,25 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         page("devices", nav) {
             DevicesRoute(
                 onFindRing = { nav.navigate("devices/ring") },
-                onFindMonitor = { nav.navigate("devices/monitor") },
+                onAddDevice = { nav.navigate("devices/add") },
                 onRecent = { id -> open("devices/recent?device=${android.net.Uri.encode(id)}") },
                 onFindStrap = { nav.navigate("devices/strap") },
                 onCompare = { open("devices/compare") },
+                onOpenDevice = { address -> nav.navigate("devices/health/${android.net.Uri.encode(address)}") },
             )
         }
         page("devices/recent?device={device}", nav, listOf(arg("device"))) { back -> BodyRoute(open = ::open, device = back.arguments?.getString("device"), onBack = ::back) }
         page("devices/compare", nav) { CompareRoute(onBack = ::back) }
         page("devices/ring", nav) { RingPairRoute(onDone = ::back) }
         page("devices/strap", nav) { StrapPairRoute(onDone = ::back) }
-        page("devices/monitor", nav) { MonitorPairRoute(onDone = ::back) }
+        page("devices/add", nav) {
+            com.health.app.ui.devices.AddDeviceRoute(onBack = ::back, onPaired = { address ->
+                nav.navigate("devices/health/${android.net.Uri.encode(address)}") { popUpTo("devices") }
+            })
+        }
+        page("devices/health/{address}", nav, listOf(required("address"))) { entry ->
+            com.health.app.ui.devices.HealthDeviceRoute(entry.arguments?.getString("address").orEmpty(), onBack = ::back)
+        }
 
         // ---- A card on Body, opened: its details over 24 hours, a week, a month or a year (under Body).
         page(com.health.app.ui.body.BodyDetail.ROUTE, nav, listOf(required("id"), arg("span"), arg("device"))) { entry ->

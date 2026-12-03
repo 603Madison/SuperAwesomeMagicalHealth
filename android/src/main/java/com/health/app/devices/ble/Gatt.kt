@@ -22,11 +22,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.UUID
 
-/** Something went wrong talking to a Bluetooth device; [message] is meant for people. */
-class BleException(message: String) : IOException(message)
+/** Something went wrong talking to a Bluetooth device; [message] is meant for people. [status] is the device's GATT status, where it refused. */
+class BleException(message: String, val status: Int? = null) : IOException(message) {
+    /** The device wants to be paired (bonded) first: it refused for want of authentication or encryption. */
+    val needsBond: Boolean get() = status in NEEDS_BOND
+
+    private companion object {
+        /** Insufficient authentication, insufficient encryption, and Android's own authentication failure. */
+        val NEEDS_BOND = setOf(0x05, 0x0F, 0x89)
+    }
+}
 
 /** A notification from [characteristic]. */
 class Notification(val characteristic: UUID, val value: ByteArray)
+
+/**
+ * What talking to a device over GATT needs, apart from Android's Bluetooth stack: so a profile's
+ * steps (asking for records, waiting for them) can be tested against a fake device.
+ */
+interface GattLink {
+    val notifications: Channel<Notification>
+
+    fun hasService(service: UUID): Boolean
+
+    fun has(service: UUID, characteristic: UUID): Boolean
+
+    /** Turns on what [characteristic] sends: indications where it only indicates, notifications otherwise. */
+    suspend fun listen(service: UUID, characteristic: UUID)
+
+    /** Whether [characteristic] can be written to. */
+    fun writable(service: UUID, characteristic: UUID): Boolean
+
+    suspend fun write(service: UUID, characteristic: UUID, value: ByteArray)
+
+    /** Null where the device doesn't offer [characteristic]. */
+    suspend fun read(service: UUID, characteristic: UUID): ByteArray?
+}
 
 /**
  * A connection to a Bluetooth LE device, with its callbacks turned into suspending calls. One
@@ -37,7 +68,7 @@ class Notification(val characteristic: UUID, val value: ByteArray)
 class GattConnection private constructor(
     /** What the device is called in messages: "ring", "strap". */
     private val noun: String,
-) {
+) : GattLink {
     private lateinit var gatt: BluetoothGatt
     private val lock = Mutex()
     private var pending: CompletableDeferred<Pair<Int, ByteArray?>>? = null
@@ -48,7 +79,7 @@ class GattConnection private constructor(
     var isClosed = false
         private set
 
-    val notifications = Channel<Notification>(Channel.UNLIMITED)
+    override val notifications = Channel<Notification>(Channel.UNLIMITED)
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -100,7 +131,20 @@ class GattConnection private constructor(
         }
     }
 
-    fun hasService(service: UUID): Boolean = gatt.getService(service) != null
+    override fun hasService(service: UUID): Boolean = gatt.getService(service) != null
+
+    override fun has(service: UUID, characteristic: UUID): Boolean = gatt.getService(service)?.getCharacteristic(characteristic) != null
+
+    override suspend fun listen(service: UUID, characteristic: UUID) {
+        val props = characteristic(service, characteristic).properties
+        val indicate = props and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0 && props and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0
+        enableNotifications(service, characteristic, indicate)
+    }
+
+    override fun writable(service: UUID, characteristic: UUID): Boolean =
+        gatt.getService(service)?.getCharacteristic(characteristic)?.properties?.let {
+            it and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+        } == true
 
     private fun characteristic(service: UUID, characteristic: UUID): BluetoothGattCharacteristic =
         gatt.getService(service)?.getCharacteristic(characteristic) ?: throw BleException("The $noun doesn't offer $characteristic")
@@ -123,7 +167,7 @@ class GattConnection private constructor(
         }
     }
 
-    suspend fun write(service: UUID, characteristic: UUID, value: ByteArray) {
+    override suspend fun write(service: UUID, characteristic: UUID, value: ByteArray) {
         val char = characteristic(service, characteristic)
         val type = if (char.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
@@ -144,7 +188,7 @@ class GattConnection private constructor(
         }
     }
 
-    suspend fun read(service: UUID, characteristic: UUID): ByteArray? {
+    override suspend fun read(service: UUID, characteristic: UUID): ByteArray? {
         val char = gatt.getService(service)?.getCharacteristic(characteristic) ?: return null
         return operation("read") { gatt.readCharacteristic(char) }
     }
@@ -156,7 +200,7 @@ class GattConnection private constructor(
         try {
             if (!start()) throw BleException("The $noun didn't take the $what")
             val (status, value) = withTimeoutOrNull(OPERATION_TIMEOUT_MS) { done.await() } ?: throw BleException("The $noun didn't answer")
-            if (status != BluetoothGatt.GATT_SUCCESS) throw BleException("The $noun refused the $what ($status)")
+            if (status != BluetoothGatt.GATT_SUCCESS) throw BleException("The $noun refused the $what ($status)", status)
             value
         } finally {
             pending = null

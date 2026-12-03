@@ -474,8 +474,15 @@ private fun ReadingTile(id: String, series: Map<Metric, com.health.api.RecentSer
         Recent.TEMPERATURE -> {
             val change = series[Metric.TEMPERATURE_DEVIATION]
             val skin = series[Metric.SKIN_TEMPERATURE]
+            val body = series[Metric.BODY_TEMPERATURE]
             label = "Temperature"
-            if (change != null) {
+            if (body != null) {
+                // A thermometer's own reading says more than a ring's change from usual.
+                val latest = body.latest ?: body.points.last()
+                value = Recent.value(Metric.BODY_TEMPERATURE, latest.value, units)
+                line = "by thermometer, ${Format.timeOfDay(latest.at, zone)}"
+                if (latest.value >= 38.0) lineColor = warn
+            } else if (change != null) {
                 val v = change.latest?.value ?: change.average ?: change.points.last().value
                 value = Recent.value(Metric.TEMPERATURE_DEVIATION, v, units)
                 line = BodyText.warmth(v)
