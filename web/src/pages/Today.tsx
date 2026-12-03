@@ -136,6 +136,8 @@ export function Today() {
       case "voice.start": navigate("/transition/voice"); return;
       case "appointment.open": navigate("/appointments"); return;
       case "alert.open": navigate("/alerts"); return;
+      // Something the assistant noticed, or a data check found: its page, at that note.
+      case "insight.open": navigate(`/body/noticed${ids.insightId ? `#${encodeURIComponent(ids.insightId)}` : ""}`); return;
       // The evening's wind-down: the player, on the meditation it suggests.
       case "meditation.open": navigate(ids.meditationId ? playPath(ids.meditationId) : "/meditation"); return;
       // A denied claim: its page (opening it marks it seen, so the item goes).

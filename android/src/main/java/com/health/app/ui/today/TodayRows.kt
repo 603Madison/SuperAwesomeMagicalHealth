@@ -105,6 +105,8 @@ object TodayRows {
             NowAction.SECURITY_OPEN -> if (item.id == KEY_LOCKED) com.health.app.ui.security.OwnKeyWords.ROUTE else com.health.app.ui.security.SecurityText.ROUTE
             // A new device asking for the person's own key: Your own key, to approve it or say "Not me".
             NowAction.KEY_APPROVE -> com.health.app.ui.security.OwnKeyWords.ROUTE
+            // Something the assistant noticed, or a data check: its page (opening it marks them seen).
+            NowAction.INSIGHT_OPEN -> com.health.app.ui.ai.Noticed.ROUTE
             else -> item.page?.let { InsightLinks.target(it, modules).route }
         }
     }
@@ -129,6 +131,7 @@ object TodayRows {
         return when {
             item.kind == TimelineKind.SLEEP || item.kind == TimelineKind.NAP -> "recent"
             item.kind == TimelineKind.HEALTH_ALERT -> "alerts"
+            item.kind == TimelineKind.INSIGHT -> com.health.app.ui.ai.Noticed.ROUTE
             item.kind == TimelineKind.MEASUREMENT && measurements -> "measurements"
             item.kind == TimelineKind.VOICE_PRACTICE -> "transition/voice-training"
             item.page == AppPage.APPOINTMENTS && ref != null -> "appointments/edit?id=$ref"

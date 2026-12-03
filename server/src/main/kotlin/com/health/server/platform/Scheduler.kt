@@ -99,6 +99,8 @@ class Scheduler(private val services: Services) {
         step("The access history round") { services.security.tick(now) }
         // Automatic backups, at a quiet hour when they're on (in the background).
         step("The backup round") { services.autoBackups.tick(now) }
+        // What the assistant noticed and the data checks, for those who turned them on, every few hours (in the background).
+        step("The assistant's insights round") { services.ai.insights.startRound(now) }
         // Air pressure for everyone with a place, kept once a day (the weather service keeps only a week).
         step("The air pressure round") {
             services.weather.startDailyRound(now) {

@@ -359,6 +359,8 @@ class ServerApi(
 
     internal suspend fun <T> send(
         method: String, url: String, body: String?, serializer: KSerializer<T>, auth: Boolean = true, gzip: Boolean = false, idempotencyKey: String? = null,
+        /** A slow answer (the assistant's) gets longer than the usual read timeout. */
+        readTimeoutSeconds: Long? = null,
     ): T =
         withContext(Dispatchers.IO) {
             if (method != "GET" && viewAs() != null) throw ServerException(403, VIEWING_MESSAGE)
@@ -366,7 +368,8 @@ class ServerApi(
             val cache = offline?.takeIf { method == "GET" && auth && viewAs() == null }
             val key = cache?.keyOf(url, base())
             val response = try {
-                http.newCall(request(method, url, body, auth, gzip = gzip, idempotencyKey = idempotencyKey)).execute()
+                val client = readTimeoutSeconds?.let { http.newBuilder().readTimeout(it, java.util.concurrent.TimeUnit.SECONDS).build() } ?: http
+                client.newCall(request(method, url, body, auth, gzip = gzip, idempotencyKey = idempotencyKey)).execute()
             } catch (e: IOException) {
                 if (key != null) cache.load(key)?.let { copy -> return@withContext fromCopy(cache, copy, serializer) }
                 throw ServerException(0, "Can't reach the server (${e.message ?: e.javaClass.simpleName})")

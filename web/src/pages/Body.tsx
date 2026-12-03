@@ -7,6 +7,7 @@ import { alertsLine } from "../lib/alerts";
 import { compareLine } from "../lib/compare";
 import { shiftDate, useUnits } from "../lib/format";
 import { BODY_SPANS, NAMES, NO_READINGS, spanOf, type BodySpan } from "../lib/nav";
+import { noticedLine } from "../lib/noticed";
 import { useSession } from "../lib/session";
 import { clockTime, zonedTime } from "../lib/today";
 import type { RecentDevice } from "../lib/types";
@@ -82,9 +83,12 @@ function BodyLinks() {
   const zone = useSession((s) => s.profile?.timezone) || undefined;
   const pair = useLoad(() => (compare ? api.compareDevices(14).catch(() => null) : Promise.resolve(null)), [compare]);
   const line = pair.data ? compareLine(pair.data, { time: (ms) => clockTime(ms, zone), evening: (date) => zonedTime(shiftDate(date, -1), "18:00", zone), units }) : null;
+  // What the assistant noticed and the app's own checks on the data (the person's own; the checks need no AI).
+  const noticed = useLoad(() => api.aiInsights().catch(() => null), []);
   return (
     <MenuGroup>
       <MenuRow to="/alerts" title={NAMES.alerts} sub={alertsLine(unseen, alerts.data)} />
+      <MenuRow to="/body/noticed" title={NAMES.noticed} sub={noticedLine(noticed.data)} />
       {compare && <MenuRow to="/devices/compare" title={NAMES.compare} sub={line ?? "How far two devices read from each other, night by night"} />}
     </MenuGroup>
   );

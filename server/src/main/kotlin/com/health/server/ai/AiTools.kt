@@ -111,6 +111,13 @@ object AiTools {
             .build()
     }
 
+    /** A connector tool's input schema for an OpenAI-style function, without the connector's "account" choice. */
+    fun parameters(tool: McpServer.AssistantTool): JsonObject {
+        val properties = (tool.inputSchema["properties"] as? JsonObject).orEmpty().filterKeys { it != "account" }
+        val required = (tool.inputSchema["required"] as? JsonArray).orEmpty().filter { (it as? JsonPrimitive)?.contentOrNull != "account" }
+        return JsonObject(mapOf("type" to JsonPrimitive("object"), "properties" to JsonObject(properties), "required" to JsonArray(required)))
+    }
+
     /** kotlinx JSON to plain maps, lists and values (what the SDK's JsonValue.from takes). */
     fun plain(element: JsonElement): Any? = when (element) {
         is JsonNull -> null

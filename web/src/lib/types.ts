@@ -289,7 +289,9 @@ export type AccessKind =
   | "SIGN_IN" | "SIGN_IN_FAILED" | "SIGN_OUT" | "KEY_MADE" | "TWO_FACTOR_ON" | "TWO_FACTOR_OFF" | "RECOVERY_CODES_MADE"
   | "RECOVERY_CODE_USED" | "PASSWORD_CHANGED" | "SHARE_VIEWED" | "CONNECTOR_USED" | "RECORDS_SYNCED" | "EXPORT" | "REPORT"
   | "DATA_PATH_CHANGED" | "OWN_KEY_ON" | "OWN_KEY_OFF" | "DEVICE_APPROVED" | "RECOVERY_KEY_USED" | "KEY_WRAPPED"
-  | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEY_USED" | "OTHER";
+  | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEY_USED"
+  /** The assistant: turned on or off, its model changed, each insights run (counts only). */
+  | "ASSISTANT" | "OTHER";
 
 export interface AccessEvent {
   id: string;
@@ -3070,14 +3072,42 @@ export const BODY_MEASUREMENTS: { id: Metric; label: string }[] = [
 
 // ---------------------------------------------------------------- The AI assistant (Ai.kt)
 
+/** Where the assistant's model runs. */
+export type AiProviderKind = "SELF_HOSTED" | "ANTHROPIC" | "OPENAI";
+
+/** One OpenAI-style endpoint: OpenAI's own (its address is fixed) or a self-hosted one. */
+export interface AiEndpoint {
+  baseUrl: string;
+  model: string;
+  hasKey: boolean;
+  /** Whether the model can look at photos. */
+  vision: boolean;
+}
+
 export interface AiSettings {
   enabled: boolean;
+  provider: AiProviderKind;
+  /** An Anthropic model id (with provider ANTHROPIC). */
   model: string;
   effort: string;
   dailyLimit: number;
   allowLogging: boolean;
   acknowledgedAt?: number;
+  /** Which cloud provider that acknowledgement was for. */
+  acknowledgedFor?: AiProviderKind;
   hasKey: boolean;
+  openAi: AiEndpoint;
+  selfHosted: AiEndpoint;
+  /** Whether people may use a self-hosted model of their own. */
+  allowOwnModels: boolean;
+  /** Whether people may turn on "What your assistant noticed". */
+  allowInsights: boolean;
+}
+
+/** PUT /api/admin/ai/key. */
+export interface AiKey {
+  apiKey: string;
+  provider: AiProviderKind;
 }
 
 export interface AiConsent {
@@ -3090,18 +3120,136 @@ export interface AiConsent {
 
 export interface AiStatus {
   available: boolean;
+  /** Who runs the model, in words: "Anthropic", "OpenAI", "This server's own model", "Your own model". */
   provider: string;
   model?: string;
+  providerKind: AiProviderKind;
+  /** Whether what it looks at goes to a company's cloud. */
+  cloud: boolean;
+  /** A self-hosted model's host. */
+  host?: string;
+  ownModel: boolean;
+  ownModelsAllowed: boolean;
+  insightsAllowed: boolean;
+  /** Whether the model can look at photos. */
+  vision: boolean;
   consent?: AiConsent;
   usedToday: number;
   dailyLimit: number;
   /** Whether the admin lets people allow it to log entries for them. */
   loggingAllowed: boolean;
   dataNotice: string;
-  termsUrl: string;
-  privacyUrl: string;
+  /** The company's terms and privacy policy (none for a self-hosted model). */
+  termsUrl?: string;
+  privacyUrl?: string;
   /** Paused by the person in Settings › Where your data goes: nothing is sent while it is. */
   paused?: boolean;
+}
+
+// ---------------------------------------------------------------- The assistant's insights and models (AiInsights.kt)
+
+export interface AiOwnModel {
+  baseUrl: string;
+  model: string;
+  hasKey: boolean;
+  vision: boolean;
+  use: boolean;
+}
+
+/** Saving one's own model: apiKey undefined keeps the one saved, "" removes it. */
+export interface AiOwnModelInput {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  vision: boolean;
+  use: boolean;
+}
+
+export interface AiInsightSettings {
+  enabled: boolean;
+  dataChecks: boolean;
+  notify: boolean;
+}
+
+export type AiInsightKind = "TREND" | "PATTERN" | "NUDGE" | "CELEBRATION" | "DATA";
+export type AiInsightFeedback = "HELPFUL" | "NOT_HELPFUL" | "FIXED";
+export type AiFixKind = "DELETE_MEASUREMENT" | "DELETE_SLEEP" | "DELETE_WORKOUT" | "OPEN";
+
+/** A data check's fix: always asked first, through the endpoint that already does it. */
+export interface AiFix {
+  kind: AiFixKind;
+  label: string;
+  confirm?: string;
+  ref?: string;
+  page?: AppPage;
+}
+
+export interface AiInsight {
+  id: string;
+  kind: AiInsightKind;
+  title: string;
+  body: string;
+  module?: Module;
+  page?: AppPage;
+  /** Which model wrote it; none for the app's own data checks. */
+  model?: string;
+  createdAt: number;
+  updatedAt: number;
+  feedback?: AiInsightFeedback;
+  dismissedAt?: number;
+  fix?: AiFix;
+}
+
+export interface AiInsights {
+  insights: AiInsight[];
+  settings: AiInsightSettings;
+  lastRunAt?: number;
+  /** Why insights aren't coming now, where they aren't. */
+  waiting?: string;
+  model?: string;
+  cloud: boolean;
+}
+
+export interface AiInsightAction {
+  feedback?: AiInsightFeedback;
+  dismiss?: boolean;
+}
+
+export interface AiModelSuggestion {
+  pull: string;
+  name: string;
+  download: string;
+  why: string;
+  tools: boolean;
+  vision: boolean;
+  contextK?: number;
+}
+
+export interface AiModelTier {
+  memory: string;
+  note: string;
+  models: AiModelSuggestion[];
+}
+
+export interface AiModelGuide {
+  checked: string;
+  tiers: AiModelTier[];
+  notes: string[];
+  sources: string[];
+}
+
+export interface AiModelCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface AiModelTestResult {
+  ok: boolean;
+  model: string;
+  millis: number;
+  checks: AiModelCheck[];
+  summary: string;
 }
 
 export interface AiMessage {
@@ -3297,7 +3445,9 @@ export type DataPath =
   /** A connected health insurer (Anthem), for claims and coverage. */
   | "INSURER"
   /** The owner's other server (high availability): everything, kept the same way. Not pausable (pausable false). */
-  | "OTHER_SERVER";
+  | "OTHER_SERVER"
+  /** A self-hosted model of the person's own (the assistant and its insights). */
+  | "AI_OWN_MODEL";
 
 /** ON: set up and in use. PAUSED: set up, but paused by the person. NOT_SET_UP: nothing goes. OFF_ON_SERVER: the admin turned it off for everyone. */
 export type DataPathState = "ON" | "PAUSED" | "NOT_SET_UP" | "OFF_ON_SERVER";
@@ -3516,7 +3666,9 @@ export type TimelineKind =
   | "ENERGY" | "OVERLOAD" | "FOCUS" | "ROUTINE" | "SYMPTOM" | "BLOOD_PRESSURE" | "GLUCOSE" | "WEIGHT" | "MEASUREMENT"
   | "HABIT" | "APPOINTMENT" | "VOICE_PRACTICE" | "TRANSITION_MOMENT" | "CYCLE_DAY" | "PHOTO" | "HEALTH_ALERT"
   /** A claim the insurer denied, on the day of the care (never shared). */
-  | "CLAIM" | "OTHER";
+  | "CLAIM"
+  /** Something the assistant noticed (the person's own, never shared). */
+  | "INSIGHT" | "OTHER";
 
 /** One thing in the day's timeline ("Your day"). */
 export interface TimelineItem {
@@ -3549,7 +3701,9 @@ export type NowKind =
   /** A claim newly denied, not opened or put away yet (never shared). */
   | "CLAIM_DENIED"
   /** The account itself: a password reset an admin started, or one just done (never shared). */
-  | "ACCOUNT" | "OTHER";
+  | "ACCOUNT"
+  /** Something new the assistant noticed, or a data check found (never shared). */
+  | "INSIGHT" | "OTHER";
 
 /** What a "Right now" item's one action does (NowAction's keys). */
 export type NowActionKey =
@@ -3561,7 +3715,9 @@ export type NowActionKey =
   /** Opens Security (two-factor, sign-ins, access history). */
   | "security.open"
   /** Opens a sign-in waiting for the person's own key, to approve or turn away (ids: requestId). */
-  | "key.approve";
+  | "key.approve"
+  /** Opens what the assistant noticed (ids: insightId). */
+  | "insight.open";
 
 /** The one thing a "Right now" item offers. */
 export interface NowAction {

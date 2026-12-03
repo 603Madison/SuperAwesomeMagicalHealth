@@ -20,6 +20,7 @@ import com.health.app.devices.vitals.VitalsConduit
 import com.health.api.Share
 import com.health.app.net.ServerApi
 import com.health.app.net.SignIn
+import com.health.app.net.aiInsights
 import com.health.app.net.appointments
 import com.health.app.net.continenceSettings
 import com.health.app.net.continenceWearing
@@ -558,6 +559,32 @@ class Container(val context: Context) {
         scope.launch { attempt { api.claimsSummary() }.onSuccess { _claims.value = it } }
     }
 
+    // ---- What your assistant noticed (ui/ai): Body's row, and a notification for something new after a sync ----
+
+    val insightNotices = com.health.app.reminders.InsightNotices(context)
+
+    private val _insights = MutableStateFlow<com.health.api.AiInsights?>(null)
+
+    /** The person's own notes and data checks, as last looked up (Body's row); null until then. Never a share's. */
+    val insights: StateFlow<com.health.api.AiInsights?> = _insights.asStateFlow()
+
+    fun insightsLoaded(data: com.health.api.AiInsights) {
+        _insights.value = data
+    }
+
+    /** After each sync: the notes, and (where the person turned it on) a notification for each new one not told of yet. */
+    suspend fun checkInsights() {
+        if (!settings.value.signedIn || _setupRequired.value) return
+        val data = try {
+            api.aiInsights()
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(TAG, "Couldn't look for the assistant's notes: ${e.javaClass.simpleName}")
+            return
+        }
+        _insights.value = data
+        insightNotices.tell(data, reminders.canNotify(), discreet = appLock.discreet())
+    }
+
     /** Medications kept on the phone for reminders, the reminders themselves, and doses waiting to be sent. */
     val medsCache = MedsCache(context)
     val reminderCache = ReminderCache(context)
@@ -569,6 +596,7 @@ class Container(val context: Context) {
             attempt { refreshHa() }
             checkAlerts()
             checkClaims()
+            checkInsights()
             checkSecurity()
             checkOwnKey()
         }
@@ -1020,6 +1048,8 @@ class Container(val context: Context) {
         alertsSeen()
         _alerts.value = null
         claimNotices.clear()
+        insightNotices.clear()
+        _insights.value = null
         _claims.value = null
         securityNotices.clear()
         // The person's own key: nothing of it stays (the key itself is never on the phone).

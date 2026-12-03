@@ -2,6 +2,7 @@ package com.health.server.ai
 
 import com.health.api.AiAuditEntry
 import com.health.api.AiConsent
+import com.health.api.AiProviderKind
 import com.health.api.AiSettings
 import com.health.api.ApiJson
 import com.health.server.db.Database
@@ -38,13 +39,26 @@ class AiStore(private val db: Database, private val box: SecretBox, private val 
         return stored
     }
 
-    suspend fun key(): String = db.tx {
-        one("SELECT value FROM settings WHERE key = 'ai.key'") { it.string("value") }
-    }?.let { runCatching { box.open(it, "ai.key") }.getOrNull() }.orEmpty()
+    /** The settings row (and sealing context) of a provider's key: Anthropic's as it always was. */
+    private fun keyName(provider: AiProviderKind) = when (provider) {
+        AiProviderKind.ANTHROPIC -> "ai.key"
+        AiProviderKind.OPENAI -> "ai.key.openai"
+        AiProviderKind.SELF_HOSTED -> "ai.key.self-hosted"
+    }
 
-    suspend fun setKey(key: String) = db.tx {
-        if (key.isEmpty()) update("DELETE FROM settings WHERE key = 'ai.key'")
-        else update("INSERT OR REPLACE INTO settings (key, value) VALUES ('ai.key', ?)", box.seal(key, "ai.key"))
+    suspend fun key(provider: AiProviderKind = AiProviderKind.ANTHROPIC): String {
+        val name = keyName(provider)
+        return db.tx {
+            one("SELECT value FROM settings WHERE key = ?", name) { it.string("value") }
+        }?.let { runCatching { box.open(it, name) }.getOrNull() }.orEmpty()
+    }
+
+    suspend fun setKey(key: String, provider: AiProviderKind = AiProviderKind.ANTHROPIC) {
+        val name = keyName(provider)
+        db.tx {
+            if (key.isEmpty()) update("DELETE FROM settings WHERE key = ?", name)
+            else update("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", name, box.seal(key, name))
+        }
     }
 
     /** A person's consent, with the provider it was given for: consent lapses if that changes. */
@@ -68,14 +82,14 @@ class AiStore(private val db: Database, private val box: SecretBox, private val 
 
     suspend fun audit(userId: String, entry: AiAuditEntry) = db.tx {
         update(
-            "INSERT INTO ai_audit (user_id, at, data) VALUES (?, ?, ?)",
-            userId, entry.at, sealFor(userId, ApiJson.encodeToString(AiAuditEntry.serializer(), entry), auditContext(userId)),
+            "INSERT INTO ai_audit (user_id, at, kind, data) VALUES (?, ?, ?, ?)",
+            userId, entry.at, entry.kind, sealFor(userId, ApiJson.encodeToString(AiAuditEntry.serializer(), entry), auditContext(userId)),
         )
     }
 
-    /** Requests since [from] (epoch ms): for the daily limit. */
+    /** Questions asked since [from] (epoch ms), for the daily limit: insights run in the background and don't count. */
     suspend fun countSince(userId: String, from: Long): Int = db.tx {
-        long("SELECT COUNT(*) FROM ai_audit WHERE user_id = ? AND at >= ?", userId, from).toInt()
+        long("SELECT COUNT(*) FROM ai_audit WHERE user_id = ? AND at >= ? AND (kind IS NULL OR kind <> ?)", userId, from, INSIGHTS_KIND).toInt()
     }
 
     suspend fun auditSince(userId: String, from: Long): List<AiAuditEntry> = db.tx {
@@ -86,4 +100,9 @@ class AiStore(private val db: Database, private val box: SecretBox, private val 
 
     private fun consentContext(userId: String) = "user:$userId:ai.consent"
     private fun auditContext(userId: String) = "ai_audit:$userId"
+
+    companion object {
+        /** The audit's kind for an insights run. */
+        const val INSIGHTS_KIND = "insights"
+    }
 }

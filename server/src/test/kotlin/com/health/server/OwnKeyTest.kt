@@ -160,6 +160,10 @@ class OwnKeyTest {
                 "INSERT INTO health_alerts (id, user_id, key, kind, level, start_at, created_at, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "alert1", userId, "k1", com.health.api.AlertKind.entries.first().name, com.health.api.AlertLevel.WATCH.name, now, now, now, s.personal.seal(userId, """{"title":"High heart rate"}""", "alert:$userId:alert1"),
             )
+            update(
+                "INSERT INTO ai_insights (id, user_id, key, kind, created_at, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "insight1", userId, "ai:sleep:shorter nights", "TREND", now, now, s.personal.seal(userId, """{"title":"Shorter nights","body":"Down a little."}""", "ai_insight:$userId:insight1"),
+            )
         }
         s.access.record(userId, AccessKind.OTHER, "Something happened")
         s.platform.digests.store(userId, Digest(today.minusDays(7).toString(), today.toString(), now, "Your week", emptyList()))

@@ -38,6 +38,11 @@ object FoodPhotoText {
         "The photo is sent to $provider to estimate what's in it. It isn't kept on this server or on $provider's side by this app, " +
             "and you can check and change everything before it's logged."
 
+    /** A self-hosted model's: no company in between. */
+    fun localNotice(who: String) =
+        "The photo goes from your server to $who to estimate what's in it, and to no company's cloud. It isn't kept on this server, " +
+            "and you can check and change everything before it's logged."
+
     const val ESTIMATES = "These are estimates from a photo, so they can be off. Check the amounts before you log them."
     const val ESTIMATES_PLAIN = "These are estimates from a photo, so they can be off. Check the foods and amounts before you log them."
     const val SETTINGS_LINE = "To estimate a meal from a photo, let the assistant see Food in You › Connections › AI assistant."
@@ -54,7 +59,8 @@ object FoodPhotoText {
      * Otherwise (or while viewing a share) nothing.
      */
     fun offer(status: AiStatus?, viewing: Boolean): PhotoOffer? = when {
-        viewing || status == null || !status.available -> null
+        // A model that can't look at photos: no button (the server would say so anyway).
+        viewing || status == null || !status.available || !status.vision -> null
         status.consent?.acknowledged != true || Module.NUTRITION !in status.consent!!.modules -> PhotoOffer.SETTINGS
         status.paused -> PhotoOffer.PAUSED
         else -> PhotoOffer.READY

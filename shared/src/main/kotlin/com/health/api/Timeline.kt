@@ -52,6 +52,8 @@ enum class TimelineKind {
     HEALTH_ALERT,
     /** A claim the insurer denied, on the day of the care it was for (Claims.kt). Never shared. */
     CLAIM,
+    /** Something the assistant noticed, or the app's data checks found (AiInsights.kt). Never shared. */
+    INSIGHT,
     OTHER,
 }
 
@@ -103,6 +105,8 @@ enum class NowKind {
     CLAIM_DENIED,
     /** The account itself: a password reset an admin started, or one just done. Never shared. */
     ACCOUNT,
+    /** Something new the assistant noticed, or a data check found, not looked at yet. Never shared. */
+    INSIGHT,
     OTHER,
 }
 
@@ -139,6 +143,8 @@ data class NowAction(
         const val SECURITY_OPEN = "security.open"
         /** Opens a sign-in waiting for the person's own key, to approve or turn away ([ids]: requestId). */
         const val KEY_APPROVE = "key.approve"
+        /** Opens what the assistant noticed (Body's card), at one ([ids]: insightId). */
+        const val INSIGHT_OPEN = "insight.open"
     }
 }
 

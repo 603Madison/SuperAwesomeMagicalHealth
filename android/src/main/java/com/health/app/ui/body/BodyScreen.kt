@@ -65,6 +65,7 @@ import com.health.api.Module
 import com.health.api.RecentReadings
 import com.health.api.Units
 import com.health.api.VitalsTargets
+import com.health.app.net.aiInsights
 import com.health.app.ui.Format
 import com.health.app.ui.alerts.Alerts
 import com.health.app.ui.care.LocalReadOnly
@@ -139,6 +140,11 @@ fun BodyRoute(open: (String) -> Unit, device: String? = null, onBack: (() -> Uni
     val asOf by c.offlineCache.asOf.collectAsState()
     val viewing by c.viewing.collectAsState()
     val net by c.net.collectAsState()
+    val noticed by c.insights.collectAsState()
+    // The row on What your assistant noticed: the person's own, never a share's.
+    LaunchedEffect(viewing == null) {
+        if (viewing == null) com.health.app.attempt { c.api.aiInsights() }.onSuccess(c::insightsLoaded)
+    }
     LaunchedEffect(ask) {
         if (ask != null) {
             vm.span(ask)
@@ -160,6 +166,7 @@ fun BodyRoute(open: (String) -> Unit, device: String? = null, onBack: (() -> Uni
         alerts = alerts,
         offlineAsOf = asOf.takeIf { viewing == null },
         net = net,
+        noticed = noticed,
     )
 }
 
@@ -186,6 +193,8 @@ fun BodyScreen(
     offlineAsOf: Long? = null,
     /** The connection: in low-data mode the year waits. */
     net: com.health.app.net.NetState = com.health.app.net.NetState.NORMAL,
+    /** What the assistant noticed and the app's checks, for their row (the person's own). */
+    noticed: com.health.api.AiInsights? = null,
 ) {
     val readOnly = LocalReadOnly.current
     var weighing by remember { mutableStateOf(false) }
@@ -225,7 +234,7 @@ fun BodyScreen(
                     }
                 }
             }
-            if (!readOnly) Links(state, unseenAlerts, alerts, actions.open)
+            if (!readOnly) Links(state, unseenAlerts, alerts, noticed, actions.open)
         }
     }
     if (weighing) WeightDialog(units, state.weights.lastOrNull()?.value, { weighing = false }) { actions.logWeight(it); weighing = false }
@@ -519,11 +528,13 @@ private fun ReadingTile(id: String, series: Map<Metric, com.health.api.RecentSer
 
 // ---- The rows at the bottom ----
 
-/** Health alerts (how many are new, and what it's watching) and, with two devices or more, Compare devices. */
+/** Health alerts (how many are new, and what it's watching), What your assistant noticed and, with two devices or more, Compare devices. */
 @Composable
-private fun Links(state: BodyState, unseen: Int, alerts: HealthAlerts?, open: (String) -> Unit) {
+private fun Links(state: BodyState, unseen: Int, alerts: HealthAlerts?, noticed: com.health.api.AiInsights?, open: (String) -> Unit) {
     AppCard(padding = 0.dp) {
         LinkRow("Health alerts", Alerts.bodyLine(unseen, alerts), onClick = { open("alerts") })
+        RowDivider()
+        LinkRow(com.health.app.ui.ai.Noticed.TITLE, com.health.app.ui.ai.Noticed.line(noticed), onClick = { open(com.health.app.ui.ai.Noticed.ROUTE) })
         if (Compare.offered(state.known)) {
             RowDivider()
             LinkRow("Compare devices", state.compare ?: "How two of them read on the same nights", onClick = { open("devices/compare") })

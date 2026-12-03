@@ -3,7 +3,11 @@ package com.health.server.ai
 import com.health.api.AiBreakdownRequest
 import com.health.api.AiChatRequest
 import com.health.api.AiConsent
+import com.health.api.AiInsightAction
+import com.health.api.AiInsightSettings
 import com.health.api.AiKey
+import com.health.api.AiOwnModelInput
+import com.health.api.AiProviderKind
 import com.health.api.AiSettings
 import com.health.api.ApiJson
 import com.health.api.Meal
@@ -40,17 +44,24 @@ fun Route.aiRoutes(services: Services) {
         }
         put("/key") {
             call.requireAdmin(services)
-            services.ai.setKey(call.receive<AiKey>().apiKey)
+            val key = call.receive<AiKey>()
+            services.ai.setKey(key.apiKey, key.provider)
             call.respond(services.ai.settings())
         }
         delete("/key") {
             call.requireAdmin(services)
-            services.ai.setKey("")
+            val provider = call.request.queryParameters["provider"]?.let { p -> AiProviderKind.entries.firstOrNull { it.name.equals(p, ignoreCase = true) } }
+            services.ai.setKey("", provider ?: AiProviderKind.ANTHROPIC)
             call.respond(services.ai.settings())
         }
         post("/test") {
             call.requireAdmin(services)
             call.respond(services.ai.test())
+        }
+        // A made-up month through the model as set up: no one's data.
+        post("/model-test") {
+            call.requireAdmin(services)
+            call.respond(services.ai.modelTest())
         }
     }
 
@@ -137,6 +148,55 @@ fun Route.aiRoutes(services: Services) {
             val what = food ?: throw ApiError.badRequest("Send the food as `food`: its name and serving")
             call.response.header(HttpHeaders.CacheControl, "no-store")
             call.respond(services.ai.portion(user, picture, pack, what, note))
+        }
+        // Suggested open models for a self-hosted assistant (no data involved).
+        get("/models") {
+            call.requireUser(services)
+            call.respond(ModelGuide.GUIDE)
+        }
+        // A person's own self-hosted model, where the admin allows it (its key is never sent back).
+        get("/own-model") {
+            val user = call.requireUser(services)
+            val own = services.ai.ownModel(user) ?: throw ApiError.notFound("No model of your own is saved")
+            call.respond(own)
+        }
+        put("/own-model") {
+            val user = call.requireUser(services)
+            call.respond(services.ai.saveOwnModel(user, call.receive<AiOwnModelInput>()))
+        }
+        delete("/own-model") {
+            services.ai.deleteOwnModel(call.requireUser(services))
+            call.respond(HttpStatusCode.NoContent)
+        }
+        post("/own-model/test") {
+            call.respond(services.ai.ownModelTest(call.requireUser(services)))
+        }
+        // What the assistant noticed, and the app's own data checks: the person's own, never shared.
+        get("/insights") {
+            val user = call.requireUser(services)
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(services.ai.insights.list(user))
+        }
+        get("/insights/settings") {
+            call.respond(services.ai.insights.settings(call.requireUser(services).id))
+        }
+        put("/insights/settings") {
+            val user = call.requireUser(services)
+            call.respond(services.ai.insights.putSettings(user, call.receive<AiInsightSettings>()))
+        }
+        post("/insights/seen") {
+            services.ai.insights.seen(call.requireUser(services))
+            call.respond(HttpStatusCode.NoContent)
+        }
+        // "Look now": a run straight away (at most every few minutes).
+        post("/insights/run") {
+            val user = call.requireUser(services)
+            services.ai.insights.runNow(user)
+            call.respond(services.ai.insights.list(user))
+        }
+        post("/insights/{id}") {
+            val user = call.requireUser(services)
+            call.respond(services.ai.insights.act(user, call.parameters["id"]!!, call.receive<AiInsightAction>()))
         }
         get("/audit") {
             val user = call.requireUser(services)

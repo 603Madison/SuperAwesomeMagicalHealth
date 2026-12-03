@@ -3,18 +3,52 @@ package com.health.api
 import kotlinx.serialization.Serializable
 
 /*
- * The optional AI assistant. Off unless the server's admin turns it on with an Anthropic API key,
- * and then only for each person who opts in after reading what it means: what the assistant looks
- * at is sent to Anthropic, a company outside this server. It reads only the features the person
- * allows (sensitive ones are never pre-selected), never progress photos, and logs what it looked
- * at. A photo of food goes only when the person snaps one to estimate a meal (FoodPhotoEstimate).
+ * The optional AI assistant. Off unless the server's admin turns it on, and then only for each
+ * person who opts in after reading what it means. The model can be one the admin runs themselves
+ * (Ollama, Open WebUI, LM Studio, llama.cpp, vLLM: anything that speaks OpenAI's chat API), where
+ * nothing leaves the admin's own machines, or a company's cloud (Anthropic, OpenAI), where what the
+ * assistant looks at is sent to that company. A person may also bring their own self-hosted model
+ * where the admin allows it. It reads only the features the person allows (sensitive ones are never
+ * pre-selected), never progress photos, medical records or claims, and logs what it looked at. A
+ * photo of food goes only when the person snaps one to estimate a meal (FoodPhotoEstimate).
  */
 
-/** The admin's settings (GET/PUT /api/admin/ai). The key is set separately and never returned. */
+/** Where the assistant's model runs. */
+@Serializable
+enum class AiProviderKind(val label: String, val company: String?) {
+    /** A model the admin runs, spoken to in OpenAI's chat format (Ollama, Open WebUI, LM Studio, llama.cpp, vLLM). */
+    SELF_HOSTED("Self-hosted", null),
+    ANTHROPIC("Anthropic", "Anthropic"),
+    OPENAI("OpenAI", "OpenAI"),
+    ;
+
+    /** Whether what it looks at goes to a company outside the admin's own machines. */
+    val cloud: Boolean get() = company != null
+}
+
+/**
+ * One OpenAI-style endpoint: OpenAI's own (its address is fixed) or a self-hosted one. The key is
+ * set separately (sealed) and never returned; [hasKey] says whether there is one.
+ */
+@Serializable
+data class AiEndpoint(
+    /** "http://192.168.1.20:11434/v1" for Ollama, "http://nas.local:3000/api" for Open WebUI. Ignored for OpenAI. */
+    val baseUrl: String = "",
+    /** "qwen3.5:9b", "gemma4:12b"… */
+    val model: String = "",
+    /** Whether a key is set (read-only). */
+    val hasKey: Boolean = false,
+    /** Whether the model can look at photos (food photo estimates). */
+    val vision: Boolean = false,
+)
+
+/** The admin's settings (GET/PUT /api/admin/ai). Keys are set separately and never returned. */
 @Serializable
 data class AiSettings(
     val enabled: Boolean = false,
-    /** An Anthropic model id. */
+    /** Where the model runs. Servers from before this choice used Anthropic. */
+    val provider: AiProviderKind = AiProviderKind.ANTHROPIC,
+    /** An Anthropic model id (with [provider] ANTHROPIC). */
     val model: String = "claude-opus-5-5",
     /** "low", "medium", "high": how hard it thinks (and what it costs). */
     val effort: String = "medium",
@@ -22,14 +56,24 @@ data class AiSettings(
     val dailyLimit: Int = 40,
     /** Whether people may let it log entries for them (each person still chooses). */
     val allowLogging: Boolean = false,
-    /** When the admin acknowledged the warning about sending data to Anthropic. */
+    /** When the admin acknowledged the warning about sending data to a cloud provider. */
     val acknowledgedAt: Long? = null,
-    /** Whether a key is set (read-only). */
+    /** Which cloud provider that acknowledgement was for: choosing another asks again. Null before this choice: Anthropic. */
+    val acknowledgedFor: AiProviderKind? = null,
+    /** Whether the Anthropic key is set (read-only). */
     val hasKey: Boolean = false,
+    /** OpenAI's model, with [provider] OPENAI. */
+    val openAi: AiEndpoint = AiEndpoint(),
+    /** The admin's own model, with [provider] SELF_HOSTED. */
+    val selfHosted: AiEndpoint = AiEndpoint(baseUrl = "http://localhost:11434/v1", model = "qwen3.5:9b"),
+    /** Whether people may use a self-hosted model of their own instead (on a home network only where webhooks may reach one). */
+    val allowOwnModels: Boolean = false,
+    /** Whether people may turn on "What your assistant noticed" (it reads a summary of their data every few hours). */
+    val allowInsights: Boolean = true,
 )
-
+/** A provider's key (PUT /api/admin/ai/key; DELETE /api/admin/ai/key?provider=). A self-hosted model's key is optional. */
 @Serializable
-data class AiKey(val apiKey: String)
+data class AiKey(val apiKey: String, val provider: AiProviderKind = AiProviderKind.ANTHROPIC)
 
 /** A person's choice (GET/PUT/DELETE /api/ai/consent). */
 @Serializable
@@ -45,19 +89,34 @@ data class AiConsent(
 
 @Serializable
 data class AiStatus(
-    /** Turned on by the admin, with a key. */
+    /** Turned on by the admin with a model that's set up, or the person's own model (where allowed). */
     val available: Boolean,
+    /** Who runs the model, in words: "Anthropic", "OpenAI", "This server's own model", "Your own model". */
     val provider: String = "Anthropic",
     val model: String? = null,
+    /** Where the model runs (SELF_HOSTED for the person's own too). */
+    val providerKind: AiProviderKind = AiProviderKind.ANTHROPIC,
+    /** Whether what it looks at goes to a company's cloud (false: it stays on machines the admin or the person runs). */
+    val cloud: Boolean = true,
+    /** A self-hosted model's host ("192.168.1.20"). */
+    val host: String? = null,
+    /** Whether the person is using their own model. */
+    val ownModel: Boolean = false,
+    /** Whether the admin lets people use a self-hosted model of their own. */
+    val ownModelsAllowed: Boolean = false,
+    /** Whether the admin lets people turn on insights. */
+    val insightsAllowed: Boolean = false,
+    /** Whether the model can look at photos. */
+    val vision: Boolean = true,
     val consent: AiConsent? = null,
     val usedToday: Int = 0,
     val dailyLimit: Int = 0,
     /** Whether the admin lets people allow it to log entries for them (each person still chooses). */
     val loggingAllowed: Boolean = false,
-    /** Where data goes, said plainly, and the links to the terms. */
+    /** Where data goes, said plainly, and the company's terms (none for a self-hosted model). */
     val dataNotice: String = "",
-    val termsUrl: String = "https://www.anthropic.com/legal/commercial-terms",
-    val privacyUrl: String = "https://www.anthropic.com/legal/privacy",
+    val termsUrl: String? = "https://www.anthropic.com/legal/commercial-terms",
+    val privacyUrl: String? = "https://www.anthropic.com/legal/privacy",
     /** Paused by the person in Settings › Where your data goes: nothing is sent while it is. */
     val paused: Boolean = false,
 )

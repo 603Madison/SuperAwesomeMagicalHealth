@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { create } from "zustand";
-import { AlertTriangle, Bot, CirclePause, Eraser, ExternalLink, FileSearch, KeyRound, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, Bot, CirclePause, Cpu, Eraser, ExternalLink, FileSearch, KeyRound, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { forgetConversations, loadConversation, saveConversation, type Conversation } from "../lib/assistant";
 import { when } from "../lib/format";
 import { onUserChange, useSession } from "../lib/session";
-import type { AiConsent, AiMessage, AiSettings, AiStatus, Module } from "../lib/types";
+import type { AiConsent, AiEndpoint, AiMessage, AiModelTestResult, AiOwnModel, AiOwnModelInput, AiProviderKind, AiSettings, AiStatus, Module } from "../lib/types";
 import { SENSITIVE } from "../lib/types";
 import { FEATURES, featureName } from "../components/features";
 import { Button, Card, Empty, Field, Modal, PageHeader, PausedNote, Spinner, Toggle, errorToast, toast, useLoad } from "../components/ui";
+import { ModelGuideCard, ModelTestResultView } from "./Noticed";
 import "./assistant.css";
 
 /*
@@ -80,7 +81,10 @@ export function Assistant() {
     return (
       <div className="page">
         <PageHeader title="Assistant" />
-        <Card><Empty icon={<Bot size={36} />} title="The assistant isn't on">Your server's admin can turn on an AI assistant. It's off unless they do, and even then it's off for you unless you choose it.</Empty></Card>
+        <Card><Empty icon={<Bot size={36} />} title="The assistant isn't on">
+          Your server's admin can turn on an AI assistant. It's off unless they do, and even then it's off for you unless you choose it.
+          {status?.ownModelsAllowed && <> You can also use a self-hosted model of your own: <Link to="/settings#assistant">set it up in Settings</Link>.</>}
+        </Empty></Card>
       </div>
     );
   }
@@ -128,15 +132,25 @@ function Consent({ status, onDone, onCancel }: { status: AiStatus; onDone: () =>
       <div className="grid grid-2">
         <Card title="What happens" icon={<AlertTriangle size={18} />} className="span-2 warning-card">
           <ul className="plain-list">
-            <li>Your questions, and the parts of your health data the assistant looks at to answer them, are sent to <strong>{status.provider}</strong>, a company outside this server{status.model ? `, to its ${status.model} model` : ""}.</li>
-            <li>They're handled under {status.provider}'s <a href={status.termsUrl} target="_blank" rel="noreferrer">commercial terms <ExternalLink size={12} /></a> and <a href={status.privacyUrl} target="_blank" rel="noreferrer">privacy policy <ExternalLink size={12} /></a>, and the admin's account settings with them.</li>
-            <li>It only looks at the features you tick below. It never sees your progress photos.</li>
-            <li>With Food ticked, you can snap a photo of a meal to estimate what's in it: that photo goes to {status.provider} only when you take one, and isn't kept on this server.</li>
+            {status.cloud ? (
+              <>
+                <li>Your questions, and the parts of your health data the assistant looks at to answer them, are sent to <strong>{status.provider}</strong>, a company outside this server{status.model ? `, to its ${status.model} model` : ""}.</li>
+                {status.termsUrl && status.privacyUrl && (
+                  <li>They're handled under {status.provider}'s <a href={status.termsUrl} target="_blank" rel="noreferrer">terms <ExternalLink size={12} /></a> and <a href={status.privacyUrl} target="_blank" rel="noreferrer">privacy policy <ExternalLink size={12} /></a>, and the admin's account settings with them.</li>
+                )}
+              </>
+            ) : (
+              <li>Your questions, and the parts of your health data the assistant looks at to answer them, go to <strong>{status.ownModel ? "your own model" : "a model your server's admin runs"}</strong>{status.model ? ` (${status.model})` : ""}, not a company's cloud. Whoever runs that machine could see them.</li>
+            )}
+            <li>It only looks at the features you tick below. It never sees your progress photos, medical records or claims.</li>
+            {status.vision && <li>With Food ticked, you can snap a photo of a meal to estimate what's in it: that photo goes to {status.cloud ? status.provider : "the model"} only when you take one, and isn't kept on this server.</li>}
             <li>Every reply shows what it looked at, and <Link to="/assistant/sent">What it's sent</Link> keeps a list. Your conversations stay in this browser tab, and go when you close it, sign out or turn the assistant off.</li>
             <li>It can be wrong. It isn't a doctor, and it isn't for emergencies.</li>
           </ul>
           {status.dataNotice && <p className="muted small">{status.dataNotice}</p>}
-          <p><strong>If you'd rather your health information didn't leave your server, don't turn this on.</strong> Everything else in the app works without it.</p>
+          {status.cloud
+            ? <p><strong>If you'd rather your health information didn't leave your server, don't turn this on.</strong> Everything else in the app works without it.</p>
+            : <p>Nothing here goes to a company's cloud. Everything else in the app works without the assistant, too.</p>}
         </Card>
         <Card title="What it may look at" className="span-2">
           <div className="tag-list">
@@ -148,7 +162,7 @@ function Consent({ status, onDone, onCancel }: { status: AiStatus; onDone: () =>
           </div>
           {picksSensitive && (
             <div className="notice notice-warn">
-              <Toggle label="I understand that private features I've ticked (like mind, cycle, bladder and bowel or medications) will be sent to Anthropic when the assistant looks at them"
+              <Toggle label={`I understand that private features I've ticked (like mind, cycle, bladder and bowel or medications) will be sent to ${status.cloud ? status.provider : "the model"} when the assistant looks at them`}
                 checked={sensitiveOk} onChange={setSensitiveOk} />
             </div>
           )}
@@ -205,7 +219,10 @@ function Chat({ status, onChangeConsent }: { status: AiStatus; onChangeConsent: 
         <Button variant="ghost" onClick={onChangeConsent}>What it may look at</Button>
         <Button variant="ghost" onClick={() => setConversation({ messages: [], looks: {} })}><Eraser size={16} /> Clear</Button>
       </>} />
-      <div className="ai-banner" role="note"><AlertTriangle size={16} /> Your questions and what it looks at go to {status.provider}. It sees: {(status.consent?.modules ?? []).map(featureName).join(", ") || "nothing yet"}.</div>
+      <div className={`ai-banner ${status.cloud ? "" : "is-local"}`} role="note">
+        {status.cloud ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />}
+        {status.cloud ? `Your questions and what it looks at go to ${status.provider}.` : `${status.provider}${status.model ? ` (${status.model})` : ""}: nothing goes to a company's cloud.`} It sees: {(status.consent?.modules ?? []).map(featureName).join(", ") || "nothing yet"}.
+      </div>
       <div className="chat">
         {conversation.messages.length === 0 && (
           <div className="chat-empty">
@@ -253,7 +270,7 @@ export function AssistantSent() {
               <tbody>
                 {[...audit.data].sort((a, b) => b.at - a.at).map((a, i) => (
                   <tr key={i}>
-                    <td>{when(a.at)}</td><td>{a.kind === "breakdown" ? "Break down a task" : a.kind === "food_photo" ? "Food photo" : a.kind === "portion" ? "How much did I have?" : "Question"}</td>
+                    <td>{when(a.at)}</td><td>{a.kind === "breakdown" ? "Break down a task" : a.kind === "food_photo" ? "Food photo" : a.kind === "portion" ? "How much did I have?" : a.kind === "insights" ? "What it noticed (a summary)" : "Question"}</td>
                     <td>{a.modules.map(featureName).join(", ") || "None"}</td><td>{a.model}</td>
                     <td>{a.inputTokens + a.outputTokens > 0 ? `${a.inputTokens.toLocaleString()} in, ${a.outputTokens.toLocaleString()} out` : "–"}</td>
                   </tr>
@@ -267,7 +284,23 @@ export function AssistantSent() {
   );
 }
 
-/** Admin › AI: off unless turned on here, after reading what it means. */
+/** Where each kind of model runs, said plainly (Admin › AI assistant). */
+const PROVIDERS: { id: AiProviderKind; name: string; line: string }[] = [
+  { id: "SELF_HOSTED", name: "Self-hosted", line: "A model you run (Ollama, Open WebUI, LM Studio, llama.cpp, vLLM). Nothing goes to a company." },
+  { id: "ANTHROPIC", name: "Anthropic", line: "Claude, in Anthropic's cloud. What it looks at is sent to Anthropic." },
+  { id: "OPENAI", name: "OpenAI", line: "OpenAI's cloud. What it looks at is sent to OpenAI." },
+];
+
+const COMPANY: Record<AiProviderKind, string | null> = { SELF_HOSTED: null, ANTHROPIC: "Anthropic", OPENAI: "OpenAI" };
+
+/** Whether turning it on with [provider] needs the admin's acknowledgement first (a company's cloud not acknowledged yet). */
+export function needsAcknowledgement(s: Pick<AiSettings, "acknowledgedAt" | "acknowledgedFor">, provider: AiProviderKind): boolean {
+  if (!COMPANY[provider]) return false;
+  const ackFor = s.acknowledgedFor ?? (s.acknowledgedAt ? "ANTHROPIC" : undefined);
+  return ackFor !== provider;
+}
+
+/** Admin › AI: off unless turned on here; a company's cloud only after reading what it means. */
 export function AiAdminCard() {
   const load = useLoad(() => api.adminAi().catch(() => null), []);
   const [s, setS] = useState<AiSettings | null>(null);
@@ -275,52 +308,106 @@ export function AiAdminCard() {
   const [warn, setWarn] = useState(false);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<AiModelTestResult | null>(null);
   useEffect(() => { if (load.data && !s) setS(load.data); }, [load.data, s]);
   if (load.loading && !load.data) return <section className="panel" id="ai"><h2>AI assistant</h2><Spinner /></section>;
   if (!s) return null;
+  const company = COMPANY[s.provider];
+  const hasKey = s.provider === "ANTHROPIC" ? s.hasKey : s.provider === "OPENAI" ? s.openAi.hasKey : s.selfHosted.hasKey;
+  const ready = s.provider === "SELF_HOSTED" ? !!s.selfHosted.baseUrl.trim() && !!s.selfHosted.model.trim() : hasKey;
   const save = async (next: AiSettings) => {
     setBusy(true);
     try { setS(await api.saveAdminAi(next)); toast("Saved"); void loadAiStatus(true); } catch (e) { errorToast(e); } finally { setBusy(false); }
   };
+  const trySave = (next: AiSettings) => {
+    if (next.enabled && needsAcknowledgement(next, next.provider)) { setAck(false); setWarn(true); } else void save(next);
+  };
   const saveKey = async () => {
-    try { await api.setAiKey(key.trim()); setKey(""); setS({ ...s, hasKey: true }); toast("Key saved"); } catch (e) { errorToast(e); }
+    try { setS(await api.setAiKey(key.trim(), s.provider)); setKey(""); toast("Key saved"); } catch (e) { errorToast(e); }
+  };
+  const removeKey = async () => {
+    try { setS(await api.deleteAiKey(s.provider)); toast("Key removed"); } catch (e) { errorToast(e); }
   };
   const test = async () => {
     try { const r = await api.testAi(); toast(r.message, r.ok ? "info" : "error"); } catch (e) { errorToast(e); }
   };
+  const modelTest = async () => {
+    setTesting(true);
+    setResult(null);
+    try { setResult(await api.testAiModel()); } catch (e) { errorToast(e); } finally { setTesting(false); }
+  };
+  const endpoint = (patch: Partial<AiEndpoint>) => setS(s.provider === "OPENAI" ? { ...s, openAi: { ...s.openAi, ...patch } } : { ...s, selfHosted: { ...s.selfHosted, ...patch } });
+  const keyLabel = s.provider === "SELF_HOSTED" ? "Its API key (if it needs one)" : `${company} API key`;
   return (
     <section className="panel" id="ai">
       <h2>AI assistant</h2>
-      <p className="muted">Off unless you turn it on. When it's on, each person still chooses whether to use it, and which features it may look at. What it looks at is sent to Anthropic.</p>
-      <Toggle label="Offer the AI assistant on this server" checked={s.enabled} onChange={(enabled) => { if (enabled && !s.acknowledgedAt) setWarn(true); else void save({ ...s, enabled }); }} />
-      <div className="two-col">
-        <Field label="Anthropic API key" help={s.hasKey ? "Saved. It's never shown again; paste a new one to replace it." : "Not set"}>
-          <div className="inline-form">
-            <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.hasKey ? "••••••••" : "sk-ant-…"} aria-label="Anthropic API key" />
-            <Button onClick={saveKey} disabled={!key.trim()}><KeyRound size={16} /> Save key</Button>
-          </div>
-        </Field>
-        <Field label="Model"><input value={s.model} onChange={(e) => setS({ ...s, model: e.target.value })} /></Field>
+      <p className="muted">Off unless you turn it on. When it's on, each person still chooses whether to use it, and which features it may look at. A model you run yourself keeps everything on your own machines; a company's cloud means what it looks at is sent to that company.</p>
+      <div className="provider-choice" role="radiogroup" aria-label="Where the model runs">
+        {PROVIDERS.map((p) => (
+          <button key={p.id} type="button" role="radio" aria-checked={s.provider === p.id} className={s.provider === p.id ? "is-on" : ""}
+            onClick={() => { setResult(null); setS({ ...s, provider: p.id }); }}>
+            <strong>{p.name}{p.id === "SELF_HOSTED" ? " (most private)" : ""}</strong><small>{p.line}</small>
+          </button>
+        ))}
       </div>
+      <Toggle label="Offer the AI assistant on this server" checked={s.enabled} onChange={(enabled) => trySave({ ...s, enabled })} />
+      {s.provider === "SELF_HOSTED" && (
+        <div className="two-col">
+          <Field label="Its address" help="Ollama: http://<machine>:11434/v1 · Open WebUI: http://<machine>:<port>/api · LM Studio: http://<machine>:1234/v1. Plain http only on your home network.">
+            <input value={s.selfHosted.baseUrl} onChange={(e) => endpoint({ baseUrl: e.target.value })} placeholder="http://192.168.1.20:11434/v1" autoComplete="off" />
+          </Field>
+          <Field label="Model" help="As your server names it, like qwen3.5:9b"><input value={s.selfHosted.model} onChange={(e) => endpoint({ model: e.target.value })} /></Field>
+          <Toggle label="It can look at photos" help="For food photo estimates: only for a model with vision" checked={s.selfHosted.vision} onChange={(vision) => endpoint({ vision })} />
+        </div>
+      )}
+      {s.provider === "OPENAI" && (
+        <div className="two-col">
+          <Field label="Model" help="Like gpt-5-mini"><input value={s.openAi.model} onChange={(e) => endpoint({ model: e.target.value })} /></Field>
+          <Toggle label="It can look at photos" checked={s.openAi.vision} onChange={(vision) => endpoint({ vision })} />
+        </div>
+      )}
+      {s.provider === "ANTHROPIC" && (
+        <div className="two-col">
+          <Field label="Model"><input value={s.model} onChange={(e) => setS({ ...s, model: e.target.value })} /></Field>
+          <Field label="Effort" help="Higher thinks harder, and costs more">
+            <select value={s.effort} onChange={(e) => setS({ ...s, effort: e.target.value })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+          </Field>
+        </div>
+      )}
+      <Field label={keyLabel} help={hasKey ? "Saved. It's never shown again; paste a new one to replace it." : s.provider === "SELF_HOSTED" ? "Ollama needs none; Open WebUI and LM Studio may" : "Not set"}>
+        <div className="inline-form">
+          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? "••••••••" : s.provider === "ANTHROPIC" ? "sk-ant-…" : s.provider === "OPENAI" ? "sk-…" : ""} aria-label={keyLabel} />
+          <Button onClick={saveKey} disabled={!key.trim()}><KeyRound size={16} /> Save key</Button>
+        </div>
+      </Field>
       <div className="three-col">
-        <Field label="Effort" help="Higher thinks harder, and costs more">
-          <select value={s.effort} onChange={(e) => setS({ ...s, effort: e.target.value })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
-        </Field>
         <Field label="Questions a person may ask a day"><input inputMode="numeric" value={s.dailyLimit} onChange={(e) => setS({ ...s, dailyLimit: Number(e.target.value) || 0 })} /></Field>
         <Toggle label="People may let it log entries" checked={s.allowLogging} onChange={(allowLogging) => setS({ ...s, allowLogging })} />
+        <Toggle label="People may turn on what it noticed" help="It reads a short summary of what each person allows, every few hours" checked={s.allowInsights} onChange={(allowInsights) => setS({ ...s, allowInsights })} />
       </div>
+      <Toggle label="People may use a self-hosted model of their own" help="Their own address and model instead of this one. It reaches a home network only where webhooks may (Admin › Integrations)." checked={s.allowOwnModels} onChange={(allowOwnModels) => setS({ ...s, allowOwnModels })} />
       <div className="button-row">
-        <Button variant="primary" busy={busy} onClick={() => save(s)}>Save</Button>
-        <Button variant="ghost" disabled={!s.hasKey} onClick={test}>Test</Button>
-        {s.hasKey && <Button variant="ghost" onClick={async () => { try { await api.deleteAiKey(); setS({ ...s, hasKey: false, enabled: false }); toast("Key removed"); } catch (e) { errorToast(e); } }}><Trash2 size={16} /> Remove key</Button>}
+        <Button variant="primary" busy={busy} onClick={() => trySave(s)}>Save</Button>
+        <Button variant="ghost" disabled={!ready} onClick={test}>Test</Button>
+        <Button variant="ghost" disabled={!ready} busy={testing} onClick={modelTest}><Cpu size={16} /> How well does it work?</Button>
+        {hasKey && <Button variant="ghost" onClick={removeKey}><Trash2 size={16} /> Remove key</Button>}
       </div>
-      {warn && (
-        <Modal title="Turning on the AI assistant" onClose={() => setWarn(false)} footer={<>
+      {result && <ModelTestResultView result={result} />}
+      {s.provider === "SELF_HOSTED" && (
+        <details className="model-tier">
+          <summary><strong>Which model?</strong> <span className="muted small">Suggestions by how much memory your machine has</span></summary>
+          <ModelGuideCard />
+        </details>
+      )}
+      {warn && company && (
+        <Modal title={`Using ${company}'s cloud`} onClose={() => setWarn(false)} footer={<>
           <Button variant="ghost" onClick={() => setWarn(false)}>Cancel</Button>
           <Button variant="primary" disabled={!ack} onClick={() => { setWarn(false); void save({ ...s, enabled: true, acknowledgedAt: Date.now() }); }}>Turn it on</Button>
         </>}>
-          <p>When people use the assistant, their questions and the health data it looks at to answer are sent to <strong>Anthropic</strong>, a company outside this server, using your API key and under your account's terms with Anthropic.</p>
-          <p>That can include private health information (mental health, periods, bladder and bowel, medications) for anyone who chooses to let it. Each person has to opt in themselves and choose what it may see; it never sees progress photos. A photo of food is sent only when someone with Food allowed snaps one to estimate a meal.</p>
+          <p>When people use the assistant, their questions and the health data it looks at to answer are sent to <strong>{company}</strong>, a company outside this server, using your API key and under your account's terms with {company}.</p>
+          <p>That can include private health information (mental health, periods, bladder and bowel, medications) for anyone who chooses to let it, and, for those who turn on what it noticed, a summary of their numbers every few hours. Each person has to opt in themselves and choose what it may see; it never sees progress photos, medical records or claims.</p>
+          <p className="muted small">A model you run yourself keeps all of this on your own machines instead.</p>
           <Toggle label="I understand, and I'm comfortable offering this on this server" checked={ack} onChange={setAck} />
         </Modal>
       )}
@@ -328,30 +415,102 @@ export function AiAdminCard() {
   );
 }
 
-/** Settings' small reminder that the assistant is on for you, with a way to turn it off. */
+/** Settings › AI assistant: on or off for you, your own model (where allowed), and what it noticed. */
 export function AssistantSettingsCard() {
   const status = useAiStatus();
-  if (!status?.available) return null;
+  if (!status?.available && !status?.ownModelsAllowed) return null;
   const consent: AiConsent | undefined = status.consent;
   return (
     <section className="panel" id="assistant">
       <h2>AI assistant</h2>
-      {consent?.acknowledged ? (
+      {!status.available ? (
+        <p className="muted">Your server lets you use a self-hosted model of your own. Set it up below to use the assistant.</p>
+      ) : consent?.acknowledged ? (
         <>
-          <p>{status.paused ? "Turned on for you, and paused for now." : "On for you."} It may look at: {consent.modules.map(featureName).join(", ") || "nothing"}. What it looks at goes to {status.provider}.</p>
+          <p>{status.paused ? "Turned on for you, and paused for now." : "On for you."} It may look at: {consent.modules.map(featureName).join(", ") || "nothing"}. {status.cloud ? `What it looks at goes to ${status.provider}.` : `It runs on ${status.ownModel ? "your own model" : "your server's own model"}${status.host ? ` at ${status.host}` : ""}: nothing goes to a company's cloud.`}</p>
           {status.paused && <PausedNote />}
           <div className="button-row">
             <Link className="btn btn-tonal" to="/assistant">Open</Link>
+            <Link className="btn btn-ghost" to="/body/noticed">What it noticed</Link>
             <Link className="btn btn-ghost" to="/assistant/sent">What it's sent</Link>
             <Button variant="ghost" onClick={() => void turnOff()}>Turn off for me</Button>
           </div>
         </>
       ) : (
         <>
-          <p className="muted">Your server offers an AI assistant. It's off for you. Turning it on sends your questions and what it looks at to {status.provider}.</p>
-          <Link className="btn btn-ghost" to="/assistant">Read more</Link>
+          <p className="muted">Your server offers an AI assistant. It's off for you. {status.cloud ? `Turning it on sends your questions and what it looks at to ${status.provider}.` : `It runs on ${status.provider.toLowerCase()}${status.host ? ` at ${status.host}` : ""}, not a company's cloud.`}</p>
+          <div className="button-row">
+            <Link className="btn btn-ghost" to="/assistant">Read more</Link>
+            <Link className="btn btn-ghost" to="/body/noticed">The app's checks on your data</Link>
+          </div>
         </>
       )}
+      {status.ownModelsAllowed && <OwnModelSetup />}
     </section>
+  );
+}
+
+/** A person's own self-hosted model: its address, name and any key (never shown again). */
+function OwnModelSetup() {
+  const load = useLoad(() => api.aiOwnModel().catch(() => null), []);
+  const [form, setForm] = useState<AiOwnModelInput | null>(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<AiModelTestResult | null>(null);
+  useEffect(() => {
+    if (!load.loading && !form) {
+      const m: AiOwnModel | null | undefined = load.data;
+      setForm({ baseUrl: m?.baseUrl ?? "", model: m?.model ?? "", vision: m?.vision ?? false, use: m?.use ?? true });
+    }
+  }, [load.loading, load.data, form]);
+  if (!form) return <Spinner />;
+  const saved = load.data;
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.saveAiOwnModel({ ...form, apiKey: key.trim() ? key.trim() : undefined });
+      setKey("");
+      load.reload();
+      toast("Saved. The assistant asks you again what it may see, for this model");
+      void loadAiStatus(true);
+    } catch (e) { errorToast(e); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    try { await api.deleteAiOwnModel(); setForm({ baseUrl: "", model: "", vision: false, use: true }); load.reload(); toast("Removed"); void loadAiStatus(true); } catch (e) { errorToast(e); }
+  };
+  const test = async () => {
+    setTesting(true);
+    setResult(null);
+    try { setResult(await api.testAiOwnModel()); } catch (e) { errorToast(e); } finally { setTesting(false); }
+  };
+  return (
+    <details className="model-tier" open={!!saved}>
+      <summary><strong>Your own model</strong> <span className="muted small">{saved ? `${saved.model}, ${saved.use ? "in use" : "not in use"}` : "Use a model you run, instead of the server's"}</span></summary>
+      <p className="muted small">Your questions and what the assistant looks at go only to the address you give here: make sure the machine is yours.</p>
+      <div className="two-col">
+        <Field label="Its address" help="Like http://192.168.1.20:11434/v1 (Ollama) or https://ai.example.org/api (Open WebUI)">
+          <input value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} autoComplete="off" />
+        </Field>
+        <Field label="Model"><input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="qwen3.5:9b" /></Field>
+        <Field label="Its API key (if it needs one)" help={saved?.hasKey ? "Saved. Paste a new one to replace it." : undefined}>
+          <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={saved?.hasKey ? "••••••••" : ""} />
+        </Field>
+        <div>
+          <Toggle label="It can look at photos" checked={form.vision} onChange={(vision) => setForm({ ...form, vision })} />
+          <Toggle label="Use it for my assistant" checked={form.use} onChange={(use) => setForm({ ...form, use })} />
+        </div>
+      </div>
+      <div className="button-row">
+        <Button variant="primary" busy={busy} disabled={!form.baseUrl.trim() || !form.model.trim()} onClick={save}>Save</Button>
+        {saved && <Button variant="ghost" busy={testing} onClick={test}><Cpu size={16} /> How well does it work?</Button>}
+        {saved && <Button variant="ghost" onClick={remove}><Trash2 size={16} /> Remove</Button>}
+      </div>
+      {result && <ModelTestResultView result={result} />}
+      <details className="model-tier">
+        <summary><strong>Which model?</strong></summary>
+        <ModelGuideCard />
+      </details>
+    </details>
   );
 }

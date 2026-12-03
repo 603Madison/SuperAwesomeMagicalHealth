@@ -589,6 +589,28 @@ object Schema {
         );
         CREATE INDEX idempotency_keys_created ON idempotency_keys(created_at);
         """,
+        // What the assistant noticed, and what the data checks found (ai/Insights.kt): one row for
+        // each thing (its key, so a run that notices it again brings it up to date), what it says
+        // sealed in data (under the person's own key where they have one), and what the person did
+        // with it. The audit's kind of request, plainly ("chat", "insights"), so runs in the
+        // background don't count against a person's questions.
+        """
+        CREATE TABLE ai_insights (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            key TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            seen_at INTEGER,
+            dismissed_at INTEGER,
+            feedback TEXT,
+            data TEXT NOT NULL,
+            UNIQUE (user_id, key)
+        );
+        CREATE INDEX ai_insights_user ON ai_insights(user_id, updated_at);
+        ALTER TABLE ai_audit ADD COLUMN kind TEXT;
+        """,
     )
 
     /** The schema version this server's migrations make. */

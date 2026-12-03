@@ -393,7 +393,7 @@ private fun ConnectionsSection(settings: Settings, ai: AiStatus?, mealie: Mealie
     }
     MenuGroup("Apps and services") {
         if (food) NavRow(Icons.AutoMirrored.Rounded.MenuBook, "Mealie", com.health.app.ui.food.MealieText.row(mealie), onClick = { onOpen("settings/mealie") })
-        if (ai?.available == true) NavRow(Icons.Rounded.AutoAwesome, "AI assistant", com.health.app.ui.ai.AiText.row(ai), onClick = { onOpen("settings/ai") })
+        if (ai?.available == true || ai?.ownModelsAllowed == true) NavRow(Icons.Rounded.AutoAwesome, "AI assistant", com.health.app.ui.ai.AiText.row(ai), onClick = { onOpen("settings/ai") })
         NavRow(Icons.Rounded.Link, "AI connector links", "Made on your server's web page", onClick = { actions.openWeb("connector") })
         NavRow(Icons.Rounded.Hub, INTEGRATIONS, "Events sent where you choose, and today's numbers", onClick = { onOpen("settings/integrations") })
         NavRow(Icons.Rounded.Watch, "Pebble watch", "Today's scores and one-tap logging on your wrist", onClick = { onOpen("settings/watch") })

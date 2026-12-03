@@ -68,6 +68,7 @@ class KeyMigration(private val services: Services) {
             Spec("digests", "data", listOf("week")) { u, k -> "digest:$u:${k[0]}" },
             Spec("webhooks", "secret", listOf("id")) { u, k -> "webhook:$u:${k[0]}" },
             Spec("ai_audit", "data", listOf("id")) { u, _ -> "ai_audit:$u" },
+            Spec("ai_insights", "data", listOf("id")) { u, k -> "ai_insight:$u:${k[0]}" },
             Spec("sessions", "meta", listOf("id")) { _, k -> "session:${k[0]}" },
             // A photo's files are re-sealed before its details (see [photos]).
             Spec("photos", "data", listOf("id")) { u, k -> "photo:$u:${k[0]}:meta" },
@@ -247,10 +248,15 @@ object UserSettingsKeys {
      * them before or without it: Security's (two-factor, automatic sign-out, the first-run notice;
      * read at sign-in), the ways out they paused (checked before anything leaves, fail-closed),
      * which device to use for a reading (it decides the days kept in day_cache, which aren't sealed
-     * yet), and how the screens are arranged (so a locked sign-in still lays them out).
+     * yet), how the screens are arranged (so a locked sign-in still lays them out), and whether
+     * they turned on the assistant's insights and data checks ([AI_INSIGHTS]: three switches, read
+     * by the scheduler to know whose turn it is; what's noticed is sealed under their key).
      */
-    fun server(key: String): Boolean = key.startsWith("security.") || key.startsWith("privacy.") || key == "devices.choices" || key == "layout"
+    fun server(key: String): Boolean = key.startsWith("security.") || key.startsWith("privacy.") || key == "devices.choices" || key == "layout" || key == AI_INSIGHTS
+
+    /** The insights' switches (ai/Insights.kt). */
+    const val AI_INSIGHTS = "ai.insights"
 
     /** [server]'s opposite as SQL, for re-sealing. */
-    const val PERSONAL_SQL = "key NOT LIKE 'security.%' AND key NOT LIKE 'privacy.%' AND key NOT IN ('devices.choices', 'layout')"
+    const val PERSONAL_SQL = "key NOT LIKE 'security.%' AND key NOT LIKE 'privacy.%' AND key NOT IN ('devices.choices', 'layout', 'ai.insights')"
 }
