@@ -25,7 +25,7 @@ class NavigationTest {
         // You: devices, your records, the assistant and Settings (and the pages within them).
         listOf(
             "devices", "devices/recent?device={device}", "devices/strap", "devices/monitor", "digest", "reports",
-            "assistant", "assistant/audit", "settings/you", "settings/tracking", "settings/conditions", "settings/privacy", "settings/digest",
+            "assistant", "assistant/audit", "settings/you", "settings/tracking", "settings/conditions", "settings/privacy", "settings/digest", "about",
         ).forEach { assertEquals(it, "you", tabOf(it)) }
         // Care: every feature and its pages.
         listOf("food", "food/add/{date}/{meal}", "food/shopping", "mind", "mind/journal", "cycle?log={log}", "cycle/settings", "continence", "supplies/{area}", "vitals", "measurements", "photos", "hormones")

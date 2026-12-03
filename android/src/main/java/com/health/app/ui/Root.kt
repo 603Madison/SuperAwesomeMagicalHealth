@@ -149,8 +149,8 @@ private const val KEY_CHECK_MS = 15_000L
 /** The first part of a route ("settings" of "settings/you", "body" of "body?x=1"). */
 private fun rootOf(route: String): String = route.substringBefore('?').substringBefore('/')
 
-/** The pages under You: devices, your records, the assistant and Settings. */
-private val UNDER_YOU = setOf("you", "devices", "digest", "reports", "assistant", "settings", "records", "security")
+/** The pages under You: devices, your records, the assistant, Settings and About. */
+private val UNDER_YOU = setOf("you", "devices", "digest", "reports", "assistant", "settings", "records", "security", "about")
 
 /** The pages under Body: its cards opened (body/detail/…), Health alerts, and comparing two devices. */
 private val UNDER_BODY = setOf("body", "alerts")
@@ -471,6 +471,7 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         page("settings/integrations", nav) { IntegrationsRoute(onBack = ::back) }
         page("settings/watch", nav) { WatchRoute(onBack = ::back) }
         page("settings/export", nav) { com.health.app.ui.settings.ExportRoute(onBack = ::back, onOpen = ::open) }
+        page(com.health.app.ui.you.AboutText.ROUTE, nav) { com.health.app.ui.you.AboutRoute(onBack = ::back) }
 
         // ---- The features (under Care), each with its pages.
         page("mind", nav) {

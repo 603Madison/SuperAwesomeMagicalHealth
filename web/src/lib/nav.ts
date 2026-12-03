@@ -38,6 +38,7 @@ export const NAMES = {
   meditation: "Meditation",
   claims: "Claims",
   security: "Security",
+  about: "About",
 } as const;
 
 export type Tab = "today" | "body" | "care" | "you";
@@ -112,7 +113,7 @@ const PARENTS: Record<string, { to: string; label: string }> = {
 const BODY_PAGES = ["/body", "/alerts", "/devices/compare"];
 
 /** Pages that belong to You. */
-const YOU_PAGES = ["/you", "/settings", "/devices", "/digest", "/reports", "/assistant", "/conditions", "/admin", "/records"];
+const YOU_PAGES = ["/you", "/settings", "/devices", "/digest", "/reports", "/assistant", "/conditions", "/admin", "/records", "/about"];
 
 const clean = (pathname: string) => (pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname) || "/";
 const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);

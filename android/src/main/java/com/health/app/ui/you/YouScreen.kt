@@ -203,6 +203,8 @@ fun YouScreen(state: YouState, actions: YouActions, now: Long = System.currentTi
                 if (i > 0) RowDivider()
                 LinkRow(page.title, page.about, onClick = { actions.open(page.route) })
             }
+            RowDivider()
+            LinkRow(AboutText.TITLE, "Version ${BuildConfig.VERSION_NAME} · open source", onClick = { actions.open(AboutText.ROUTE) })
         }
         Text(
             "SuperAwesomeMagicalHealth ${BuildConfig.VERSION_NAME}" + (state.serverVersion?.let { " · server $it" } ?: ""),

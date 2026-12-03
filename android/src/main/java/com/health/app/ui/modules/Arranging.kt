@@ -86,11 +86,13 @@ object FeatureScreens {
     val CLAIMS = key("claims")
     /** One claim (ui/claims/ClaimsScreen.kt): its amounts, why it was denied, what you can do, and the rest. */
     val CLAIM = key("claim")
+    /** You › About (ui/you/AboutScreen.kt): links, credits. */
+    val ABOUT = key("about")
 
     val ALL: List<String> = listOf(
         MIND, NEURO, CYCLE, CONTINENCE, CONTINENCE_PROGRESS, SUPPLIES, MEDS_TODAY, MEDS_LABS, VITALS, SYMPTOMS, HABITS,
         HORMONES, APPOINTMENTS, REPORTS, SHARING, TRANSITION, PHOTOS, MEASUREMENTS, TRENDS, RECENT, COMPARE, PRIVACY, ALERTS, RECORDS, BODY_DETAIL, MEDITATION,
-        SECURITY, OWN_KEY, CLAIMS, CLAIM,
+        SECURITY, OWN_KEY, CLAIMS, CLAIM, ABOUT,
     )
 
     private fun key(screen: String) = Layouts.screen(Layouts.ANDROID, screen)

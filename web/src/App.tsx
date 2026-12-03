@@ -67,6 +67,7 @@ const Alerts = lazyPage(() => import("./pages/Alerts"), "Alerts");
 const Records = lazyPage(() => import("./pages/Records"), "Records");
 const MeditationPage = lazyPage(() => import("./pages/Meditation"), "MeditationPage");
 const MeditationPlayer = lazyPage(() => import("./pages/MeditationPlayer"), "MeditationPlayer");
+const About = lazyPage(() => import("./pages/About"), "About");
 
 export function App() {
   // Which server this is (high availability): the standby shows a banner, and changes go to the main.
@@ -204,6 +205,8 @@ function Shell() {
           {/* Two devices side by side: never someone's share either (the server says no to one). */}
           {!viewing && <Route path="/devices/compare" element={<Compare />} />}
           {!viewing && <Route path="/settings" element={<Settings />} />}
+          {/* The app's name, version, links and credits (and, after seven taps on the version, a little heart). */}
+          {!viewing && <Route path="/about" element={<About />} />}
           {!viewing && user.role === "ADMIN" && <Route path="/admin" element={<Admin />} />}
           {/* The old addresses (Last 24 hours, Trends, Sleep, Activity, Health, More) lead to where they are now. */}
           {MOVED.map((path) => <Route key={path} path={path} element={<Moved />} />)}

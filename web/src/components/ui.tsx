@@ -259,13 +259,15 @@ interface Toast {
 const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
 let toastId = 0;
 
-export function toast(message: string, kind: "info" | "error" = "info", action?: Toast["action"]) {
+/** Shows a toast; gives its id, to put it away early ([dismissToast]). */
+export function toast(message: string, kind: "info" | "error" = "info", action?: Toast["action"]): number {
   const id = ++toastId;
   useToasts.setState((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, kind, action }] }));
   setTimeout(() => useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === "error" || action ? 6000 : 3500);
+  return id;
 }
 
-function dismissToast(id: number) {
+export function dismissToast(id: number) {
   useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 }
 
