@@ -14,6 +14,7 @@ import com.health.app.Container
 import com.health.app.attempt
 import com.health.app.net.ServerException
 import com.health.app.net.compareDevices
+import com.health.app.net.likelyTemperature
 import com.health.app.net.recent
 import com.health.app.ui.devices.Compare
 import com.health.app.ui.recent.Recent
@@ -43,6 +44,8 @@ data class BodyState(
     /** Today's readings more than one device measured, for "From 2 devices" under the charts. */
     val combined: List<CombinedValue> = emptyList(),
     val combinedSleep: CombinedSleep? = null,
+    /** Likely body temperature (an estimate from the ring and the person's thermometer), for the temperature tile. */
+    val likely: com.health.api.LikelyTemperature? = null,
     /** Compare devices' one line, once known. */
     val compare: String? = null,
     val loading: Boolean = true,
@@ -107,7 +110,8 @@ class BodyViewModel(private val c: Container, device: String? = null, span: Body
         // What the cards compare with, and the rest of the page, beside it (never holding it up).
         val known = attempt { c.api.devices() }.getOrDefault(_state.value.known)
         val usual = attempt { c.ui.trends(30) }.getOrNull() ?: _state.value.usual
-        _state.update { it.copy(known = known, usual = usual) }
+        val likely = attempt { c.api.likelyTemperature(Recent.HOURS, device) }.getOrNull()
+        _state.update { it.copy(known = known, usual = usual, likely = if (it.device == device) likely else it.likely) }
         if (!extras) {
             extras = true
             if (Compare.offered(known)) {

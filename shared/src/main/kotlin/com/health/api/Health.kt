@@ -264,6 +264,54 @@ data class RecentReadings(
     val series: List<RecentSeries> = emptyList(),
 )
 
+/** A time of day a ring's skin reads differently at: the night (10 pm to 8 am, by the person's clock) and the day. */
+@Serializable
+enum class DayPart { NIGHT, DAY }
+
+/** How much warmer the body is than the ring's skin at one [part] of the day (°C), from [pairs] readings. */
+@Serializable
+data class LikelyOffset(val part: DayPart? = null, val offset: Double, val pairs: Int = 0)
+
+/**
+ * Likely body temperature (GET /api/temperature/likely?hours=24&device=): an estimate, never a
+ * measurement, of the body's temperature from a ring's skin temperature, adjusted by the person's
+ * own thermometer readings taken at the same time (each paired with the ring's readings within 40
+ * minutes, outside workouts; fever and very low readings left out). It's kept nowhere: never a
+ * [Metric.BODY_TEMPERATURE] reading, never used by an alert or the illness check.
+ *
+ * [show] is the person's choice (off until they turn it on). [ready] once [used] readings on [days]
+ * days are in (at least 5 on 3 days); until then [needed] more, on different days. [spread] is about
+ * how far off it can be (± °C). Per [deviceId] (the ring the latest skin reading came from, or the
+ * one asked for): a new ring starts over, unless the person keeps the adjustment of [previous]
+ * (an earlier device's, ready) for it, as [keptFrom] then says. [latest] is the estimate (°C) at the
+ * [skin] reading it came from; [points] are the window's estimates, for a dashed line.
+ */
+@Serializable
+data class LikelyTemperature(
+    val show: Boolean = false,
+    val ready: Boolean = false,
+    val deviceId: String? = null,
+    val device: String? = null,
+    val used: Int = 0,
+    val days: Int = 0,
+    val needed: Int = 0,
+    val spread: Double? = null,
+    val offsets: List<LikelyOffset> = emptyList(),
+    val latest: RecentPoint? = null,
+    val skin: RecentPoint? = null,
+    val points: List<RecentPoint> = emptyList(),
+    val previousId: String? = null,
+    val previous: String? = null,
+    val keptFrom: String? = null,
+)
+
+/**
+ * A change to likely body temperature (PUT /api/temperature/likely): [show] it or not, and [keep]
+ * (true) the earlier ring's adjustment for the current one, or (false) start the current one over.
+ */
+@Serializable
+data class LikelyTemperatureInput(val show: Boolean? = null, val keep: Boolean? = null)
+
 /** What two devices are compared on (GET /api/devices/compare). */
 @Serializable
 enum class CompareKey(val label: String, val unit: String) {

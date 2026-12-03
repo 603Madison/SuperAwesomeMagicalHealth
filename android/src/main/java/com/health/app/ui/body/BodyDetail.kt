@@ -53,7 +53,9 @@ import com.health.api.Metric
 import com.health.api.VitalsTargets
 import com.health.app.Container
 import com.health.app.attempt
+import com.health.app.net.likelyTemperature
 import com.health.app.net.recent
+import com.health.app.net.saveLikelyTemperature
 import com.health.app.net.series
 import com.health.app.net.trends
 import com.health.app.ui.care.LocalReadOnly
@@ -130,6 +132,10 @@ class BodyDetailViewModel(private val c: Container, private val id: String, span
                         _state.update { if (it.span == span) more(it.copy(trends = trends, loading = false, refreshing = false, error = null)) else it }
                     }
                 }
+                // Temperature: likely body temperature, at every span (never holding the page up).
+                if (id == Recent.TEMPERATURE) {
+                    attempt { c.ui.likelyTemperature(Recent.HOURS, device) }.getOrNull()?.let { likely -> _state.update { it.copy(likely = likely) } }
+                }
                 // The person's usual: the 30 days before the span (none for one device alone).
                 if (BodyDetail.usesUsual(id) && _state.value.usual == null && !(span == BodySpan.DAY && device != null)) {
                     val (first, last) = BodyDetail.usualWindow(span, LocalDate.now(c.zone()))
@@ -158,7 +164,7 @@ class BodyDetailViewModel(private val c: Container, private val id: String, span
     /** Shows [span]: what the last one loaded is put away, so nothing shows under the wrong span. */
     fun span(span: BodySpan) {
         if (span == _state.value.span) return
-        _state.update { BodyDetailState(span = span, readings = it.readings) }
+        _state.update { BodyDetailState(span = span, readings = it.readings, likely = it.likely) }
         load()
     }
 
@@ -169,6 +175,13 @@ class BodyDetailViewModel(private val c: Container, private val id: String, span
             attempt { c.sync.sync() }
             load(quiet = true)
         }
+    }
+
+    /** Shows likely body temperature or not, or keeps (or lets go of) an earlier ring's adjustment. */
+    fun likely(input: com.health.api.LikelyTemperatureInput) = viewModelScope.launch {
+        attempt { c.api.saveLikelyTemperature(input) }
+            .onSuccess { likely -> _state.update { it.copy(likely = likely) } }
+            .onFailure { c.tell(it.message ?: "Couldn't change that") }
     }
 
     fun deleteWeight(weighIn: Long) = viewModelScope.launch {
@@ -185,6 +198,8 @@ class BodyDetailActions(
     val refresh: () -> Unit = {},
     val retry: () -> Unit = {},
     val deleteWeight: (Long) -> Unit = {},
+    /** Likely body temperature: show it or not, keep an earlier ring's adjustment. */
+    val likely: (com.health.api.LikelyTemperatureInput) -> Unit = {},
 )
 
 /** The details of Body's card [id], starting at [span] (Body's), for [device] at 24 hours. */
@@ -200,7 +215,7 @@ fun BodyDetailRoute(id: String, span: BodySpan?, device: String?, onBack: () -> 
     BodyDetailScreen(
         id, state,
         BodyDetail.Ctx(settings.units, zone, LocalDate.now(zone), profile?.goals ?: Goals(), profile?.vitalsTargets ?: VitalsTargets()),
-        BodyDetailActions(back = onBack, span = vm::span, refresh = vm::refresh, retry = { vm.load() }, deleteWeight = { vm.deleteWeight(it) }),
+        BodyDetailActions(back = onBack, span = vm::span, refresh = vm::refresh, retry = { vm.load() }, deleteWeight = { vm.deleteWeight(it) }, likely = { vm.likely(it) }),
     )
 }
 
@@ -212,14 +227,14 @@ fun BodyDetailScreen(id: String, state: BodyDetailState, ctx: BodyDetail.Ctx, ac
     val readings = state.readings
     // At 24 hours from one device's own page, its name.
     val device = readings?.device?.takeIf { state.span == BodySpan.DAY }?.let { d -> readings.devices.firstOrNull { it.id == d }?.name }
-    val sections = arrangedIn(FeatureScreens.BODY_DETAIL, BodyDetail.SECTIONS)
+    val sections = arrangedIn(FeatureScreens.BODY_DETAIL, BodyDetail.sections(id))
     // "Show all" on a year is 365 rows (each night with its stages): a lazy list, so only those in view are drawn.
     var all by rememberSaveable(state.span) { mutableStateOf(false) }
     PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = actions.refresh, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "back") {
                 BackBar(actions.back, page.title, subtitle = device) {
-                    ArrangeAction(FeatureScreens.BODY_DETAIL, page.title, BodyDetail.SECTIONS)
+                    ArrangeAction(FeatureScreens.BODY_DETAIL, page.title, BodyDetail.sections(id))
                 }
             }
             item(key = "span") { Box(Modifier.padding(horizontal = 16.dp)) { SpanSwitch(state.span, actions.span, BodyDetail.spans(id, readOnly)) } }
@@ -234,6 +249,9 @@ fun BodyDetailScreen(id: String, state: BodyDetailState, ctx: BodyDetail.Ctx, ac
                     sections.forEach { section ->
                         when (section) {
                             BodyDetail.HEADLINE -> page.headline?.let { headline -> part(section) { Headline(headline, page.headlineWhen) } }
+                            BodyDetail.LIKELY -> state.likely?.takeIf { Likely.state(it, readOnly) != Likely.State.NONE || (!readOnly && Likely.keep(it) != null) }?.let { likely ->
+                                part(section) { LikelyCard(likely, ctx, readOnly, actions.likely) }
+                            }
                             BodyDetail.CHART -> if (page.night != null || page.chart != null) part(section) { ChartSection(page, state, ctx) }
                             BodyDetail.STATS -> if (page.stats.isNotEmpty() || page.against != null) part(section) { Stats(page) }
                             BodyDetail.LIST -> if (page.rows.isNotEmpty()) rows(page, ctx, readOnly, all, { all = true }, actions.deleteWeight)
@@ -252,6 +270,48 @@ private fun Headline(value: String, whenText: String?) {
         Column(Modifier.semantics(mergeDescendants = true) {}) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             whenText?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/**
+ * Likely body temperature: the estimate, large, with what it's from and how sure (where it's on);
+ * the switch (once it's ready); or, before then, how many more thermometer readings. A new ring can
+ * keep an older one's adjustment. While viewing a share, only what the person shows.
+ */
+@Composable
+internal fun LikelyCard(likely: com.health.api.LikelyTemperature, ctx: BodyDetail.Ctx, readOnly: Boolean, onChange: (com.health.api.LikelyTemperatureInput) -> Unit) {
+    val state = Likely.state(likely, readOnly)
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    AppCard {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (state == Likely.State.SHOWN) {
+                Column(Modifier.semantics(mergeDescendants = true) {}) {
+                    Text(Likely.NAME, style = MaterialTheme.typography.labelLarge, color = quiet)
+                    Text(Likely.value(likely, ctx.units).orEmpty(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    likely.skin?.let { s ->
+                        Text(
+                            "An estimate, from your ring's ${Recent.value(Metric.SKIN_TEMPERATURE, s.value, ctx.units)} at ${com.health.app.ui.Format.timeOfDay(s.at, ctx.zone)}",
+                            style = MaterialTheme.typography.bodyMedium, color = quiet,
+                        )
+                    }
+                    Text(Likely.used(likely, ctx.units), style = MaterialTheme.typography.bodySmall, color = quiet)
+                }
+            }
+            if (state == Likely.State.PENDING) Text(Likely.needed(likely), style = MaterialTheme.typography.bodyMedium, color = quiet)
+            if (!readOnly) {
+                Likely.keep(likely)?.let { keep ->
+                    Text(keep, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { onChange(com.health.api.LikelyTemperatureInput(keep = true)) }) { Text("Keep it") }
+                }
+                if (state == Likely.State.SHOWN || state == Likely.State.OFFERED) {
+                    com.health.app.ui.components.LabeledSwitch(
+                        Likely.SWITCH, likely.show, { onChange(com.health.api.LikelyTemperatureInput(show = it)) },
+                        subtitle = if (state == Likely.State.OFFERED) Likely.OFFER else null,
+                    )
+                }
+                if (likely.keptFrom != null) TextButton(onClick = { onChange(com.health.api.LikelyTemperatureInput(keep = false)) }) { Text("Start over for this ring") }
+            }
         }
     }
 }
@@ -281,14 +341,14 @@ private fun ChartSection(page: BodyDetail.Page, state: BodyDetailState, ctx: Bod
                 TimeLines(
                     chart.lines.take(3).mapIndexed { i, points -> points to colors[i] }, chart.axis, chart.scale, chart.description,
                     style = if (chart.lines.sumOf { it.size } <= 1) TimeChartStyle.DOTS else TimeChartStyle.LINE,
-                    shaded = shade, gap = chart.gap, height = 190.dp, reference = chart.reference,
+                    shaded = shade, gap = chart.gap, height = 190.dp, reference = chart.reference, estimates = chart.estimates,
                 )
             }
             TimeAxisLabels(chart.axis)
         }
         if (chart.names.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                chart.names.take(3).forEachIndexed { i, name -> LegendItem(colors[i], name) }
+                chart.names.take(3).forEachIndexed { i, name -> LegendItem(colors[i], name, dashed = i in chart.estimates) }
             }
         }
         chart.referenceText?.let { Hint(it) }

@@ -19,6 +19,7 @@ import { Button, Card, CardCover, Empty, ErrorNotice, Spinner, useLoad } from ".
 import { useArrange, type Section } from "../components/Arrange";
 import { BodyFrame, DeviceFilter, useReadingDevices } from "./Body";
 import { kinds, oneDecimal } from "./bodyMetrics";
+import { likelyLine, likelyState } from "../lib/likely";
 
 /*
  * Body at 24 hours, as the person's devices recorded it (GET /api/recent): last night large, with
@@ -55,6 +56,8 @@ export function BodyDay({ device, choose, setSpan }: { device?: string; choose: 
   const date = today();
   const day = useLoad(() => (device ? Promise.resolve(null) : api.day(date).catch(() => null)), [device, date]);
   const known = useReadingDevices();
+  // Likely body temperature (an estimate from the ring and the person's thermometer), where they've turned it on.
+  const likely = useLoad(() => api.likelyTemperature(RECENT_HOURS, device).catch(() => null), [device, logged]);
   /** Where a card's details are, and their name for screen readers. */
   const details = (id: RecentSection, name: string) => ({ to: detailPath(detailOf(id), "day", device), label: `${name}: details` });
 
@@ -107,6 +110,8 @@ export function BodyDay({ device, choose, setSpan }: { device?: string; choose: 
       sub: skin.min != null && skin.max != null ? `From ${temperatureText(skin.min, units)} to ${temperatureText(skin.max, units)}` : undefined,
     };
   }
+  const estimate = likelyState(likely.data) === "shown" ? likelyLine(likely.data!, units) : null;
+  if (tiles.temperature && estimate) tiles.temperature = { ...tiles.temperature, sub: estimate, notable: false };
   const stress = readings.STRESS;
   if (stress?.average != null) {
     tiles.stress = { name: "Stress", value: `${num(stress.average)} of 100`, metrics: ["STRESS"], sub: stress.max != null ? `Highest ${num(stress.max)}` : undefined };

@@ -482,6 +482,56 @@ export interface RecentReadings {
   series: RecentSeries[];
 }
 
+// ---------------------------------------------------------------- Likely body temperature (Health.kt)
+
+/** A time of day a ring's skin reads differently at: the night (10 pm to 8 am) and the day. */
+export type DayPart = "NIGHT" | "DAY";
+
+/** How much warmer the body is than the ring's skin at one part of the day (°C). */
+export interface LikelyOffset {
+  part?: DayPart;
+  offset: number;
+  pairs: number;
+}
+
+/**
+ * Likely body temperature (GET /api/temperature/likely?hours=24&device=): an estimate, never a
+ * measurement, from the ring's skin adjusted by the person's own thermometer readings. Kept
+ * nowhere, never a BODY_TEMPERATURE reading, never used by an alert. All °C.
+ */
+export interface LikelyTemperature {
+  /** The person's choice (off until they turn it on). */
+  show: boolean;
+  /** At least 5 readings on 3 days are in. */
+  ready: boolean;
+  deviceId?: string;
+  device?: string;
+  /** Thermometer readings used, and on how many days. */
+  used: number;
+  days: number;
+  /** How many more, on different days, until it's ready. */
+  needed: number;
+  /** About how far off it can be, ± °C. */
+  spread?: number;
+  offsets: LikelyOffset[];
+  /** The estimate at the latest skin reading, and that reading. */
+  latest?: RecentPoint;
+  skin?: RecentPoint;
+  /** The window's estimates, for a dashed line. */
+  points: RecentPoint[];
+  /** An earlier ring whose adjustment is ready, offered to keep for a new one. */
+  previousId?: string;
+  previous?: string;
+  /** Kept from that ring. */
+  keptFrom?: string;
+}
+
+/** PUT /api/temperature/likely: show it or not; keep (true) the earlier ring's adjustment, or (false) start over. */
+export interface LikelyTemperatureInput {
+  show?: boolean;
+  keep?: boolean;
+}
+
 // ---------------------------------------------------------------- Two devices side by side (Health.kt)
 
 /** What two devices are compared on (GET /api/devices/compare), in the server's order. Labels and units: lib/compare.ts. */

@@ -208,6 +208,18 @@ fun Route.deviceRoutes(services: Services) {
             call.respond(services.alerts.dismiss(user.id, call.parameters["id"].orEmpty(), answer.feedback, answer.illness))
         }
     }
+    // Likely body temperature: an estimate from the ring and the person's thermometer readings (shared only with Sleep and Vitals both).
+    route("/api/temperature/likely") {
+        get {
+            val user = call.requireUser(services)
+            val q = call.request.queryParameters
+            call.respond(services.likelyTemperature.get(user.id, q["hours"]?.toIntOrNull() ?: 24, q["device"], call.viewScope))
+        }
+        put {
+            val user = call.requireUser(services)
+            call.respond(services.likelyTemperature.set(user.id, call.receive<com.health.api.LikelyTemperatureInput>()))
+        }
+    }
     // The last day or so as recorded, from one device or all of them. Never shared (see SharedView).
     get("/api/recent") {
         val user = call.requireUser(services)

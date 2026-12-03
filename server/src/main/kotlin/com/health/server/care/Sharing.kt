@@ -181,6 +181,8 @@ object SharedView {
         "/api/meds" to any(Module.MEDICATIONS),
         "/api/labs" to any(Module.MEDICATIONS, Module.HORMONES),
         "/api/vitals" to any(Module.VITALS),
+        // Likely body temperature: the route itself gives nothing unless Sleep (the ring's) and Vitals (the thermometer's) are both shared.
+        "/api/temperature/likely" to any(Module.SLEEP),
         "/api/habits" to any(Module.HABITS),
         "/api/symptoms" to any(Module.SYMPTOMS),
         "/api/hormones" to any(Module.HORMONES),

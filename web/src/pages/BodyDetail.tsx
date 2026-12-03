@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { ApiError, api } from "../lib/api";
@@ -9,11 +9,12 @@ import {
   statsOf, usualOf, type DayValue,
 } from "../lib/bodyDetail";
 import {
-  RECENT_HOURS, drawnAsLine, mainNight, nightDevice, nightMinutes, readingsByMetric, readingsSummary, sleepSpans, stepsSummary, type RecentMetric,
+  RECENT_HOURS, temperatureText, drawnAsLine, mainNight, nightDevice, nightMinutes, readingsByMetric, readingsSummary, sleepSpans, stepsSummary, type RecentMetric,
 } from "../lib/recent";
 import { useSession } from "../lib/session";
 import { clockTime, dateIn, hourIn, hourTicks } from "../lib/today";
-import { layoutKey, type RecentPoint, type RecentReadings, type SleepSession, type TrendDay, type Workout } from "../lib/types";
+import { layoutKey, type LikelyTemperature, type LikelyTemperatureInput, type RecentPoint, type RecentReadings, type SleepSession, type TrendDay, type Workout } from "../lib/types";
+import { LIKELY_NAME, LIKELY_OFFER, likelyKeep, likelyNeeded, likelyState, likelyUsed, likelyValue } from "../lib/likely";
 import { useReadOnly, useViewing } from "../lib/viewing";
 import { useFields, useMicros } from "../lib/fields";
 import { GROUPS, NUTRIENTS, infoOf, targetOf, trendValue, withUnit, type NutrientKey } from "../lib/micros";
@@ -22,7 +23,7 @@ import { TimeChart, type TimeAxis } from "../components/charts";
 import { useArrange, type Section } from "../components/Arrange";
 import { SleepDialog, WorkoutDialog } from "../components/LogDialogs";
 import { useLogged } from "../components/logStore";
-import { Button, Empty, ErrorNotice, PageHeader, Spinner, Stat, useLoad } from "../components/ui";
+import { Button, Empty, ErrorNotice, PageHeader, Spinner, Stat, Toggle, errorToast, useLoad } from "../components/ui";
 import { NightBody } from "./BodyDay";
 import { NightRow, Note, ShowAll, WorkoutRow, chosenNutrient, keepNutrient, useShown } from "./BodyTrends";
 import { DailyChart, kinds, readingSeries, useTrendSeries, type Kind, type Series } from "./bodyMetrics";
@@ -37,7 +38,8 @@ import { DailyChart, kinds, readingSeries, useTrendSeries, type Kind, type Serie
  *
  * 24 hours: GET /api/recent (one device, as Body had it, or all). Longer: GET /api/trends, or each
  * day's readings from GET /api/series for heart rate, breathing and stress. The usual: the 30 days
- * before.
+ * before. Temperature also has likely body temperature (GET /api/temperature/likely): an estimate
+ * from the ring and the person's thermometer readings, shown where they turn it on, dashed on the chart.
  */
 
 /** How many days before make the usual. */
@@ -137,6 +139,16 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
   const logged = useLogged();
   const [changed, setChanged] = useState(0);
   const reload = () => setChanged((c) => c + 1);
+  // Temperature: likely body temperature, at every span (the latest, from the ring the 24 hours show).
+  const temperatureDetail = detail.id === "temperature";
+  const likelyLoad = useLoad(
+    () => (temperatureDetail ? api.likelyTemperature(RECENT_HOURS, device).catch(() => null) : Promise.resolve(null)),
+    [temperatureDetail, device, logged, changed],
+  );
+  const [likelySaved, setLikelySaved] = useState<LikelyTemperature | null>(null);
+  useEffect(() => setLikelySaved(null), [likelyLoad.data]);
+  const likely = likelySaved ?? likelyLoad.data ?? null;
+  const saveLikely = async (input: LikelyTemperatureInput) => setLikelySaved(await api.saveLikelyTemperature(input));
   const view = span === "day"
     ? <DayView detail={detail} device={device} version={logged + changed} />
     : <DaysView detail={detail} days={BODY_SPANS.find((s) => s.id === span)!.days} version={logged + changed} reload={reload} onEdit={(w) => setAdding(w)} />;
@@ -174,7 +186,9 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
 
   return (
     <div className="page body-page body-detail">
-      <Top.Provider value={top}>{view}</Top.Provider>
+      <Top.Provider value={top}>
+        <Likely.Provider value={temperatureDetail ? { data: likely, save: saveLikely } : null}>{view}</Likely.Provider>
+      </Top.Provider>
       {adding === "night" && <SleepDialog onClose={() => setAdding(null)} onSaved={reload} />}
       {adding != null && adding !== "night" && <WorkoutDialog workout={adding === "workout" ? undefined : adding} onClose={() => setAdding(null)} onSaved={reload} />}
     </div>
@@ -183,6 +197,9 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
 
 /** The page's top (its header, with the Arrange button the sections give it, and the span switch). */
 const Top = createContext<(arrange: ReactNode) => ReactNode>(() => null);
+
+/** Temperature's likely body temperature, and how to change whether it shows (null on other pages). */
+const Likely = createContext<{ data: LikelyTemperature | null; save: (input: LikelyTemperatureInput) => Promise<void> } | null>(null);
 
 /** The device a 24-hour view is from, by name. */
 function DeviceName({ id }: { id: string }) {
@@ -201,8 +218,11 @@ function Sections({ headline, chart, stats, list, empty, loading, notice }: {
   headline?: ReactNode; chart?: ReactNode; stats?: ReactNode; list?: ReactNode; empty?: string | null; loading?: boolean; notice?: ReactNode;
 }) {
   const top = useContext(Top);
+  const likely = useContext(Likely);
   const sections: Section[] = [
     { id: "headline", label: "The latest", node: !empty && headline },
+    // Temperature's only; its id is saved with the arrangement: never rename it.
+    { id: "likely", label: LIKELY_NAME, when: likely != null, node: !empty && likely?.data && <LikelyCard data={likely.data} save={likely.save} /> },
     { id: "chart", label: "Chart", node: !empty && chart },
     { id: "stats", label: "Average, lowest and highest", node: !empty && stats },
     { id: "list", label: "Each one", node: !empty && list },
@@ -244,6 +264,50 @@ function UsualStat({ usual, value, what = "Average", format, from }: { usual: nu
   return <Stat label="Your usual" value={format(usual)} sub={<>{sub && <span className="usual-against">{sub}</span>}<span>From {from}</span></>} />;
 }
 
+/**
+ * Likely body temperature: the estimate, large, with what it's from and how sure (where it's on);
+ * the switch to show it (once it's ready); or, before then, how many more thermometer readings.
+ * A new ring can keep an older one's adjustment. Viewing a share: only what the person shows.
+ */
+function LikelyCard({ data, save }: { data: LikelyTemperature; save: (input: LikelyTemperatureInput) => Promise<void> }) {
+  const units = useUnits();
+  const readOnly = useReadOnly();
+  const zone = useSession((s) => s.profile?.timezone) || undefined;
+  const [busy, setBusy] = useState(false);
+  const state = likelyState(data, readOnly);
+  const keep = readOnly ? null : likelyKeep(data);
+  if (state === "none" && !keep) return null;
+  const change = async (input: LikelyTemperatureInput) => {
+    setBusy(true);
+    try { await save(input); } catch (e) { errorToast(e); } finally { setBusy(false); }
+  };
+  return (
+    <section className="panel-card body-card likely-card" aria-label={LIKELY_NAME}>
+      {state === "shown" && (
+        <>
+          <span className="detail-label">{LIKELY_NAME}</span>
+          <p className="detail-big">{likelyValue(data, units)}</p>
+          {data.skin && <span className="muted">An estimate, from your ring's {temperatureText(data.skin.value, units)} at {clockTime(data.skin.at, zone)}</span>}
+          <p className="muted small likely-used">{likelyUsed(data, units)}</p>
+        </>
+      )}
+      {state === "pending" && <p className="muted small likely-pending">{likelyNeeded(data)}</p>}
+      {keep && (
+        <div className="notice-row likely-keep">
+          <span className="small">{keep}</span>
+          <Button variant="ghost" disabled={busy} onClick={() => void change({ keep: true })}>Keep it</Button>
+        </div>
+      )}
+      {!readOnly && (state === "shown" || state === "offered") && (
+        <Toggle label="Show likely body temperature" help={state === "offered" ? LIKELY_OFFER : undefined} checked={data.show} disabled={busy} onChange={(show) => void change({ show })} />
+      )}
+      {!readOnly && data.keptFrom && (
+        <button type="button" className="link-btn" disabled={busy} onClick={() => void change({ keep: false })}>Start over for this ring</button>
+      )}
+    </section>
+  );
+}
+
 function ChartCard({ title, children, note }: { title?: string; children: ReactNode; note?: ReactNode }) {
   return (
     <section className="panel-card body-card detail-chart" aria-label={title ?? "Chart"}>
@@ -283,6 +347,7 @@ function ValueRow({ title, sub, value }: { title: string; sub?: string | null; v
 
 function DayView({ detail, device, version }: { detail: Detail; device?: string; version: number }) {
   const units = useUnits();
+  const likely = useContext(Likely);
   const zone = useSession((s) => s.profile?.timezone) || undefined;
   const load = useLoad(async (): Promise<RecentReadings | null> => {
     try {
@@ -361,10 +426,24 @@ function DayView({ detail, device, version }: { detail: Detail; device?: string;
   const headline = steps
     ? <Headline label="In the last 24 hours" value={shownKind.text(total)} />
     : shown.latest && <Headline label="Latest" value={shownKind.text(shown.latest.value)} when={`at ${time(shown.latest.at)}`} />;
+  // Likely body temperature, where it's on: dashed, labelled as the estimate it is.
+  const estimate = likely && likelyState(likely.data, false) === "shown" && likely.data!.points.length > 1 ? likely.data!.points : null;
+  const skinKind = k.SKIN_TEMPERATURE;
   const chart = (
     <ChartCard title={shownKind.name}>
-      {draw(shownMetric, 240, others.length > 0 && shownMetric === main ? shownKind.name : undefined)}
+      {draw(shownMetric, 240, (others.length > 0 && shownMetric === main) || estimate ? shownKind.name : undefined)}
       {shownMetric === main && others.map((m) => draw(m, 160, k[m].name))}
+      {estimate && (
+        <div className="recent-reading">
+          <h3 className="recent-subhead">{LIKELY_NAME} (an estimate)</h3>
+          <TimeChart axis={axis} kind="line" dashed color="var(--c2)" height={160} yMin={skinKind.yMin} yMax={skinKind.yMax}
+            points={estimate.map((p) => ({ at: p.at, value: skinKind.drawn!.convert(p.value) }))}
+            formatY={skinKind.drawn!.text} formatTick={skinKind.tick}
+            label={`An estimate from your ring. ${readingsSummary(LIKELY_NAME, {
+              points: estimate, min: Math.min(...estimate.map((p) => p.value)), max: Math.max(...estimate.map((p) => p.value)), latest: estimate[estimate.length - 1],
+            }, skinKind.text, time)}`} />
+        </div>
+      )}
     </ChartCard>
   );
   const busiest = steps ? hours.reduce<(typeof hours)[number] | null>((b, h) => (!b || h.value > b.value ? h : b), null) : null;
