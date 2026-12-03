@@ -279,6 +279,11 @@ class IllnessTest {
         assertEquals(listOf("you're 65 or over"), help.earlyReasons)
         listOf(" mg", "take ", "Tamiflu", "oseltamivir", "Paxlovid").forEach { assertFalse(text, text.contains(it, ignoreCase = true)) }
 
+        // Past the 2 days for flu, no date in the past: it can still help later.
+        val day4 = input(checks, risk = listOf("you're 65 or over"), now = day(4))
+        val later = IllnessRules.help(day4, IllnessRules.picture(day4)).earlyCall!!
+        assertTrue(later, later.contains("can still help later") && !later.contains("Thu 3 Dec"))
+
         // After the first week, no early call.
         val late = input(checks, risk = listOf("you're 65 or over"), now = day(9))
         assertNull(IllnessRules.help(late, IllnessRules.picture(late)).earlyCall)

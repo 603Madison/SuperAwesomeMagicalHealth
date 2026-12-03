@@ -145,7 +145,7 @@ function useSections(view: IllnessView | null, past: IllnessPast[], readOnly: bo
         <div className="stats">
           <Stat label="Most like" value={p.mostLike ? ILLNESS_LIKE[p.mostLike].label : "Too early to say"} sub={p.tested ? "From your test" : p.alsoPossible.length ? `${p.alsoPossible.map((l) => ILLNESS_LIKE[l].label).join(" or ")} also possible` : undefined} />
           <Stat label="Trend" value={TREND_WORDS[c.trend]} sub={c.trend === "UNKNOWN" ? c.trendText : undefined} />
-          {c.feverDays > 0 && <Stat label="Days with a fever" value={c.feverDays} sub={c.lastFeverAt ? `Last ${dayLabel(isoDate(new Date(c.lastFeverAt))).toLowerCase()}` : undefined} />}
+          {c.feverDays > 0 && <Stat label="Days with a fever" value={c.feverDays} sub={c.lastFeverAt ? `The last: ${dayLabel(isoDate(new Date(c.lastFeverAt))).toLowerCase()}` : undefined} />}
         </div>
         <p className="illness-stage">{c.stage}</p>
         {c.betterBy && <p>{c.betterBy}</p>}

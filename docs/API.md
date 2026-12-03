@@ -367,6 +367,7 @@ a date for a day's entry like the cycle or the check-in; none for a meal, which 
 | `CHECK_IN` | The day's check-in (`MIND` when that's on, otherwise no module), and Autism & ADHD check-ins (`NEURO`) |
 | `ENERGY`, `OVERLOAD`, `FOCUS`, `ROUTINE` | The energy budget, times things got too much, focus, routines done (`NEURO`; the energy budget under `MIND` with Mind's energy budget and without Autism & ADHD) |
 | `SYMPTOM` | Symptoms and migraines (`SYMPTOMS`) |
+| `ILLNESS` | Feeling ill: "Started feeling ill", each day's "Feeling ill: day N" with its check-ins, tests, and "Feeling better" (`SYMPTOMS`, with `Fields.SYMPTOMS_ILLNESS`); `page` `ILLNESS`, `ref` the episode's id |
 | `BLOOD_PRESSURE`, `GLUCOSE` | Each reading; a sensor's day as one item, with its time in range (`VITALS`) |
 | `HABIT` | Habits done that day, by hand or by what's recorded (`HABITS`) |
 | `APPOINTMENT` | The day's appointments, later ones too (`APPOINTMENTS`) |
@@ -392,6 +393,7 @@ means something.
 | `FOOD_TODAY` | Food so far against the day's target (30) | Add: `food.add` (`meal`, the meal it is now, and `date`) |
 | `ENERGY_TODAY` | The energy budget: what's left, or a nudge to set it (65 when running low, else 25 or 20) | Add: `energy.add` (`date`) |
 | `CLAIM_DENIED` | A claim the insurer newly denied (`Claim.deniedSeenAt` in the last 30 days), until it's opened (`GET /api/claims/{id}`), marked seen or put away: "A claim was denied", detail "{provider}, {Nov 3}" (the year added when it isn't this one). `id` `claim:<claimId>`, `page` `CLAIMS`, no module (50) | Open: `claim.open` (`claimId`) |
+| `ILLNESS_CHECK_IN` | Feeling ill: "How are you feeling today?" while an episode is open and there's no check-in today, its line as the detail (60; 72 once it's worth a call to a doctor). After today's check-in, "Worth a call to your doctor" while that holds (72, no action); "Time for another COVID test" 48 hours after a negative home test, for a day (58, no action). `page` `ILLNESS`, `module` `SYMPTOMS` | Check in: `illness.checkin` (`episodeId`) |
 | `WIND_DOWN` | "Wind down", from 30 minutes before the person's wind-down time (`MeditationSettings.time`) to 3 hours after, with the reminder on or after meditating in the last week; gone once one's begun tonight. `id` `meditation:wind-down:<evening's date>`, `page` `MEDITATION`, no module (30) | Start: `meditation.open` (`meditationId`: the one used last, else `wind-down-10`) |
 
 Without numbers about food (`FieldLayout.foodNumbers` false: eating disorder recovery), meals have
@@ -910,6 +912,61 @@ when the admin allows it (`weather`). It keeps only about a week, so the server 
 `GET /api/places/zip/03820` gives a US ZIP code's `Place` (404 if unknown), from the Census
 Bureau's ZCTA centres kept with the server: nothing is sent anywhere.
 
+### Feeling ill: a cold, flu or COVID
+
+Part of Symptoms (`SYMPTOMS`), shown with `Fields.SYMPTOMS_ILLNESS` (`symptoms.illness`, on by
+default). An episode runs from when symptoms began to "I feel better", with check-ins, home tests
+and what helped; all of it is sealed like the other symptoms (`EntryKind.ILLNESS`,
+`ILLNESS_CHECKIN` in `entries`, through the person's own key where they have one). Starting one
+turns Symptoms on. Only one is open at a time.
+
+| | |
+|---|---|
+| `GET /api/illness` | `IllnessOverview`: `open` (the episode going on, as an `IllnessView`) and `past` (`IllnessPast`, newest first, three years) |
+| `POST /api/illness` | `IllnessStart` `{onset, onsetKind?, exposure, checkIn?, note?}` → `IllnessView` (400 while one is open) |
+| `GET /api/illness/{id}` · `PUT` · `DELETE` | `IllnessView` · `IllnessEpisode` (change the onset, how it began, exposure, the end; tests are kept) · deletes it with its check-ins |
+| `POST /api/illness/{id}/end` | `IllnessEnd` `{at?}` → `IllnessView`: "I feel better" (now, or `at`) |
+| `POST /api/illness/{id}/checkins` · `PUT /{checkIn}` · `DELETE /{checkIn}` | `IllnessCheckIn`: `symptoms` (an `IllnessSymptom` name to 1 a little, 2 quite bad, 3 very bad), `other`, `feeling` (1 very unwell to 5 well), `temperatureC`, `helps`, `note` |
+| `POST /api/illness/{id}/tests` · `DELETE /{test}` | `IllnessTest` `{at, kind: COVID_HOME/COVID_PCR/FLU, result: POSITIVE/NEGATIVE}` → `IllnessView` |
+
+`IllnessView` is worked out each time by `insights/Illness.kt` (`IllnessRules`, pure), from the
+check-ins, the tests, how it began and who the person was around, and what devices measured:
+
+- `picture` (`IllnessPicture`): which of a cold, flu or COVID it looks most like (`mostLike`, null
+  while there's too little to go on), what's `alsoPossible`, and plain `reasons` for and against.
+  Never a percentage and never "you have". A positive test settles it (`tested`); a negative PCR, or
+  two negative home tests at least 40 hours apart, makes COVID unlikely; one negative home test
+  doesn't, and `testAdvice` says to test again 48 hours later. Flu and COVID are always each
+  other's "also possible" unless a test says otherwise, and `onlyATest` is always said.
+- `course` (`IllnessCourse`): the day (day 1 is the day it began), the stage in the usual course,
+  the `trend` from the check-ins (easing, about the same, getting worse, or worse again after getting
+  better), when most people feel better (`betterBy`, with dates), what often comes next, the days
+  with a fever, and being around others (24 hours without a fever and feeling better, then 5 days
+  of extra care). `callDoctor` is a gentle nudge when it's worse again after getting better, a fever
+  has lasted 4 days or more, a cough 3 weeks, it's running longer than usual, or flu isn't easing
+  after a week.
+- `help` (`IllnessHelp`): always shown. The emergency signs ("Call your local emergency number now
+  if you have:") and when to call a doctor today. `earlyCall`, for the owner only, when they may be
+  at higher risk (65 or over, pregnant or a recent birth, or a long-term condition the CDC and NHS
+  name) and it's day 7 or earlier: call a doctor early, as treatment for flu works best within 2
+  days and for COVID has to start within 5 to 7. It never names a medicine or a dose.
+- `days` and `signs`: each day's highest temperature (a thermometer's, with `VITALS`, and any typed
+  in), resting heart rate, HRV, breathing and skin temperature (with `SLEEP`), and how unwell the
+  check-ins said (`load`), against the person's `usual` from the weeks before. `medicines`: as-needed
+  medicines logged in Medications while it lasted (with `MEDICATIONS`).
+- `line`: "Feeling ill · day 3 · most like a cold · easing", for Care and Today.
+
+The sources, with the dates they were checked, are in `insights/Illness.kt`: the CDC's pages on
+flu and COVID, colds, testing, treatment and being around others, and the NHS's on colds, flu and
+COVID. The episode also adds itself to Today's timeline and Right now (above), the digest, reports
+(Symptoms), CSV export (`illness.csv`, `illness-checkins.csv`), questions for appointments, and a
+reminder 48 hours after a negative COVID home test (webhook event `illness.retest`, "Time for
+another test"; private title "A reminder"). The + offers it as the quick action `ILL`, and health
+alerts on getting ill or a fever offer to start one.
+
+`IllnessRules.facts` gives the episode as numbers and facts only (`IllnessFacts`), for the
+assistant to explain one day; nothing sends it anywhere yet.
+
 ### Stress and resilience
 
 `DaySummary.stressDay` and `DaySummary.resilience`; `TrendDay.stressedMinutes` and
@@ -1345,7 +1402,7 @@ shared features (and to those the owner has on): `/api/day`, `/api/trends` and `
 `/api/profile` gives only units, time zone, goals and the features shared, and each feature's own
 endpoints need it shared (`/api/series` and `/api/measurements` by their `metric`; photos only with
 `PHOTOS`). `/api/fields` gives only the shared features' fields, without the conditions behind them;
-`/api/conditions` is never shared, nor are `/api/records` and `/api/claims`. Meditation sessions and their summary need `MIND` shared
+`/api/conditions` is never shared, nor are `/api/records` and `/api/claims`. `/api/illness` needs `SYMPTOMS`; its thermometer readings need `VITALS` too, its overnight signs `SLEEP`, its medicines `MEDICATIONS`, and a viewer never sees `help.earlyCall` or why. Meditation sessions and their summary need `MIND` shared
 (`/api/meditations/settings` never). A day's `combined` keeps only the readings of shared features.
 Anything else with the header (a change, or `/api/me`, devices and their choices, settings, admin,
 reports, exports) is refused with 403. Shares go to existing accounts by username, and only for the features picked.

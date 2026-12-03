@@ -55,9 +55,9 @@ object TodayRows {
         if (viewing) "Some of their day is locked with their own key, so it isn't shown here."
         else "What's locked with your key shows here once this device is unlocked."
 
-    /** What the + sheet offers from Right now: the things to log there and then (a change, a dose, energy, voice practice). */
+    /** What the + sheet offers from Right now: the things to log there and then (a change, a dose, energy, voice practice, feeling ill). */
     fun logNow(items: List<NowItem>): List<NowItem> =
-        items.filter { it.action?.action in setOf(NowAction.CONTINENCE_CHANGE, NowAction.DOSE_TAKE, NowAction.ENERGY_ADD, NowAction.VOICE_START) }
+        items.filter { it.action?.action in setOf(NowAction.CONTINENCE_CHANGE, NowAction.DOSE_TAKE, NowAction.ENERGY_ADD, NowAction.VOICE_START, NowAction.ILLNESS_CHECK_IN) }
             .sortedByDescending { it.priority }
 
     /** What an action's button says to a screen reader: "Take Estradiol", "Log a change", "Log food". */
@@ -68,6 +68,7 @@ object TodayRows {
             NowAction.ENERGY_ADD -> if (item.module == Module.NEURO) "Check in on your energy and focus" else "Log your energy"
             NowAction.VOICE_START -> "Start voice practice"
             NowAction.CONTINENCE_CHANGE -> "Log a change"
+            NowAction.ILLNESS_CHECK_IN -> "Check in on how you're feeling"
             else -> "${action.label} ${item.title}"
         }
     }
@@ -105,6 +106,8 @@ object TodayRows {
             NowAction.SECURITY_OPEN -> if (item.id == KEY_LOCKED) com.health.app.ui.security.OwnKeyWords.ROUTE else com.health.app.ui.security.SecurityText.ROUTE
             // A new device asking for the person's own key: Your own key, to approve it or say "Not me".
             NowAction.KEY_APPROVE -> com.health.app.ui.security.OwnKeyWords.ROUTE
+            // Feeling ill: today's check-in, on its page.
+            NowAction.ILLNESS_CHECK_IN -> com.health.app.ui.tracking.IllnessText.CHECK_IN_ROUTE
             else -> item.page?.let { InsightLinks.target(it, modules).route }
         }
     }

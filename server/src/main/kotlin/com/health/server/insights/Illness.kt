@@ -424,10 +424,14 @@ object IllnessRules {
         val early = if (i.risk.isNotEmpty() && !i.ended && day <= 7) {
             val flu = onset.plusDays(2)
             val covid = onset.plusDays(5)
+            // Once the 2 days have gone by, no date in the past: the CDC says flu treatment can still help someone at higher risk later.
+            val fluWindow = if (flu.isBefore(dateOf(i.now, i.zone))) "within 2 days of the first symptoms, and can still help later"
+            else "within 2 days of the first symptoms (by ${short(flu)})"
             val treatable = when (picture.mostLike.takeIf { picture.tested }) {
                 IllnessLike.COVID -> "COVID treatment has to start within 5 to 7 days of the first symptoms (by about ${short(covid)})"
-                IllnessLike.FLU -> "flu treatment works best started within 2 days of the first symptoms (by ${short(flu)}), and can still help later"
-                else -> "for flu, treatment works best started within 2 days of the first symptoms (by ${short(flu)}); for COVID, it has to start within 5 to 7 days (by about ${short(covid)})"
+                IllnessLike.FLU -> if (flu.isBefore(dateOf(i.now, i.zone))) "flu treatment works best started $fluWindow"
+                else "flu treatment works best started $fluWindow, and can still help later"
+                else -> "for flu, treatment works best started $fluWindow; for COVID, it has to start within 5 to 7 days (by about ${short(covid)})"
             }
             "You may be more likely to get very ill with flu or COVID, so call your doctor early, even if you feel all right: $treatable. Your doctor can say whether a treatment is right for you."
         } else null

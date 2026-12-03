@@ -112,11 +112,14 @@ enum class CareArea(val module: Module?, val route: String) {
 
 /** What the tab loads, each on its own, so one that fails or is slow never holds up the rest. */
 enum class CarePart {
-    DAY, MEDS, LABS, HORMONES, WEARING, CONTINENCE, SUPPLIES, APPOINTMENTS, MEALS, PLAN, TRANSITION, VOICE, PHOTOS, ROUTINES, MEDITATION, CLAIMS;
+    DAY, MEDS, LABS, HORMONES, WEARING, CONTINENCE, SUPPLIES, APPOINTMENTS, MEALS, PLAN, TRANSITION, VOICE, PHOTOS, ROUTINES, MEDITATION, CLAIMS,
+
+    /** Feeling ill (a cold, flu or COVID), for Symptoms' card while one's going on. */
+    ILLNESS;
 
     companion object {
-        /** Extras whose failing is said on their own pages, not here (tonight's Mealie plan). */
-        val QUIET = setOf(PLAN)
+        /** Extras whose failing is said on their own pages, not here (tonight's Mealie plan, an illness going on). */
+        val QUIET = setOf(PLAN, ILLNESS)
     }
 }
 
@@ -143,6 +146,8 @@ data class CareData(
     val meditation: MeditationSummary? = null,
     /** This year's insurance claims (the person's own; never while viewing a share). */
     val claims: com.health.api.ClaimsSummary? = null,
+    /** Feeling ill: the one going on (if any), with Symptoms and its field on. */
+    val illness: com.health.api.IllnessOverview? = null,
 )
 
 /**
@@ -240,6 +245,10 @@ object CareParts {
             CareArea.NEURO -> addAll(listOf(CarePart.DAY, CarePart.ROUTINES))
             CareArea.MEDITATION -> add(CarePart.MEDITATION)
             CareArea.CLAIMS -> add(CarePart.CLAIMS)
+            CareArea.SYMPTOMS -> {
+                add(CarePart.DAY)
+                if (Fields.SYMPTOMS_ILLNESS in ctx.fields) add(CarePart.ILLNESS)
+            }
             else -> add(CarePart.DAY)
         }
     }
@@ -290,7 +299,7 @@ object CareCards {
             CareArea.MIND -> mind(data, ctx)
             CareArea.CYCLE -> cycle(data, ctx)
             CareArea.VITALS -> vitals(data, ctx)
-            CareArea.SYMPTOMS -> symptoms(data)
+            CareArea.SYMPTOMS -> symptoms(data, ctx)
             CareArea.HABITS -> habits(data, ctx)
             CareArea.MEDITATION -> meditation(data, ctx)
             CareArea.CLAIMS -> claims(data, ctx)
@@ -531,12 +540,25 @@ object CareCards {
         return CareCard(CareArea.VITALS, lines = listOf(parts.joinToString(" · ").replaceFirstChar(Char::uppercase).ifEmpty { "No readings yet" }))
     }
 
-    private fun symptoms(data: CareData): CareCard {
-        val d = data.day ?: return CareCard(CareArea.SYMPTOMS)
+    private fun symptoms(data: CareData, ctx: CareContext): CareCard {
+        // Feeling ill, while it's going on: where it is, and today's check-in until it's done.
+        val ill = data.illness?.open?.takeIf { it.episode.end == null && Fields.SYMPTOMS_ILLNESS in ctx.fields }?.let { v ->
+            val (title, detail) = com.health.app.ui.tracking.IllnessText.careLine(v)
+            val checkIn = !v.checkedInToday
+            // Viewing a share: nothing to do from the card (its header opens Symptoms).
+            CareNow(
+                title, detail,
+                if (ctx.readOnly) null else CareAction(
+                    CareActionKind.START, if (checkIn) "Check in" else "Open", if (checkIn) "Check in: ${v.line}" else "Open: ${v.line}",
+                    route = if (checkIn) com.health.app.ui.tracking.IllnessText.CHECK_IN_ROUTE else com.health.app.ui.tracking.IllnessText.ROUTE,
+                ),
+            )
+        }
+        val d = data.day ?: return CareCard(CareArea.SYMPTOMS, now = ill)
         val s = d.modules.symptoms
         val names = (s?.entries.orEmpty().map { it.symptom } + s?.migraines.orEmpty().map { "migraine" }).map { it.lowercase() }.distinct()
         val line = if (names.isEmpty()) "Nothing logged today" else (listOf(names.joinToString(", ")) + listOfNotNull(s?.worst?.let { "worst $it of 10" })).joinToString(" · ")
-        return CareCard(CareArea.SYMPTOMS, lines = listOf(line.replaceFirstChar(Char::uppercase)))
+        return CareCard(CareArea.SYMPTOMS, now = ill, lines = listOf(line.replaceFirstChar(Char::uppercase)))
     }
 
     private fun habits(data: CareData, ctx: CareContext): CareCard {
