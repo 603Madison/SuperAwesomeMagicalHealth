@@ -510,6 +510,22 @@ object ColmiTemperature {
      * each in tenths of a degree above 20 °C (0 for none). The days run up to today. A reply cut
      * short gives the readings that arrived.
      */
+    /**
+     * Whether a reply holds today (a day 0 days ago). A ring sends each day it holds as a reply of
+     * its own, oldest first, so until one does, more are coming.
+     */
+    fun reachesToday(reply: ByteArray): Boolean {
+        val body = bigDataBody(reply, ColmiProtocol.BIG_DATA_TEMPERATURE) ?: return false
+        var i = body.first
+        while (i <= body.last) {
+            val daysAgo = reply[i].toInt() and 0xFF
+            if (daysAgo == 0) return true
+            if (daysAgo > MAX_DAYS_AGO) return false
+            i += DAY_BYTES
+        }
+        return false
+    }
+
     fun parse(reply: ByteArray, today: LocalDate): List<TemperatureReading> {
         val body = bigDataBody(reply, ColmiProtocol.BIG_DATA_TEMPERATURE) ?: return emptyList()
         if (ColmiProtocol.uint16(reply, 2) < DAY_BYTES) return emptyList()

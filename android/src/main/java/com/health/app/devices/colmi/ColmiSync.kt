@@ -125,8 +125,9 @@ class ColmiSync(
         if (temperature && (!temperatureRefused || ColmiProtocol.measuresTemperature(ring.name))) {
             extras.read(RingReading.SKIN_TEMPERATURE) {
                 val reply = client.temperature()
-                reply.value?.let {
-                    val read = ColmiMapping.skinTemperature(ColmiTemperature.parse(it, today), zone, now)
+                reply.value?.let { replies ->
+                    val held = replies.flatMap { ColmiTemperature.parse(it, today) }.distinctBy { it.time }
+                    val read = ColmiMapping.skinTemperature(held, zone, now)
                     temperatureReadings = read.isNotEmpty()
                     samples += read.filter { s -> s.start >= fromMs }
                 }

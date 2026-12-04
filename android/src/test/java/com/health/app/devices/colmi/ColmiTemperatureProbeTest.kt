@@ -31,7 +31,7 @@ class ColmiTemperatureProbeTest {
     private val r02 = PairedRing("C4:7A:12:9E:33:01", "COLMI R02_C301", firmware = "RT12COL_1.00.00_260520")
 
     /** How a pretend ring takes being asked about skin temperature. */
-    enum class Temperature { KEEPS, REFUSES, SILENT, DROPS }
+    enum class Temperature { KEEPS, KEEPS_BY_DAY, REFUSES, SILENT, DROPS }
 
     /**
      * A ring that answers the clock, battery, settings, heart rate (a few readings each day),
@@ -74,6 +74,11 @@ class ColmiTemperatureProbeTest {
                             listOf(1, 0x1E) + List(48) { if (it == 47) 142 else 0 } +
                                 listOf(0, 0x1E) + List(48) { mapOf(2 to 150, 3 to 152, 20 to 161)[it] ?: 0 },
                         )
+                        // As an R02 does once it holds more than one day: yesterday, then today, each a reply of its own.
+                        Temperature.KEEPS_BY_DAY -> {
+                            bigData(0x25, listOf(1, 0x1E) + List(48) { if (it == 47) 142 else 0 })
+                            bigData(0x25, listOf(0, 0x1E) + List(48) { mapOf(2 to 150, 3 to 152, 20 to 161)[it] ?: 0 })
+                        }
                         Temperature.DROPS -> throw BleException("The ring disconnected")
                         else -> Unit
                     }
@@ -122,6 +127,14 @@ class ColmiTemperatureProbeTest {
         // A later day with none to give doesn't undo it.
         val later = sync(FakeRing(Temperature.SILENT), result.readings, since = now, at = now + 3 * day)
         assertEquals(true, later.readings.temperature)
+    }
+
+    @Test
+    fun `a ring that sends each day as its own reply gives today too, not only yesterday`() = runTest {
+        val result = sync(FakeRing(Temperature.KEEPS_BY_DAY))
+        assertEquals(listOf(34.2, 35.0, 35.2, 36.1), result.of(Metric.SKIN_TEMPERATURE).map { it.value })
+        assertEquals(true, result.readings.temperature)
+        assertTrue(result.problems.isEmpty())
     }
 
     @Test

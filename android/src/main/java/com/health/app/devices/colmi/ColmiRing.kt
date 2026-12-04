@@ -134,8 +134,13 @@ class ColmiRing(private val gatt: RingLink) {
     /** The blood oxygen the ring holds (the last week or so), as one reply. */
     suspend fun spo2(): Reply<ByteArray> = bigData(ColmiProtocol.BIG_DATA_SPO2, ColmiProtocol.spo2Request())
 
-    /** The skin temperature the ring holds, as one reply (only some rings keep it: RingReadingsState.asksTemperature). */
-    suspend fun temperature(): Reply<ByteArray> = bigData(ColmiProtocol.BIG_DATA_TEMPERATURE, ColmiProtocol.temperatureRequest())
+    /**
+     * The skin temperature the ring holds (only some rings keep it: RingReadingsState.asksTemperature).
+     * A ring holding more than one day sends each as a reply of its own, oldest first (an R02 sends
+     * yesterday, then today), so replies are taken until one reaches today, or no more come.
+     */
+    suspend fun temperature(): Reply<List<ByteArray>> =
+        bigDataReplies(ColmiProtocol.BIG_DATA_TEMPERATURE, ColmiProtocol.temperatureRequest()) { ColmiTemperature.reachesToday(it) }
 
     /** Sends a big-data [request] and puts the [type] reply together from its notifications. */
     private suspend fun bigData(type: Int, request: ByteArray, firstReplyMs: Long = FIRST_REPLY_MS, timeoutMs: Long = 15_000): Reply<ByteArray> {
@@ -158,6 +163,51 @@ class ColmiRing(private val gatt: RingLink) {
         return when {
             whole != null -> Reply(Answer.COMPLETE, whole)
             assembler.started -> Reply(Answer.PARTIAL, null)
+            else -> Reply(Answer.SILENT, null)
+        }
+    }
+
+    /**
+     * Sends a big-data [request] and puts together each [type] reply that follows, until one is
+     * [last], none more starts within [moreMs] of the one before, or [timeoutMs] passes. The whole
+     * replies that came are kept.
+     */
+    private suspend fun bigDataReplies(
+        type: Int,
+        request: ByteArray,
+        firstReplyMs: Long = FIRST_REPLY_MS,
+        moreMs: Long = MORE_REPLIES_MS,
+        timeoutMs: Long = 20_000,
+        last: (ByteArray) -> Boolean,
+    ): Reply<List<ByteArray>> {
+        if (!hasBigData) return Reply(Answer.SILENT, null)
+        drain(gatt.notifications)
+        val replies = ArrayList<ByteArray>()
+        var assembler = BigDataAssembler(type)
+        var heard = false
+        gatt.write(ColmiProtocol.BIG_SERVICE, ColmiProtocol.BIG_WRITE, request)
+        withTimeoutOrNull(timeoutMs) {
+            var waitingSince = System.currentTimeMillis()
+            while (true) {
+                val wait = if (replies.isEmpty()) firstReplyMs else moreMs
+                val left = if (assembler.started) Long.MAX_VALUE else wait - (System.currentTimeMillis() - waitingSince)
+                if (left <= 0) break
+                // Null when the time's up, or the ring went away (the channel closes).
+                val n = withTimeoutOrNull(left) { gatt.notifications.receiveCatching().getOrNull() } ?: break
+                if (n.characteristic != ColmiProtocol.BIG_NOTIFY) continue
+                val whole = assembler.feed(n.value)
+                if (assembler.started) heard = true
+                if (whole != null) {
+                    replies += whole
+                    if (last(whole)) break
+                    assembler = BigDataAssembler(type)
+                    waitingSince = System.currentTimeMillis()
+                }
+            }
+        }
+        return when {
+            replies.isNotEmpty() -> Reply(Answer.COMPLETE, replies)
+            heard -> Reply(Answer.PARTIAL, null)
             else -> Reply(Answer.SILENT, null)
         }
     }
@@ -209,5 +259,8 @@ class ColmiRing(private val gatt: RingLink) {
     private companion object {
         /** How long a ring has to start answering a reading it may not have. */
         const val FIRST_REPLY_MS = 5_000L
+
+        /** How long to wait for a ring's next reply to the same request, once one has come whole. */
+        const val MORE_REPLIES_MS = 2_000L
     }
 }

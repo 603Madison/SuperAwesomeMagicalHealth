@@ -279,6 +279,14 @@ class ColmiReadingsTest {
     }
 
     @Test
+    fun `a temperature reply says whether it reaches today`() {
+        assertTrue(ColmiTemperature.reachesToday(bigData(0x25, temperatureDay(0, mapOf(0 to 150)))))
+        assertTrue(ColmiTemperature.reachesToday(bigData(0x25, temperatureDay(1, emptyMap()) + temperatureDay(0, emptyMap()))))
+        assertFalse(ColmiTemperature.reachesToday(bigData(0x25, temperatureDay(1, mapOf(47 to 140)))))
+        assertFalse(ColmiTemperature.reachesToday(bigData(0x2A, temperatureDay(0, emptyMap()))))
+    }
+
+    @Test
     fun `a malformed temperature reply gives nothing`() {
         // Shorter than a day (Gadgetbridge doesn't read those), another type, and a garbled day.
         assertTrue(ColmiTemperature.parse(bigData(0x25, listOf(0, 0x1E, 150, 150)), today).isEmpty())
