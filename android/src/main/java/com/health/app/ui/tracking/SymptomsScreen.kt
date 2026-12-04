@@ -204,6 +204,7 @@ fun SymptomsRoute(onOpen: (String) -> Unit = {}) {
             retry = { vm.load() }, save = { vm.save(it) }, delete = { vm.delete(it) }, saveMigraine = { vm.saveMigraine(it) },
             deleteMigraine = { vm.deleteMigraine(it) }, findZip = vm::findZip, setPlace = { vm.setPlace(it) }, open = onOpen,
         ),
+        illness = com.health.app.ui.components.showsField(com.health.api.Fields.SYMPTOMS_ILLNESS),
     )
 }
 
@@ -229,13 +230,18 @@ fun symptomsSections(readOnly: Boolean = false, illness: Boolean = true): List<A
 private const val QUICK_SYMPTOMS = 6
 
 @Composable
-fun SymptomsScreen(state: SymptomsState, zone: ZoneId, actions: SymptomsActions, now: Long = System.currentTimeMillis()) {
+fun SymptomsScreen(
+    state: SymptomsState,
+    zone: ZoneId,
+    actions: SymptomsActions,
+    now: Long = System.currentTimeMillis(),
+    illness: Boolean = true,
+) {
     var logging by remember { mutableStateOf<SymptomEntry?>(null) }
     var migraine by remember { mutableStateOf<Migraine?>(null) }
     var choosingPlace by remember { mutableStateOf(false) }
     val readOnly = com.health.app.ui.care.LocalReadOnly.current
-    val illnessShown = com.health.app.ui.components.showsField(com.health.api.Fields.SYMPTOMS_ILLNESS)
-    val sections = symptomsSections(readOnly, illnessShown)
+    val sections = symptomsSections(readOnly, illness)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenTitle("Symptoms & pain", "What you feel, and what goes with it") {
             ArrangeAction(FeatureScreens.SYMPTOMS, "Symptoms & pain", sections)
