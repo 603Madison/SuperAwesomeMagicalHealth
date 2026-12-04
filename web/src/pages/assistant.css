@@ -15,3 +15,26 @@
 @media (max-width: 760px) {
   .chat-input { bottom: calc(62px + env(safe-area-inset-bottom)); }
 }
+/* A self-hosted model: calmer than a company's cloud. */
+.ai-banner.is-local { background: color-mix(in srgb, var(--ok) 14%, var(--card)); }
+.provider-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+.provider-choice button { text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--outline) 40%, transparent); background: var(--card); color: inherit; font: inherit; cursor: pointer; }
+.provider-choice button.is-on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+.provider-choice small { display: block; color: var(--muted); margin-top: 4px; }
+/* Body › What your assistant noticed. */
+.noticed-list { display: grid; gap: 12px; margin: 14px 0; }
+.noticed-card { padding: 16px; }
+.noticed-card h3 { margin: 6px 0; }
+.noticed-card .button-row { margin-top: 8px; align-items: center; }
+.noticed-card.is-away { opacity: 0.7; }
+.noticed-card.is-data { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.noticed-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.noticed-card .feedback { display: inline-flex; gap: 4px; margin-left: auto; }
+.noticed-card .icon-btn.is-on { color: var(--primary); }
+.model-tier { margin: 8px 0; }
+.model-tier summary { cursor: pointer; }
+.model-tier li { margin: 8px 0; }
+.model-test { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--primary) 8%, var(--card)); }
+.model-test .ok { color: var(--ok); }
+.model-test .bad { color: var(--danger); }
+.model-test svg { vertical-align: -2px; }

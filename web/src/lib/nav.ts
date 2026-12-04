@@ -37,6 +37,7 @@ export const NAMES = {
   weight: "Weight",
   meditation: "Meditation",
   claims: "Claims",
+  noticed: "What your assistant noticed",
   security: "Security",
   about: "About",
 } as const;

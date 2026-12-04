@@ -129,7 +129,7 @@ fun YouRoute(open: (String) -> Unit) {
             devices = if (own) YouText.devices(devices) else emptyList(),
             strap = strap.takeIf { own },
             recordingSince = recording?.since,
-            assistant = own && ai?.available == true,
+            assistant = own && (ai?.available == true || ai?.ownModelsAllowed == true),
             privacy = privacy?.let(WhereDataGoes::youLine),
             week = week,
             records = if (own) RecordsLogic.youLine(records, System.currentTimeMillis(), c.zone()) else null,

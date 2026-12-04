@@ -258,6 +258,8 @@ class Services(
             resets,
             // Sign-ins waiting for the person's own key (never shared).
             keys,
+            // What the assistant noticed and the app's data checks: the person's own Today only (never shared).
+            ai.insights,
         )
     }
 

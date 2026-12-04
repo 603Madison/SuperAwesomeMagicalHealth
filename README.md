@@ -753,27 +753,60 @@ Settings given here win at every start; the rest are on the Admin page.
 
 ## The AI assistant (optional, off unless turned on)
 
-An admin can add an Anthropic API key so people can ask questions about their data in the apps
-("How have my nights been since I started the new medication?", "Am I leaking less?"). **It's
-off until the admin turns it on, and then each person decides for themselves.** Before anyone uses
-it, it says plainly what that means:
+An admin can plug in a model so people can ask questions about their data in the apps ("How have
+my nights been since I started the new medication?", "Am I leaking less?") and, if they want,
+have it look over their data every few hours and point out what it notices. **It's off until the
+admin turns it on, and then each person decides for themselves.**
 
-- What the assistant looks at to answer is **sent to Anthropic**, a company outside your server,
-  and handled under its [commercial terms](https://www.anthropic.com/legal/commercial-terms) and
-  [privacy policy](https://www.anthropic.com/legal/privacy).
+**Where the model runs** is the admin's choice in Admin › AI assistant, and the apps say it
+plainly to everyone:
+
+- **Self-hosted** (the first choice): a model you run yourself, on this machine or your home
+  network: [Ollama](https://ollama.com), Open WebUI, LM Studio, llama.cpp's server or vLLM, or
+  anything else that speaks OpenAI's chat API. What the assistant looks at goes from your server
+  to that machine and **to no company's cloud**.
+- **Anthropic** or **OpenAI**: a company's cloud. What the assistant looks at is **sent to that
+  company**, a company outside your server, and handled under its commercial terms and privacy
+  policy ([Anthropic's terms](https://www.anthropic.com/legal/commercial-terms) and
+  [privacy policy](https://www.anthropic.com/legal/privacy); [OpenAI's
+  terms](https://openai.com/policies/business-terms/) and [privacy
+  policy](https://openai.com/policies/privacy-policy/)). The admin has to acknowledge that for
+  each company before it's used, and each person reads it again before turning it on.
+- Where the admin allows it, a person can **bring their own model** (You › Assistant › Your own
+  model): their questions and notes then go only to that address.
+
+Which open model? Admin › AI assistant and Your own model list suggestions by how much memory the
+machine has, and a **model test** runs a made-up month (never anyone's data) through the model to
+see whether it answers in the shape asked, quotes only real numbers and is quick enough. As of
+December 2026: about 8 GB, `qwen3.5:4b` or `gemma4:e2b`; 12–16 GB, `qwen3.5:9b` (our first
+choice) or `gemma4:12b`; 16–24 GB, `gpt-oss:20b` or `gemma4:26b`; 32 GB and up, `qwen3.6:27b` or
+`gemma4:31b`.
+
 - **You choose the features it may look at.** Private ones (mind, cycle, bladder and bowel,
   medications…) are never ticked for you and need a separate OK. It **never sees your progress
-  photos**.
-- **Food photo estimates**: with Food allowed, **Snap a photo** when adding food sends that one
-  photo (shrunk, without its location or camera details) to Anthropic to estimate what's on the
-  plate and roughly how much. You check and change everything before it's logged, it can use your
-  own foods where the names match, and the photo isn't kept on your server. A photo goes only when
-  you take one. It estimates fibre, sugar, saturated fat and sodium too, but not vitamins or
-  minerals, which a photo can't tell. In eating-disorder recovery it shows foods and portions
-  without numbers.
+  photos**, medical records or insurance claims.
+- **What your assistant noticed** (Body): turn it on, and every few hours, when something
+  changed, the assistant reads a short summary of the features you allowed (numbers only, never
+  what you wrote) and writes up to three notes: a trend, a pattern, something worth trying or
+  something going well. Each note is checked before you see it: it may only quote numbers from
+  your own data, and it never names a condition, suggests changing a medicine or talks about
+  emergencies (health alerts do that, and always say when to get help). Each says which model
+  wrote it, and you can say whether it helped or put it away.
+- **Checks on your data** (also Body, and separate): the app itself, with no AI and nothing
+  leaving your server, looks for a device that stopped sending, a clock that's off, something
+  recorded twice or a reading that can't be right. A fix is always asked first, and nothing
+  changes on its own.
+- **Food photo estimates**: with Food allowed and a model that can see, **Snap a photo** when
+  adding food sends that one photo (shrunk, without its location or camera details) to the
+  model to estimate what's on the plate and roughly how much. You check and change everything
+  before it's logged, it can use your own foods where the names match, and the photo isn't kept
+  on your server. A photo goes only when you take one. It estimates fibre, sugar, saturated fat
+  and sodium too, but not vitamins or minerals, which a photo can't tell. In eating-disorder
+  recovery it shows foods and portions without numbers.
 - Letting it log things for you is a separate choice, and only if the admin allows it.
 - Each answer shows what it looked at, and a log keeps which features and tools it used (never
-  your words). You can stop and withdraw your choice at any time.
+  your words). You can stop and withdraw your choice at any time, and pause it in Settings ›
+  Where your data goes.
 - It can be wrong, and it isn't medical advice.
 
 If your data is very sensitive to you, leaving it off is a perfectly good choice: everything else

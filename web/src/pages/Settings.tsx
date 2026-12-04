@@ -138,7 +138,7 @@ export function Settings() {
     { id: "mealie", group: "connections", label: "Mealie", when: on.includes("NUTRITION"), node: (
       <Panel id="mealie" title="Mealie"><MealieSettings /></Panel>
     ) },
-    { id: "assistant", group: "connections", label: "AI assistant", when: !!ai?.available, node: <AssistantSettingsCard /> },
+    { id: "assistant", group: "connections", label: "AI assistant", when: !!ai?.available || !!ai?.ownModelsAllowed, node: <AssistantSettingsCard /> },
     { id: "connector", group: "connections", label: "AI connector (MCP)", node: (
       <Panel id="connector" title="AI connector (MCP)"><Connector water={water} onMade={() => setSignIns((n) => n + 1)} /></Panel>
     ) },

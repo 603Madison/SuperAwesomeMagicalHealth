@@ -4,6 +4,14 @@ import com.health.api.AiAuditEntry
 import com.health.api.AiChatReply
 import com.health.api.AiChatRequest
 import com.health.api.AiConsent
+import com.health.api.AiInsight
+import com.health.api.AiInsightAction
+import com.health.api.AiInsightSettings
+import com.health.api.AiInsights
+import com.health.api.AiModelGuide
+import com.health.api.AiModelTestResult
+import com.health.api.AiOwnModel
+import com.health.api.AiOwnModelInput
 import com.health.api.AiStatus
 import com.health.api.ApiJson
 import com.health.api.FoodPhotoEstimate
@@ -54,3 +62,46 @@ internal fun portionParts(jpeg: ByteArray, pack: ByteArray?, food: PortionFood, 
 /** How many servings of a food a photo shows, estimated by the assistant (the photos are never kept). Nothing is logged. */
 suspend fun ServerApi.portion(jpeg: ByteArray, pack: ByteArray?, food: PortionFood, note: String?): PortionEstimate =
     multipart("/api/ai/portion", portionParts(jpeg, pack, food, note), PortionEstimate.serializer(), readTimeoutSeconds = 180)
+
+// ---- A person's own self-hosted model (where the admin allows it), and the suggested models ----
+
+/** The person's own model, or null where they haven't set one up. The key is never returned. */
+suspend fun ServerApi.aiOwnModel(): AiOwnModel? = try {
+    get("${base()}/api/ai/own-model", AiOwnModel.serializer())
+} catch (e: ServerException) {
+    if (e.code == 404) null else throw e
+}
+
+suspend fun ServerApi.saveAiOwnModel(input: AiOwnModelInput): AiOwnModel =
+    send("PUT", "${base()}/api/ai/own-model", ApiJson.encodeToString(AiOwnModelInput.serializer(), input), AiOwnModel.serializer())
+
+suspend fun ServerApi.deleteAiOwnModel() = delete("/api/ai/own-model")
+
+/** Tries the person's own model on a made-up month (never their data). Can take a while. */
+suspend fun ServerApi.testAiOwnModel(): AiModelTestResult = send("POST", "${base()}/api/ai/own-model/test", "{}", AiModelTestResult.serializer(), readTimeoutSeconds = 180)
+
+suspend fun ServerApi.aiModels(): AiModelGuide = get("${base()}/api/ai/models", AiModelGuide.serializer())
+
+// ---- What your assistant noticed, and the app's own checks on the data (never through a share) ----
+
+suspend fun ServerApi.aiInsights(): AiInsights = get("${base()}/api/ai/insights", AiInsights.serializer())
+
+suspend fun ServerApi.saveAiInsightSettings(settings: AiInsightSettings): AiInsightSettings = send(
+    "PUT", "${base()}/api/ai/insights/settings", ApiJson.encodeToString(AiInsightSettings.serializer(), settings), AiInsightSettings.serializer(),
+)
+
+/** Puts one away, or says whether it helped. */
+suspend fun ServerApi.aiInsightAct(id: String, action: AiInsightAction): AiInsight = send(
+    "POST", "${base()}/api/ai/insights/${enc(id)}", ApiJson.encodeToString(AiInsightAction.serializer(), action), AiInsight.serializer(),
+)
+
+/** Everything shown has been seen: Right now moves on. */
+suspend fun ServerApi.aiInsightsSeen() = send("POST", "${base()}/api/ai/insights/seen", "{}", Unit.serializer())
+
+/** Looks again now (at most every few minutes). */
+suspend fun ServerApi.aiInsightsRun(): AiInsights = send("POST", "${base()}/api/ai/insights/run", "{}", AiInsights.serializer(), readTimeoutSeconds = 180)
+
+/** A data check's fixes: deleting a night or a workout entered by hand (a reading is [ServerApi.deleteMeasurement]). */
+suspend fun ServerApi.deleteSleepEntry(id: String) = delete("/api/sleep/${enc(id)}")
+
+suspend fun ServerApi.deleteWorkoutEntry(id: String) = delete("/api/workouts/${enc(id)}")

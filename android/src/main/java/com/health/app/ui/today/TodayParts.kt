@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -340,6 +341,7 @@ fun nowIcon(kind: NowKind): ImageVector = when (kind) {
     NowKind.WIND_DOWN -> Icons.Rounded.Bedtime
     NowKind.CLAIM_DENIED -> Icons.AutoMirrored.Rounded.ReceiptLong
     NowKind.ACCOUNT -> Icons.Rounded.Key
+    NowKind.INSIGHT -> Icons.Rounded.AutoAwesome
     NowKind.OTHER -> Icons.Rounded.Schedule
 }
 

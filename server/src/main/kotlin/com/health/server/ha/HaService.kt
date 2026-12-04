@@ -1369,6 +1369,7 @@ class HaService(private val services: Services) {
         val NOT_DAYS = setOf(
             "sessions", "key_wraps", "key_requests", "access_events", "password_resets", "record_pending", "webhook_deliveries",
             "ai_audit", "reminders_sent", "push_subscriptions", "webhooks", "digests", "health_alerts", "record_directory",
+            "ai_insights",
         )
 
         private val COPY_FILE = Regex("""copy-([A-Za-z0-9]+)-(\d+)\.db""")

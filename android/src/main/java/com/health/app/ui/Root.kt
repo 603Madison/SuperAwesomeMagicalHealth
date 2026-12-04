@@ -443,9 +443,14 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
 
         // ---- Health alerts (under Body; also from Today's bell and card, and their notifications), your records and the assistant (under You).
         page("alerts", nav) { com.health.app.ui.alerts.AlertsRoute(onBack = ::back) }
+        // What your assistant noticed, and the app's own checks on the data (under Body; also from Right now and its notifications).
+        page(com.health.app.ui.ai.Noticed.ROUTE, nav) { com.health.app.ui.ai.NoticedRoute(onBack = ::back, onOpen = ::open) }
         page("digest", nav) { DigestRoute(onBack = ::back, onSettings = { open(DIGEST_SETTINGS) }) }
         page("reports", nav) { ReportsRoute(onBack = ::back) }
-        page("assistant", nav) { AiRoute(onBack = ::back, onAudit = { open("assistant/audit") }, onPrivacy = { open(WhereDataGoes.ROUTE) }) }
+        page("assistant", nav) {
+            AiRoute(onBack = ::back, onAudit = { open("assistant/audit") }, onPrivacy = { open(WhereDataGoes.ROUTE) }, onOwnModel = { open(com.health.app.ui.ai.Noticed.OWN_MODEL_ROUTE) })
+        }
+        page(com.health.app.ui.ai.Noticed.OWN_MODEL_ROUTE, nav) { com.health.app.ui.ai.OwnModelRoute(onBack = ::back) }
         page("assistant/audit", nav) { AiAuditRoute(onBack = ::back) }
         page(RecordsLogic.ROUTE, nav) {
             RecordsRoute(onBack = ::back, onOpen = ::open, onAddMedication = { draft -> nav.navigate(medDraftRoute(draft)) })
@@ -474,7 +479,7 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         }
         page(WhereDataGoes.ROUTE, nav) { WhereDataGoesRoute(onBack = ::back, onOpen = ::open) }
         page("settings/mealie", nav) { com.health.app.ui.settings.MealieRoute(onBack = ::back, onPrivacy = { open(WhereDataGoes.ROUTE) }) }
-        page("settings/ai", nav) { AiSettingsRoute(onBack = ::back) }
+        page("settings/ai", nav) { AiSettingsRoute(onBack = ::back, onOpen = ::open) }
         page("settings/integrations", nav) { IntegrationsRoute(onBack = ::back) }
         page("settings/watch", nav) { WatchRoute(onBack = ::back) }
         page("settings/export", nav) { com.health.app.ui.settings.ExportRoute(onBack = ::back, onOpen = ::open) }

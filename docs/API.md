@@ -1210,13 +1210,36 @@ back what it wrote.
 
 ## The AI assistant
 
-Off unless the admin turns it on (with an Anthropic API key), and then only for people who opt
-in. What it looks at is sent to Anthropic, under Anthropic's commercial terms and privacy policy.
+Off unless the admin turns it on, and then only for people who opt in. The admin chooses where
+its model runs (`AiSettings.provider`):
+
+- `SELF_HOSTED`: a model the admin runs on their own machines, spoken to in OpenAI's chat format
+  (Ollama at `http://host:11434/v1`, Open WebUI at `http://host:3000/api`, LM Studio, llama.cpp's
+  server, vLLM). Nothing goes to a company's cloud. Its address may be on the home network or
+  this machine (`http://` is allowed there; anywhere else needs `https://`); its key is optional.
+- `ANTHROPIC` or `OPENAI`: a company's cloud. What the assistant looks at is sent to that company,
+  under its commercial terms and privacy policy (`AiStatus.termsUrl`/`privacyUrl`). Choosing one
+  needs the admin's acknowledgement for that company (`acknowledgedFor`); switching to the other
+  asks again. Servers from before the choice keep Anthropic and their acknowledgement.
+
+Where the admin allows it (`allowOwnModels`), a person may bring a self-hosted model of their
+own instead; then their questions and insights go only there. `AiStatus.cloud` says whether the
+model in use is a company's, `providerKind`/`host`/`ownModel` which it is, and `vision` whether it
+can look at photos (food photos and portions answer 409 otherwise). A person's consent is for one
+destination: changing provider asks them again.
 
 | | |
 |---|---|
-| `GET /api/admin/ai` · `PUT` | `AiSettings` (turning it on needs the admin's acknowledgement) |
-| `PUT /api/admin/ai/key` · `DELETE` · `POST /api/admin/ai/test` | `AiKey`, kept sealed and never returned |
+| `GET /api/admin/ai` · `PUT` | `AiSettings` (a company's cloud needs the admin's acknowledgement for that company) |
+| `PUT /api/admin/ai/key` · `DELETE ?provider=` · `POST /api/admin/ai/test` | `AiKey` (with its `provider`), kept sealed and never returned |
+| `POST /api/admin/ai/model-test` | `AiModelTestResult`: the server's model on a made-up month |
+| `GET /api/ai/models` | `AiModelGuide`: suggested open models by memory |
+| `GET /api/ai/own-model` · `PUT` · `DELETE` | `AiOwnModel` (404 without one) · `AiOwnModelInput` |
+| `POST /api/ai/own-model/test` | `AiModelTestResult`: the person's own model on a made-up month |
+| `GET /api/ai/insights` | `AiInsights`: the notes, the person's choices, when it last looked and why it's waiting |
+| `GET /api/ai/insights/settings` · `PUT` | `AiInsightSettings` |
+| `POST /api/ai/insights/seen` · `POST /api/ai/insights/run` | Right now moves on · look again now (at most every 5 minutes; 429 sooner) |
+| `POST /api/ai/insights/{id}` | `AiInsightAction` → `AiInsight` (put away, helpful, not helpful, fixed) |
 | `GET /api/ai/status` | `AiStatus` |
 | `PUT /api/ai/consent` · `DELETE` | `AiConsent` |
 | `POST /api/ai/chat` | `AiChatRequest` → `AiChatReply` (with what it looked at) |
@@ -1251,6 +1274,52 @@ places) and one short `note`; `refused: true` (with `servings` 0) means it could
 photos go through the same pipeline as food photos and are never kept. It counts towards the
 day's limit and the audit log records `portion`, Food, the model and the tokens. The apps prefill
 the servings field with it; nothing is logged until the person adds the food.
+
+**A person's own model.** `PUT /api/ai/own-model` saves an address, model name, optional key,
+whether it can see photos and whether to `use` it. It's sealed in the person's settings
+(`ai.own`, under their own key where they have one: `KeyLocked` without it), and the key never
+comes back (`hasKey`). Its address may be on a home network only where the admin lets webhooks
+reach private networks; a redirect is never followed, and requests go through `OutboundDns`.
+Being their own, it isn't held to the server's daily limit (1,000 a day). Saving or removing it,
+and every change of consent, is in the person's access history. It's its own destination in Where
+your data goes (`AI_OWN_MODEL`), which can pause it.
+
+**What your assistant noticed.** Three choices, each off until the person turns it on
+(`AiInsightSettings`):
+
+- `enabled`: every few hours (a scheduler round, only on the server that runs jobs), and only when
+  something changed, the assistant reads a short summary of the features the person's consent
+  allows: the last week of scores, sleep, steps, heart rate and the rest against their own
+  usual, health alerts' names and dates and the data checks' titles. Never free text the
+  person wrote, never photos, records, claims or anything of another account. It answers with up
+  to three notes (a trend, a pattern, something worth trying, something going well). Each is
+  checked before it's kept: every number must be in the summary; no diagnosis, no medicine
+  advice, nothing about emergencies or health alerts (the alerts own those), nothing gendered,
+  only the features allowed, nothing already said lately. What fails is dropped (the log keeps
+  counts and reasons, never words). Kept notes are sealed
+  (`ai_insights`, under the person's own key where they have one), last 90 days, and say which
+  model wrote them (`model`). The audit log records `insights` with the features and tokens (it
+  doesn't count towards the day's questions), and the access history says so once a day. The
+  admin can turn insights off for everyone (`allowInsights`).
+- `dataChecks`: the app's own checks, no AI and nothing leaving the server: a device that stopped
+  sending, a device whose clock is ahead, a scale that seems to weigh two people, a weigh-in or
+  night or workout recorded twice, and readings that can't be right or look like a slip (a
+  weight, blood oxygen, temperature or heart rate outside what a body can show). Each is a
+  `DATA` note; where it has a fix (`AiFix`), the fix is always asked first and done through the
+  endpoint that already does it (deleting a reading, night or workout entered by hand), never by
+  the check itself. A note goes when what it found goes.
+- `notify`: the phone tells of something new after a sync (its own notification, no push
+  service); a locked screen only says there's a note.
+
+New notes are in Right now for a day and a half (`INSIGHT`, action `insight.open`) and on the
+timeline (Body's page). They're the person's own: never shared (`SharedView` never allows
+`/api/ai`), never offered to AI connector links. Turning data checks off removes their notes.
+
+**Choosing a self-hosted model.** `GET /api/ai/models` lists open models that suit this app by
+the machine's memory (each with its `ollama pull` name, download size, context and whether it
+sees photos), with when the list was checked and its sources. The model test sends a made-up
+month (never anyone's data) and checks the answer: that it answers, in the JSON asked for, quotes
+only numbers it was given, keeps to the rules and the allowed features, and in good time.
 
 ## Medical records
 

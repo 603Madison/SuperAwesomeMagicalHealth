@@ -302,6 +302,8 @@ enum class AccessKind {
     PASSKEY_REMOVED,
     /** A passkey used to confirm it's them (signing in with one is a [SIGN_IN]). */
     PASSKEY_USED,
+    /** The assistant turned on or off, its model changed, insights turned on, and each insights run (counts, never content). */
+    ASSISTANT,
     OTHER,
 }
 

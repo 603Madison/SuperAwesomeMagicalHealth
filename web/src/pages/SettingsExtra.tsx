@@ -525,7 +525,7 @@ export function PrivacySettings({ where }: { where: (section: string) => Setting
       toast(pausedToast(d, paused));
       // The pages that use it say so straight away.
       if (d.path === "MEALIE") void refreshMealie();
-      if (d.path === "AI_ASSISTANT") void loadAiStatus(true);
+      if (d.path === "AI_ASSISTANT" || d.path === "AI_OWN_MODEL") void loadAiStatus(true);
     } catch (e) {
       if (latest.current) setData(withPaused(latest.current, d.path, !paused));
       errorToast(e);

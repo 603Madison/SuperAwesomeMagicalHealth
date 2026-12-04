@@ -60,6 +60,9 @@ class PrivacyService(private val services: Services) {
         val integrationKeys = sessions.count { it.kind == SessionKind.INTEGRATION }
         val mealie = services.mealie.status(user.id)
         val ai = services.ai.status(user)
+        val aiSettings = services.ai.store.settings()
+        val serverModel = services.ai.serverEndpoint()
+        val ownModel = com.health.server.keys.lockedOr(null) { services.ai.ownModel(user) }
         val hooks = services.platform.webhooks.list(user.id)
         val pushHosts = services.platform.push.hosts(user.id)
         val profile = services.profiles.get(user.id)
@@ -131,12 +134,33 @@ class PrivacyService(private val services: Services) {
                 state = state(DataPath.MEALIE, mealie.connected), setUp = "settings.connections",
             ),
             DataDestination(
-                DataPath.AI_ASSISTANT, "The assistant", "Anthropic, who make Claude",
-                hosts = listOf("api.anthropic.com"),
-                what = "What you ask it and the readings it looks up to answer (only the features you let it read), and food photos you send it (to estimate a meal, or how much of a food you had).",
-                whenSent = "Only when you ask it something or snap a meal",
-                state = state(DataPath.AI_ASSISTANT, ai.consent != null, ai.available), setUp = "settings.ai",
+                DataPath.AI_ASSISTANT, "The assistant",
+                when (aiSettings.provider) {
+                    com.health.api.AiProviderKind.ANTHROPIC -> "Anthropic, who make Claude"
+                    com.health.api.AiProviderKind.OPENAI -> "OpenAI, who make ChatGPT"
+                    com.health.api.AiProviderKind.SELF_HOSTED -> "A model your server's admin runs on their own machines, not a company's cloud"
+                },
+                hosts = when (aiSettings.provider) {
+                    com.health.api.AiProviderKind.ANTHROPIC -> listOf("api.anthropic.com")
+                    com.health.api.AiProviderKind.OPENAI -> listOf("api.openai.com")
+                    com.health.api.AiProviderKind.SELF_HOSTED -> listOfNotNull(hostOf(aiSettings.selfHosted.baseUrl))
+                },
+                what = "What you ask it and the readings it looks up to answer (only the features you let it read), food photos you send it (to estimate a meal, or how much of a food you had), " +
+                    "and, if you turn on what your assistant noticed, a short summary of your numbers in those features every few hours. Never your progress photos, medical records or claims.",
+                whenSent = "When you ask it something or snap a meal, and every few hours while its insights are on and there's something new",
+                state = state(DataPath.AI_ASSISTANT, ai.consent != null && !ai.ownModel, serverModel != null), setUp = "settings.ai",
             ),
+            if (aiSettings.allowOwnModels || ownModel != null) {
+                DataDestination(
+                    DataPath.AI_OWN_MODEL, "Your own model", "A self-hosted model you set up, on a machine you run",
+                    hosts = listOfNotNull(ownModel?.baseUrl?.let(::hostOf)),
+                    what = "The same as the assistant: what you ask, the readings it looks up (only the features you let it read), photos you send for an estimate, and its insights' summaries. It goes only to the address you gave.",
+                    whenSent = "When you ask it something or snap a meal, and every few hours while its insights are on",
+                    state = state(DataPath.AI_OWN_MODEL, ownModel?.use == true && ai.consent != null, aiSettings.allowOwnModels), setUp = "settings.ai",
+                )
+            } else {
+                null
+            },
             DataDestination(
                 DataPath.AI_CONNECTORS, "AI connector links", "The AI app each link was made for",
                 what = "What that AI asks for through its link: only the features the link names. It comes to this server to ask; nothing is sent until it does.",

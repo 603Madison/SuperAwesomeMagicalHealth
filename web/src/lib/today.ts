@@ -79,7 +79,7 @@ export interface Say {
 /** The actions this version knows how to do; a newer server's others show no button. */
 export const NOW_ACTIONS: NowActionKey[] = [
   "continence.change", "dose.take", "food.add", "energy.add", "voice.start", "appointment.open", "appointment.join", "alert.open", "meditation.open", "claim.open",
-  "security.open", "key.approve",
+  "security.open", "key.approve", "insight.open",
 ];
 
 /** An item's action, if this version knows it; null otherwise (no button). */
@@ -105,6 +105,8 @@ export interface ActionIds {
   claimId?: string;
   /** A video visit's link, to open here (appointment.join): only an https one. */
   url?: string;
+  /** Something the assistant noticed (insight.open). */
+  insightId?: string;
 }
 
 const MEAL_IDS: Meal[] = ["BREAKFAST", "LUNCH", "DINNER", "SNACK"];
@@ -126,6 +128,7 @@ export function actionIds(a: Pick<NowAction, "ids">): ActionIds {
     requestId: ids.requestId || undefined,
     // Opened only if it's an https link (lib/videoLink.ts, openLink).
     url: ids.url || undefined,
+    insightId: ids.insightId || undefined,
   };
 }
 

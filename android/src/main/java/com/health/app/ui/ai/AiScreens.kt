@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.Lock
@@ -184,7 +185,7 @@ class AiViewModel(private val c: Container) : ViewModel() {
 }
 
 @Composable
-fun AiRoute(onBack: () -> Unit, onAudit: () -> Unit, onPrivacy: () -> Unit = {}) {
+fun AiRoute(onBack: () -> Unit, onAudit: () -> Unit, onPrivacy: () -> Unit = {}, onOwnModel: () -> Unit = {}) {
     val c = appContainer()
     val vm = viewModel { AiViewModel(c) }
     val state by vm.state.collectAsState()
@@ -199,7 +200,7 @@ fun AiRoute(onBack: () -> Unit, onAudit: () -> Unit, onPrivacy: () -> Unit = {})
         state, profile?.modules ?: c.modules(), onBack,
         AiActions(
             agree = { vm.agree(it) }, forget = { vm.forget() }, ask = vm::ask, retry = vm::send, newChat = vm::newChat, choose = vm::choose, audit = onAudit, reload = vm::load,
-            privacy = onPrivacy,
+            privacy = onPrivacy, ownModel = onOwnModel,
         ),
     )
 }
@@ -222,7 +223,7 @@ fun AiAuditRoute(onBack: () -> Unit) {
  * or turning it on (the chat itself is the Assistant, on You).
  */
 @Composable
-fun AiSettingsRoute(onBack: () -> Unit) {
+fun AiSettingsRoute(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val c = appContainer()
     val vm = viewModel { AiViewModel(c) }
     val state by vm.state.collectAsState()
@@ -233,12 +234,14 @@ fun AiSettingsRoute(onBack: () -> Unit) {
         return
     }
     val status = state.status
+    val ownModel = if (status?.ownModelsAllowed == true) ({ onOpen(Noticed.OWN_MODEL_ROUTE) }) else null
     when {
-        status == null || !status.available -> AiUnavailable(state, onBack, SETTINGS_TITLE, vm::load)
+        status == null || !status.available -> AiUnavailable(state, onBack, SETTINGS_TITLE, vm::load, ownModel)
         else -> AiConsentScreen(
             status, profile?.modules ?: c.modules(), onBack,
             onAgree = { vm.agree(it) },
             onForget = if (status.consent != null) ({ vm.forget() }) else null,
+            onOwnModel = ownModel,
         )
     }
 }
@@ -257,13 +260,17 @@ private fun NotWhileViewing(onBack: () -> Unit, title: String = ASSISTANT_TITLE)
 
 /** Still loading, couldn't load, or not on this server. */
 @Composable
-private fun AiUnavailable(state: AiState, onBack: () -> Unit, title: String, reload: () -> Unit) {
+private fun AiUnavailable(state: AiState, onBack: () -> Unit, title: String, reload: () -> Unit, onOwnModel: (() -> Unit)? = null) {
     val status = state.status
     Column(Modifier.fillMaxSize()) {
         BackBar(onBack, title)
         when {
             status == null && state.loading -> Loading()
             status == null -> ErrorCard(state.error ?: "Couldn't reach your server", Modifier.padding(16.dp), actionLabel = "Try again", onAction = reload)
+            onOwnModel != null -> EmptyState(
+                Icons.Rounded.AutoAwesome, "Bring your own model",
+                "This server has no assistant of its own, but you can use a model you run yourself, like Ollama on your own computer.",
+            ) { Button(onClick = onOwnModel) { Text("Set up your own model") } }
             else -> EmptyState(Icons.Rounded.AutoAwesome, "Not on this server", "The AI assistant isn't turned on on this server.")
         }
     }
@@ -280,33 +287,42 @@ class AiActions(
     val reload: () -> Unit = {},
     /** Opens Settings › Where your data goes, where the assistant is paused or resumed. */
     val privacy: () -> Unit = {},
+    /** Your own model's page (where the admin allows one). */
+    val ownModel: () -> Unit = {},
 )
 
 /** The warning until the person chooses; then the conversation. */
 @Composable
 fun AiScreen(state: AiState, on: Set<Module>, onBack: () -> Unit, actions: AiActions) {
     val status = state.status
+    val ownModel = if (status?.ownModelsAllowed == true) actions.ownModel else null
     when {
-        status == null || !status.available -> AiUnavailable(state, onBack, ASSISTANT_TITLE, actions.reload)
+        status == null || !status.available -> AiUnavailable(state, onBack, ASSISTANT_TITLE, actions.reload, ownModel)
         status.consent == null || state.choosing -> AiConsentScreen(
             status, on,
             onBack = { if (state.choosing) actions.choose(false) else onBack() },
             onAgree = actions.agree,
             onForget = if (status.consent != null) actions.forget else null,
+            onOwnModel = ownModel,
         )
         else -> AiChatScreen(state, status, onBack, actions)
     }
 }
 
 /**
- * Before the assistant is turned on: what it means, plainly. What it looks at goes to Anthropic
- * (the server's own notice, with their terms and privacy policy); it never sees progress photos
+ * Before the assistant is turned on: what it means, plainly. What it looks at goes to the model
+ * (the server's own notice: a company's cloud, with their terms and privacy policy, or a model the
+ * admin or the person runs, where nothing goes to a company); it never sees progress photos
  * (a food photo goes only when the person snaps one, from Food); it can
  * be wrong and isn't medical advice; the person picks what it may look at (private features
  * each need ticking, and their own tick); logging for them is a separate choice.
  */
 @Composable
-fun AiConsentScreen(status: AiStatus, on: Set<Module>, onBack: () -> Unit, onAgree: (AiConsent) -> Unit, onForget: (() -> Unit)? = null) {
+fun AiConsentScreen(
+    status: AiStatus, on: Set<Module>, onBack: () -> Unit, onAgree: (AiConsent) -> Unit, onForget: (() -> Unit)? = null,
+    /** Your own model's page, where the admin allows one. */
+    onOwnModel: (() -> Unit)? = null,
+) {
     val existing = status.consent
     val offered = AiText.offered(on)
     var modules by remember { mutableStateOf(AiText.initial(existing, on)) }
@@ -322,22 +338,30 @@ fun AiConsentScreen(status: AiStatus, on: Set<Module>, onBack: () -> Unit, onAgr
                 "An optional helper that answers questions about your own health data. Here's what turning it on means.",
                 style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 4.dp),
             )
-            Point(Icons.Rounded.CloudUpload, "Where it goes") {
+            Point(if (status.cloud) Icons.Rounded.CloudUpload else Icons.Rounded.Dns, "Where it goes") {
                 Text(status.dataNotice, style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { attempt { uri.openUri(status.termsUrl) } }) {
-                        Text("${status.provider}'s commercial terms")
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 4.dp).size(16.dp))
+                // A company's terms and privacy policy; a self-hosted model has none.
+                val terms = status.termsUrl
+                val privacy = status.privacyUrl
+                if (status.cloud && (terms != null || privacy != null)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (terms != null) TextButton(onClick = { attempt { uri.openUri(terms) } }) {
+                            Text("${status.provider}'s commercial terms")
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 4.dp).size(16.dp))
+                        }
+                        if (privacy != null) TextButton(onClick = { attempt { uri.openUri(privacy) } }) {
+                            Text("${status.provider}'s privacy policy")
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 4.dp).size(16.dp))
+                        }
                     }
-                    TextButton(onClick = { attempt { uri.openUri(status.privacyUrl) } }) {
-                        Text("${status.provider}'s privacy policy")
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 4.dp).size(16.dp))
-                    }
+                }
+                if (onOwnModel != null) {
+                    TextButton(onClick = onOwnModel) { Text(if (status.ownModel) "Your own model" else "Use a model of your own instead") }
                 }
             }
             Point(Icons.Rounded.HideImage, "What it never sees") {
-                Text("Your progress photos, and anyone else's data.", style = MaterialTheme.typography.bodyMedium)
-                Hint("With Food allowed, you can snap a photo of a meal to estimate what's in it. That photo goes to ${status.provider} only when you take one, and isn't kept on your server.")
+                Text("Your progress photos, medical records, insurance claims, and anyone else's data.", style = MaterialTheme.typography.bodyMedium)
+                if (status.vision) Hint(AiWhere.photo(status))
             }
             Point(Icons.Rounded.WarningAmber, "It can be wrong") {
                 Text(
@@ -357,7 +381,7 @@ fun AiConsentScreen(status: AiStatus, on: Set<Module>, onBack: () -> Unit, onAgr
                     private.forEach { m -> Tick(m.label, m in modules) { modules = if (it) modules + m else modules - m } }
                     if (modules.any { it.sensitive }) {
                         Spacer(Modifier.size(4.dp))
-                        Tick("I understand that what these private features hold will be sent to ${status.provider} when it looks at them.", sensitiveAck) { sensitiveAck = it }
+                        Tick(AiWhere.sensitive(status), sensitiveAck) { sensitiveAck = it }
                     }
                 }
             }
@@ -370,7 +394,7 @@ fun AiConsentScreen(status: AiStatus, on: Set<Module>, onBack: () -> Unit, onAgr
                 }
             }
             AppCard(padding = 12.dp) {
-                Tick("I've read this, and I understand that what the assistant looks at is sent to ${status.provider}.", acknowledged) { acknowledged = it }
+                Tick(AiWhere.acknowledge(status), acknowledged) { acknowledged = it }
             }
             val ready = AiText.canAgree(acknowledged, modules, sensitiveAck)
             Button(
@@ -438,7 +462,7 @@ fun AiChatScreen(state: AiState, status: AiStatus, onBack: () -> Unit, actions: 
         }
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Hint(
-                "Answers can be wrong and aren't medical advice. It can look at: " +
+                AiWhere.banner(status) + " Answers can be wrong and aren't medical advice. It can look at: " +
                     (consent?.modules.orEmpty().sortedBy { it.ordinal }.joinToString(", ") { it.label }.ifEmpty { "nothing yet" }) +
                     ". This conversation stays on this phone, and is gone when you leave.",
                 Modifier.padding(horizontal = 4.dp),
@@ -534,6 +558,7 @@ fun AiAuditScreen(audit: List<AiAuditEntry>?, zone: ZoneId, onBack: () -> Unit, 
                                     "food_photo" -> "A food photo"
                                     "portion" -> "How much did I have?"
                                     "breakdown" -> "Breaking down a task"
+                                    "insights" -> "Notes on your data"
                                     else -> a.kind.replaceFirstChar { it.uppercase() }
                                 },
                                 style = MaterialTheme.typography.bodyLarge,

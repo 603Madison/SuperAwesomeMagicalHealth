@@ -12,7 +12,7 @@ import type {
   Supply, SupplyStatus, SupplyAdjustment, CycleSettings, NeuroProfile, OverloadEvent, EnergyDay, NeuroCheckIn, FocusSession, EnergyCheck, EnergyFocus,
   EnergyFocusSettings,
   Routine, RoutineRun, CommunicationCard, NeuroSummary, TransitionOverview, TransitionProfile, MilestoneTemplate, Milestone,
-  BodyChange, VoiceSession, HairRemovalSession, GenderMoment, Photo, PhotoAlbum, AiSettings, AiStatus, AiConsent, AiMessage,
+  BodyChange, VoiceSession, HairRemovalSession, GenderMoment, Photo, PhotoAlbum, AiSettings, AiStatus, AiConsent, AiMessage, AiProviderKind, AiModelTestResult, AiModelGuide, AiOwnModel, AiOwnModelInput, AiInsights, AiInsightSettings, AiInsightAction, AiInsight,
   AiChatReply, AiBreakdownReply, AiAuditEntry, LayoutPrefs, ScreenLayout, VoicePlan, VoiceProgram, VoiceProgress, DeviceChoices, FoodPhotoEstimate, PortionEstimate, PortionFood,
   NutrientTargets, RecentReadings, LikelyTemperature, LikelyTemperatureInput, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback, IllnessFeedback,
   AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
@@ -587,10 +587,25 @@ export const api = {
   // The AI assistant
   adminAi: () => get<AiSettings>("/api/admin/ai"),
   saveAdminAi: (s: AiSettings) => put<AiSettings>("/api/admin/ai", s),
-  setAiKey: (apiKey: string) => put<unknown>("/api/admin/ai/key", { apiKey }),
-  deleteAiKey: () => del<unknown>("/api/admin/ai/key"),
+  setAiKey: (apiKey: string, provider: AiProviderKind = "ANTHROPIC") => put<AiSettings>("/api/admin/ai/key", { apiKey, provider }),
+  deleteAiKey: (provider: AiProviderKind = "ANTHROPIC") => del<AiSettings>(`/api/admin/ai/key?provider=${provider}`),
   testAi: () => post<{ ok: boolean; message: string }>("/api/admin/ai/test"),
+  /** A made-up month through the model as set up: no one's data. */
+  testAiModel: () => post<AiModelTestResult>("/api/admin/ai/model-test"),
   aiStatus: () => get<AiStatus>("/api/ai/status"),
+  /** Suggested open models for a self-hosted assistant. */
+  aiModels: () => get<AiModelGuide>("/api/ai/models"),
+  /** The person's own self-hosted model, where the admin allows it (404 while there's none). */
+  aiOwnModel: () => get<AiOwnModel>("/api/ai/own-model"),
+  saveAiOwnModel: (m: AiOwnModelInput) => put<AiOwnModel>("/api/ai/own-model", m),
+  deleteAiOwnModel: () => del<unknown>("/api/ai/own-model"),
+  testAiOwnModel: () => post<AiModelTestResult>("/api/ai/own-model/test"),
+  /** What the assistant noticed and the app's data checks: the person's own, never shared. */
+  aiInsights: () => get<AiInsights>("/api/ai/insights"),
+  saveAiInsightSettings: (s: AiInsightSettings) => put<AiInsightSettings>("/api/ai/insights/settings", s),
+  aiInsightAct: (id: string, action: AiInsightAction) => post<AiInsight>(`/api/ai/insights/${q(id)}`, action),
+  aiInsightsSeen: () => post<unknown>("/api/ai/insights/seen"),
+  aiInsightsRun: () => post<AiInsights>("/api/ai/insights/run"),
   /** Where the person's data can go, and pausing each way out (Settings › Where your data goes). Never shared. */
   privacy: () => get<DataMap>("/api/privacy"),
   pausePrivacy: (path: DataPath, paused: boolean) => put<DataMap>(`/api/privacy/${q(path)}`, { paused }),

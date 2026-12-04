@@ -297,20 +297,27 @@ fun FoodPhotoScreen(meal: Meal, state: FoodPhotoState, actions: FoodPhotoActions
 @Composable
 fun FoodPhotoNotice(status: AiStatus?, onBack: () -> Unit, onAcknowledge: () -> Unit) {
     val provider = status?.provider ?: "Anthropic"
+    val cloud = status?.cloud ?: true
     var understood by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         BackBar(onBack, "Snap a photo")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             InfoCard("Where the photo goes", icon = Icons.Rounded.CloudUpload) {
-                Text(FoodPhotoText.notice(provider), style = MaterialTheme.typography.bodyMedium)
-                if (status != null) {
+                Text(
+                    if (cloud || status == null) FoodPhotoText.notice(provider) else FoodPhotoText.localNotice(com.health.app.ui.ai.AiWhere.who(status)),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                // A company's terms and privacy policy; a self-hosted model has none.
+                val terms = status?.termsUrl?.takeIf { cloud }
+                val privacy = status?.privacyUrl?.takeIf { cloud }
+                if (terms != null || privacy != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { attempt { uri.openUri(status.termsUrl) } }) {
+                        if (terms != null) TextButton(onClick = { attempt { uri.openUri(terms) } }) {
                             Text("$provider's commercial terms")
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 4.dp).size(16.dp))
                         }
-                        TextButton(onClick = { attempt { uri.openUri(status.privacyUrl) } }) {
+                        if (privacy != null) TextButton(onClick = { attempt { uri.openUri(privacy) } }) {
                             Text("$provider's privacy policy")
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(start = 4.dp).size(16.dp))
                         }

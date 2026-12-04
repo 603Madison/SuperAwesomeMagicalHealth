@@ -19,6 +19,11 @@ enum class DataPath {
     INSURER,
     /** The owner's other server (High availability): everything, kept the same way. Can't be paused per person. */
     OTHER_SERVER,
+    /**
+     * A self-hosted model of the person's own (the assistant and its insights). [AI_ASSISTANT] is the
+     * server's model: the admin's own machine, or a company's cloud, which its entry names.
+     */
+    AI_OWN_MODEL,
 }
 
 @Serializable

@@ -36,6 +36,7 @@ const VoicePage = lazyPage(() => import("./pages/Voice"), "VoicePage");
 const Photos = lazyPage(() => import("./pages/Photos"), "Photos");
 const Assistant = lazyPage(() => import("./pages/Assistant"), "Assistant");
 const AssistantSent = lazyPage(() => import("./pages/Assistant"), "AssistantSent");
+const Noticed = lazyPage(() => import("./pages/Noticed"), "Noticed");
 const Mind = lazyPage(() => import("./pages/Mind"), "Mind");
 const Meds = lazyPage(() => import("./pages/Meds"), "Meds");
 const Login = lazyPage(() => import("./pages/Login"), "Login");
@@ -165,6 +166,7 @@ function Shell() {
           {/* What the devices measured: 24 hours (only ever the person's own), a week, a month or a year. */}
           <Route path="/body" element={<Body />} />
           <Route path="/body/weight" element={<Shared id="BODY"><Weight /></Shared>} />
+          {!viewing && <Route path="/body/noticed" element={<Sealed title={NAMES.noticed}><Noticed /></Sealed>} />}
           {/* A card's details: /body/hrv?span=week (each checks what's shared itself; Weight has its page above). */}
           <Route path="/body/:id" element={<BodyDetail />} />
           {/* What the person looks after: a card per area, each opening its page. */}
