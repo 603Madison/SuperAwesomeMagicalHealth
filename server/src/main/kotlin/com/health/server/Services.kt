@@ -223,7 +223,7 @@ class Services(
     }
 
     /** Feeling ill with a cold, flu or COVID (part of Symptoms). */
-    val illness: com.health.server.tracking.IllnessService = com.health.server.tracking.IllnessService(entries, profiles, days, records, clock).also { s ->
+    val illness: com.health.server.tracking.IllnessService = com.health.server.tracking.IllnessService(entries, profiles, days, records, ingest, clock).also { s ->
         s.risk = { userId, today ->
             val profile = profiles.get(userId)
             val age = profile.birthYear?.let { today.year - it }

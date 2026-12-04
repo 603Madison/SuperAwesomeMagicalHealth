@@ -55,6 +55,9 @@ class Ingest(
 
     /** Readings entered by hand: kept on the person's own "Entered by hand" device. */
     suspend fun manualSample(userId: String, sample: Sample): Sample {
+        if (sample.metric == Metric.BODY_TEMPERATURE && sample.value.isFinite() && sample.value !in BODY_TEMPERATURE_C) {
+            throw ApiError.badRequest(temperatureProblem(sample.value))
+        }
         if (!valid(sample, clock())) throw ApiError.badRequest("That ${sample.metric.label.lowercase()} doesn't look right")
         val stored = db.tx {
             val device = devices.manual(this, userId)
@@ -63,6 +66,28 @@ class Ingest(
         }
         days.changed(userId, sample.start, sample.end ?: sample.start)
         return sample.copy(id = stored, source = "Entered by hand")
+    }
+
+    /**
+     * A thermometer reading that belongs to something else the person typed (a feeling ill
+     * check-in's temperature, °C): [before] (its time and value then) is taken away, unless it's
+     * the same as [after], which is kept on their "Entered by hand" device. Either can be null (a
+     * new one; one taken away). Only a reading still as it was is taken away: one changed since,
+     * by hand at that moment, stays.
+     */
+    suspend fun replaceManualReading(userId: String, metric: Metric, before: Pair<Long, Double>?, after: Pair<Long, Double>?) {
+        if (before == after) return
+        if (after != null && !valid(Sample(metric, after.first, value = after.second), clock())) throw ApiError.badRequest("That ${metric.label.lowercase()} doesn't look right")
+        db.tx {
+            val device = devices.manual(this, userId)
+            if (before != null) {
+                val gone = update("DELETE FROM samples WHERE user_id = ? AND device_id = ? AND metric = ? AND start = ? AND value = ?", userId, device, metric, before.first, before.second)
+                if (gone > 0) devices.samplesChanged(userId)
+            }
+            if (after != null) records.putSamples(this, userId, device, listOf(Sample(metric, after.first, value = after.second)))
+        }
+        val times = listOfNotNull(before?.first, after?.first)
+        days.changed(userId, times.min(), times.max())
     }
 
     suspend fun manualSleep(userId: String, session: SleepSession): SleepSession {
@@ -146,6 +171,15 @@ class Ingest(
         /** 2000-01-01: anything older is a device's clock that wasn't set. */
         private const val EARLIEST = 946_684_800_000L
 
+        /** A body temperature a thermometer can read, °C: outside it is a misread, or °F typed as °C. */
+        val BODY_TEMPERATURE_C = 30.0..45.0
+
+        /** Why a typed-in body temperature ([celsius], as sent) was refused: plain, and pointing at °F where it looks like it. */
+        fun temperatureProblem(celsius: Double): String = when {
+            celsius in 86.0..113.0 -> "That looks like °F. Body temperature is saved in °C: ${"%.1f".format(java.util.Locale.ROOT, (celsius - 32) / 1.8)} °C is the same."
+            else -> "That temperature doesn't look right. A body temperature is between 30 and 45 °C (86 and 113 °F)."
+        }
+
         /** What a reading can plausibly be; others are a sensor's glitch. */
         private val RANGES = mapOf(
             Metric.HEART_RATE to (25.0 to 240.0),
@@ -177,7 +211,7 @@ class Ingest(
             Metric.THIGH to (20.0 to 150.0),
             Metric.CALF to (15.0 to 100.0),
             // A thermometer's reading of the body itself (not the skin): anything outside 30–45 °C is a misread.
-            Metric.BODY_TEMPERATURE to (30.0 to 45.0),
+            Metric.BODY_TEMPERATURE to (BODY_TEMPERATURE_C.start to BODY_TEMPERATURE_C.endInclusive),
             Metric.MUSCLE_MASS to (5.0 to 200.0),
             Metric.BODY_WATER to (20.0 to 85.0),
         )

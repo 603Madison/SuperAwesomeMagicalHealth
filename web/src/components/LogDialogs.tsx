@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { localInput, toKg, useUnits, weightValue, WORKOUT_TYPES } from "../lib/format";
+import { readTemperature, temperatureUnit } from "../lib/temperature";
 import type { CheckIn, Workout, WorkoutType } from "../lib/types";
 import { Button, errorToast, Field, Modal, toast } from "./ui";
 
@@ -42,6 +43,45 @@ export function WeightDialog({ onClose, onSaved }: { onClose: () => void; onSave
           <Field label="Body fat (%)" help="If your scale tells you"><input inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} /></Field>
         </div>
         <Field label="When"><input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></Field>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * A thermometer reading, typed in: in the person's units (°F for imperial, °C otherwise), kept as
+ * body temperature in °C (POST /api/measurements). It counts for likely body temperature and the
+ * thermometer alerts like a thermometer's own. When: now, unless changed.
+ */
+export function TemperatureDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const units = useUnits();
+  const [value, setValue] = useState("");
+  const [at, setAt] = useState(localInput(Date.now()));
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const typed = readTemperature(value, units);
+  const problem = typed.kind === "problem" && (tried || value.trim().length >= 4) ? typed.message : null;
+  const save = async () => {
+    setTried(true);
+    if (typed.kind !== "ok") return;
+    const when = new Date(at).getTime();
+    setBusy(true);
+    try {
+      await api.addMeasurement("BODY_TEMPERATURE", typed.celsius, Number.isFinite(when) ? Math.min(when, Date.now()) : undefined);
+      toast("Temperature saved");
+      onSaved();
+      onClose();
+    } catch (e) { errorToast(e); setBusy(false); }
+  };
+  return (
+    <Modal title="Log temperature" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={typed.kind === "empty"} onClick={save}>Save</Button></>}>
+      <form className="form-stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <Field label={`Temperature (${temperatureUnit(units)})`} help={problem ?? "From your thermometer, as it reads."}>
+          <input autoFocus inputMode="decimal" placeholder={units === "IMPERIAL" ? "98.6" : "37.0"} value={value} aria-invalid={problem != null}
+            onChange={(e) => setValue(e.target.value)} required />
+        </Field>
+        <Field label="When"><input type="datetime-local" value={at} max={localInput(Date.now())} onChange={(e) => setAt(e.target.value)} /></Field>
         <button type="submit" hidden />
       </form>
     </Modal>

@@ -155,6 +155,11 @@ class Records(
         ) { row -> com.health.api.Point(row.long(1), row.double(2)) }
     }
 
+    /** Whether [userId] has any [metric] reading since [from]. */
+    suspend fun has(userId: String, metric: Metric, from: Long): Boolean = db.tx {
+        one("SELECT 1 FROM samples WHERE user_id = ? AND metric = ? AND start >= ? LIMIT 1", userId, metric, from) { true } ?: false
+    }
+
     /** Every reading that starts in [from, to), oldest first. */
     suspend fun samples(userId: String, from: Long, to: Long, metrics: Collection<Metric>? = null): List<StoredSample> = db.tx {
         val some = metrics?.takeIf { it.isNotEmpty() }

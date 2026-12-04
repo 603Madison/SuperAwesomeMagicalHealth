@@ -17,7 +17,8 @@ import { useMealie } from "../pages/Mealie";
 import { playPath } from "../lib/nav";
 import { illnessCheckInPath } from "../lib/illness";
 import { quickDrink } from "../pages/Drinks";
-import { CheckInDialog, SleepDialog, WeightDialog, WorkoutDialog } from "./LogDialogs";
+import { offersTemperature } from "../lib/temperature";
+import { CheckInDialog, SleepDialog, TemperatureDialog, WeightDialog, WorkoutDialog } from "./LogDialogs";
 import { ArrangePanel } from "./Arrange";
 import { Optional, lazyPage } from "./LazyPage";
 
@@ -47,7 +48,7 @@ import { loggedSomething, useLogStore } from "./logStore";
 // The sheet's state lives in logStore.ts, so what only opens it or follows it stays light.
 export { loggedSomething, openLog, useLogged } from "./logStore";
 
-type Dialog = "weight" | "workout" | "sleep" | "checkin" | "bp" | "glucose" | "symptom" | "drink" | "moment" | "measure" | "mood" | "change" | "energy";
+type Dialog = "weight" | "workout" | "sleep" | "checkin" | "bp" | "glucose" | "symptom" | "drink" | "moment" | "measure" | "mood" | "change" | "energy" | "temperature";
 
 /** Something to log: its shared id (QuickAction), its tile's word, its full name, and what it does. */
 interface LogAction {
@@ -77,8 +78,11 @@ export function LogHost() {
   );
 }
 
-/** Everything that can be logged for the features that are on, in the default order. */
-function useActions(onDialog: (d: Dialog) => void): LogAction[] {
+/**
+ * Everything that can be logged for the features that are on, in the default order. [logTemperature]:
+ * the day feed's offer of a thermometer reading beyond Vitals (DayFeed.logTemperature).
+ */
+function useActions(onDialog: (d: Dialog) => void, logTemperature?: boolean): LogAction[] {
   const navigate = useNavigate();
   const on = useModules();
   const { has } = useFields();
@@ -116,6 +120,8 @@ function useActions(onDialog: (d: Dialog) => void): LogAction[] {
     { id: "APPOINTMENT", word: "Appointment", name: "Add an appointment", icon: CalendarClock, run: go("/appointments") },
     // Guided meditation: everyone's, whatever's on.
     { id: "MEDITATE", word: "Meditate", name: "Guided meditation", icon: MoonStar, run: go("/meditation") },
+    // A thermometer reading: with Vitals, or where it helps (thermometer alerts, feeling ill, a ring's likely body temperature).
+    { id: "TEMPERATURE", word: "Temperature", name: "Log a temperature", icon: Thermometer, when: offersTemperature(on, logTemperature), run: () => onDialog("temperature") },
   ];
   const moduleOf = (id: QuickAction) => QUICK_ACTIONS.find((q) => q.id === id)?.module ?? null;
   return all.filter((a) => a.when !== false && (moduleOf(a.id) == null || on.includes(moduleOf(a.id)!)));
@@ -138,13 +144,13 @@ function Sheet({ onClose, onDialog, onArrange }: { onClose: () => void; onDialog
   const navigate = useNavigate();
   const on = useModules();
   const zone = useSession((s) => s.profile?.timezone) || undefined;
-  const actions = useActions(onDialog);
-  const order = useScreenLayout(LAYOUT_QUICK);
-  const tiles = arrange(actions, (a) => a.id, order);
   const mealie = useMealie();
   const date = today();
   // What's live now, from the server's day feed: what's on to change, the doses due, and the meal it is.
   const feed = useLoad(() => api.feed(date).catch(() => null), [date]);
+  const actions = useActions(onDialog, feed.data?.logTemperature);
+  const order = useScreenLayout(LAYOUT_QUICK);
+  const tiles = arrange(actions, (a) => a.id, order);
   const planned = useLoad(() => (on.includes("NUTRITION") && mealie?.connected && !mealie.paused ? api.mealiePlan(date).catch(() => null) : Promise.resolve(null)), [date, !!mealie?.connected, !!mealie?.paused]);
   const [busy, setBusy] = useState<string | null>(null);
   const now = Date.now();
@@ -230,7 +236,9 @@ function Sheet({ onClose, onDialog, onArrange }: { onClose: () => void; onDialog
 
 /** Putting the tiles in order: the same order the phone app's + uses. */
 function ArrangeLog({ onClose }: { onClose: () => void }) {
-  const actions = useActions(() => {});
+  const date = today();
+  const feed = useLoad(() => api.feed(date).catch(() => null), [date]);
+  const actions = useActions(() => {}, feed.data?.logTemperature);
   return (
     <ArrangePanel screen={LAYOUT_QUICK} title="what you log" items={actions.map((a) => ({ id: a.id, label: a.name }))} reorderOnly
       intro="Put what you log most at the top: the + shows it first, here and in the phone app." onClose={onClose} />
@@ -256,6 +264,7 @@ function LogDialog({ which, onClose, onSaved }: { which: Dialog; onClose: () => 
     case "checkin": return checkIn.loading ? null : <CheckInDialog date={date} initial={checkIn.data ?? undefined} onClose={onClose} onSaved={onSaved} />;
     case "moment": return <MomentDialog kind="EUPHORIA" onClose={onClose} onSaved={onSaved} />;
     case "energy": return <QuickCheckDialog onClose={onClose} onSaved={onSaved} />;
+    case "temperature": return <TemperatureDialog onClose={onClose} onSaved={onSaved} />;
     case "measure": return <MeasureDialog imperial={units === "IMPERIAL"} metrics={BODY_MEASUREMENTS.map((x) => x.id)} onClose={onClose} onSaved={onSaved} />;
   }
 }

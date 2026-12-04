@@ -63,10 +63,23 @@ class FeedService(private val services: Services) {
             emptyList()
         }
         val feed = DayFeed(date.toString(), live, items, locked = services.personal.personal(userId) && !services.personal.unlocked(userId))
-        if (scope == null) return feed
+        if (scope == null) return feed.copy(logTemperature = logsTemperature(userId, on, now))
         // Amounts of food show only when both the owner and the viewer have them (FieldLayout.foodNumbers).
         val numbers = services.suggestions.numbers(userId) && (viewerId == null || services.suggestions.numbers(viewerId))
         return SharedView.limit(feed, scope.modules, numbers)
+    }
+
+    /**
+     * Whether + offers a thermometer reading ([DayFeed.logTemperature]): with Vitals on, the
+     * thermometer (or possible fever) alerts on, feeling ill going on, or a ring measuring skin
+     * temperature in the last week (likely body temperature works from thermometer readings).
+     */
+    suspend fun logsTemperature(userId: String, on: Set<Module>, now: Long): Boolean {
+        if (Module.VITALS in on) return true
+        val alerts = services.alerts.settings(userId)
+        if (alerts.enabled && alerts.extras.thermometerReadings) return true
+        if (Module.SYMPTOMS in on && com.health.server.keys.lockedOr(false) { services.illness.open(userId) != null }) return true
+        return services.records.has(userId, com.health.api.Metric.SKIN_TEMPERATURE, now - 7 * 24 * 3_600_000L)
     }
 
     /** One feature's part: what goes wrong in one never takes the rest of the day with it. Logs say which part, never what's in it. */

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Droplets, HeartPulse, List as ListIcon, Plus, Settings2, Sparkles, Trash2 } from "lucide-react";
+import { Droplets, HeartPulse, List as ListIcon, Plus, Settings2, Sparkles, Thermometer, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { clock, dayLabel, isoDate, localInput, num, shortDate } from "../lib/format";
 import { session, useSession } from "../lib/session";
@@ -10,7 +10,9 @@ import { LineChart } from "../components/charts";
 import { Button, Card, CardAction, ErrorNotice, Field, Modal, PageHeader, Segmented, Spinner, Stat, errorToast, toast, useLoad } from "../components/ui";
 import { useArrange, type Section } from "../components/Arrange";
 import { layoutKey } from "../lib/types";
-import { INSIGHT_ICONS } from "../components/LogDialogs";
+import { INSIGHT_ICONS, TemperatureDialog } from "../components/LogDialogs";
+import { temperatureShown } from "../lib/temperature";
+import { useUnits } from "../lib/format";
 
 export function Vitals() {
   const [days, setDays] = useState(30);
@@ -21,7 +23,10 @@ export function Vitals() {
   const [unitOverride, setUnitOverride] = useState<GlucoseUnit | null>(null);
   const targets: VitalsTargets = data?.targets ?? profile?.vitalsTargets ?? DEFAULT_TARGETS;
   const unit = unitOverride ?? (readOnly ? targets.glucoseUnit : profile?.vitalsTargets?.glucoseUnit ?? targets.glucoseUnit);
-  const [open, setOpen] = useState<"bp" | "glucose" | "targets" | null>(null);
+  const [open, setOpen] = useState<"bp" | "glucose" | "targets" | "temperature" | null>(null);
+  const units = useUnits();
+  // Body temperature is loaded apart: a failure there doesn't hide blood pressure and glucose.
+  const temperatures = useLoad(() => api.measurements("BODY_TEMPERATURE", days).catch(() => []), [days]);
 
   const setUnit = async (u: GlucoseUnit) => {
     setUnitOverride(u);
@@ -84,6 +89,35 @@ export function Vitals() {
         )}
       </Card>
     ) },
+    // A thermometer's readings, and those typed in (its id is saved: never rename it).
+    { id: "temperature", label: "Temperature", node: data && (
+      <Card title="Temperature" icon={<Thermometer size={18} />} className="span-2" action={!readOnly && <CardAction label="Add a thermometer reading" onClick={() => setOpen("temperature")}><Plus size={18} /></CardAction>}>
+        {(temperatures.data ?? []).length === 0 ? (
+          <div className="notice-row">
+            <p className="muted">No thermometer readings in these days. Type one in, or pair a thermometer in Devices.</p>
+            {!readOnly && <Button variant="ghost" onClick={() => setOpen("temperature")}><Plus size={16} aria-hidden="true" /> Add a reading</Button>}
+          </div>
+        ) : (
+          <>
+            <div className="stats">
+              <Stat label="Latest" value={temperatureShown(temperatures.data![0].value, units)} sub={`${dayLabel(isoDate(new Date(temperatures.data![0].start)))}, ${clock(temperatures.data![0].start)}`} />
+              <Stat label="Highest" value={temperatureShown(Math.max(...temperatures.data!.map((t) => t.value)), units)} sub={`${temperatures.data!.length} ${temperatures.data!.length === 1 ? "reading" : "readings"}`} />
+            </div>
+            <ul className="rows">
+              {temperatures.data!.slice(1, 6).map((t) => (
+                <li key={t.id ?? t.start} className="row">
+                  <div className="row-main">
+                    <div className="row-title">{temperatureShown(t.value, units)}</div>
+                    <div className="row-sub">{[`${dayLabel(isoDate(new Date(t.start)))}, ${clock(t.start)}`, t.source].filter(Boolean).join(" · ")}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <p className="muted small">A fever is 38 °C (100.4 °F) or more.</p>
+      </Card>
+    ) },
     { id: "patterns", label: "Worth knowing", node: data && data.patterns.length > 0 && (
       <Card title="Worth knowing" icon={<Sparkles size={18} />} className="span-2">
         <div className="insights" style={{ margin: 0 }}>
@@ -117,6 +151,7 @@ export function Vitals() {
       <div style={{ opacity: loading ? 0.6 : 1 }}>{arranged.render()}</div>
       {open === "bp" && <BloodPressureDialog onClose={() => setOpen(null)} onSaved={reload} />}
       {open === "glucose" && <GlucoseDialog unit={unit} onClose={() => setOpen(null)} onSaved={reload} />}
+      {open === "temperature" && <TemperatureDialog onClose={() => setOpen(null)} onSaved={temperatures.reload} />}
       {open === "targets" && profile && <TargetsDialog unit={unit} onClose={() => setOpen(null)} onSaved={reload} />}
     </div>
   );

@@ -3417,7 +3417,7 @@ export type TodaySection =
 export type QuickAction =
   | "FOOD" | "WATER" | "MOOD" | "PERIOD" | "BLADDER" | "DOSE" | "WEIGHT" | "COFFEE" | "DRINK" | "WORKOUT" | "SLEEP"
   | "CHECK_IN" | "SYMPTOM" | "BLOOD_PRESSURE" | "GLUCOSE" | "HABIT" | "ENERGY" | "OVERLOAD" | "CALM" | "MOMENT"
-  | "PHOTO" | "MEASUREMENTS" | "APPOINTMENT" | "MEDITATE" | "ILL";
+  | "PHOTO" | "MEASUREMENTS" | "APPOINTMENT" | "MEDITATE" | "ILL" | "TEMPERATURE";
 
 /** Quick actions, in the default order, with the feature each needs (null: always). */
 export const QUICK_ACTIONS: { id: QuickAction; label: string; module: Module | null }[] = [
@@ -3435,6 +3435,8 @@ export const QUICK_ACTIONS: { id: QuickAction; label: string; module: Module | n
   { id: "APPOINTMENT", label: "Appointment", module: "APPOINTMENTS" },
   { id: "MEDITATE", label: "Meditate", module: null },
   { id: "ILL", label: "Feeling ill", module: "SYMPTOMS" },
+  // A thermometer reading: with Vitals, or where the day feed offers it (DayFeed.logTemperature).
+  { id: "TEMPERATURE", label: "Temperature", module: null },
 ];
 /* How many quick actions show in Today's row (QuickAction.SHOWN) is lib/today.ts's QUICK_ROW. */
 
@@ -3827,6 +3829,11 @@ export interface DayFeed {
   items: TimelineItem[];
   /** Some of the day is locked with the person's own key, not in hand on this sign-in (or for this viewer). */
   locked?: boolean;
+  /**
+   * Whether + offers a thermometer reading (TEMPERATURE) without Vitals on: thermometer or possible
+   * fever alerts on, feeling ill, or a ring's skin temperature (likely body temperature). Own only.
+   */
+  logTemperature?: boolean;
 }
 
 // ---------------------------------------------------------------- Medical records (Records.kt)

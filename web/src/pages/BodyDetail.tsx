@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { ApiError, api } from "../lib/api";
 import { dayLabel, dayOf, dayStart, hm, num, shortDate, today, useUnits, workoutLabel } from "../lib/format";
 import { BODY_SPANS, NAMES, bodyPath, type BodySpan } from "../lib/nav";
@@ -13,7 +13,8 @@ import {
 } from "../lib/recent";
 import { useSession } from "../lib/session";
 import { clockTime, dateIn, hourIn, hourTicks } from "../lib/today";
-import { layoutKey, type LikelyTemperature, type LikelyTemperatureInput, type RecentPoint, type RecentReadings, type SleepSession, type TrendDay, type Workout } from "../lib/types";
+import { layoutKey, type LikelyTemperature, type LikelyTemperatureInput, type RecentPoint, type RecentReadings, type Sample, type SleepSession, type TrendDay, type Workout } from "../lib/types";
+import { temperatureShown } from "../lib/temperature";
 import { LIKELY_NAME, LIKELY_OFFER, likelyKeep, likelyNeeded, likelyState, likelyUsed, likelyValue } from "../lib/likely";
 import { useReadOnly, useViewing } from "../lib/viewing";
 import { useFields, useMicros } from "../lib/fields";
@@ -21,7 +22,7 @@ import { GROUPS, NUTRIENTS, infoOf, targetOf, trendValue, withUnit, type Nutrien
 import { useModules } from "../App";
 import { TimeChart, type TimeAxis } from "../components/charts";
 import { useArrange, type Section } from "../components/Arrange";
-import { SleepDialog, WorkoutDialog } from "../components/LogDialogs";
+import { SleepDialog, TemperatureDialog, WorkoutDialog } from "../components/LogDialogs";
 import { useLogged } from "../components/logStore";
 import { Button, Empty, ErrorNotice, PageHeader, Spinner, Stat, Toggle, errorToast, useLoad } from "../components/ui";
 import { NightBody } from "./BodyDay";
@@ -135,7 +136,7 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
   const spans = detailSpans(detail.id, viewing);
   const device = span === "day" ? params.get("device") || undefined : undefined;
   const setSpan = (s: BodySpan) => setParams(s === "day" ? (device ? { device } : {}) : { span: s }, { replace: true });
-  const [adding, setAdding] = useState<"night" | Workout | "workout" | null>(null);
+  const [adding, setAdding] = useState<"night" | Workout | "workout" | "temperature" | null>(null);
   const logged = useLogged();
   const [changed, setChanged] = useState(0);
   const reload = () => setChanged((c) => c + 1);
@@ -149,6 +150,12 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
   useEffect(() => setLikelySaved(null), [likelyLoad.data]);
   const likely = likelySaved ?? likelyLoad.data ?? null;
   const saveLikely = async (input: LikelyTemperatureInput) => setLikelySaved(await api.saveLikelyTemperature(input));
+  // Temperature: the thermometer's readings (and those typed in), the last 30 days.
+  const thermometer = useLoad(
+    () => (temperatureDetail ? api.measurements("BODY_TEMPERATURE", 30).catch(() => []) : Promise.resolve([] as Sample[])),
+    [temperatureDetail, logged, changed],
+  );
+  const addReading = readOnly ? undefined : () => setAdding("temperature");
   const view = span === "day"
     ? <DayView detail={detail} device={device} version={logged + changed} />
     : <DaysView detail={detail} days={BODY_SPANS.find((s) => s.id === span)!.days} version={logged + changed} reload={reload} onEdit={(w) => setAdding(w)} />;
@@ -160,6 +167,7 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
         actions={<>
           {!readOnly && detail.special === "sleep" && <Button variant="ghost" className="detail-add" aria-label="Add a night" onClick={() => setAdding("night")}><Plus size={18} /><span>Add a night</span></Button>}
           {!readOnly && detail.special === "workouts" && <Button variant="ghost" className="detail-add" aria-label="Log a workout" onClick={() => setAdding("workout")}><Plus size={18} /><span>Log a workout</span></Button>}
+          {addReading && temperatureDetail && <Button variant="ghost" className="detail-add" aria-label="Add a thermometer reading" onClick={addReading}><Plus size={18} /><span>Add a reading</span></Button>}
           {arrange}
         </>} />
       <div className="span-switch" role="radiogroup" aria-label="How far back" style={{ gridTemplateColumns: `repeat(${spans.length}, minmax(0, 1fr))` }}>
@@ -187,10 +195,11 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
   return (
     <div className="page body-page body-detail">
       <Top.Provider value={top}>
-        <Likely.Provider value={temperatureDetail ? { data: likely, save: saveLikely } : null}>{view}</Likely.Provider>
+        <Likely.Provider value={temperatureDetail ? { data: likely, save: saveLikely, add: addReading, readings: thermometer.data ?? [], reload } : null}>{view}</Likely.Provider>
       </Top.Provider>
       {adding === "night" && <SleepDialog onClose={() => setAdding(null)} onSaved={reload} />}
-      {adding != null && adding !== "night" && <WorkoutDialog workout={adding === "workout" ? undefined : adding} onClose={() => setAdding(null)} onSaved={reload} />}
+      {adding === "temperature" && <TemperatureDialog onClose={() => setAdding(null)} onSaved={reload} />}
+      {adding != null && adding !== "night" && adding !== "temperature" && <WorkoutDialog workout={adding === "workout" ? undefined : adding} onClose={() => setAdding(null)} onSaved={reload} />}
     </div>
   );
 }
@@ -198,8 +207,13 @@ function DetailPage({ detail, nutrient }: { detail: Detail; nutrient?: { key: Nu
 /** The page's top (its header, with the Arrange button the sections give it, and the span switch). */
 const Top = createContext<(arrange: ReactNode) => ReactNode>(() => null);
 
-/** Temperature's likely body temperature, and how to change whether it shows (null on other pages). */
-const Likely = createContext<{ data: LikelyTemperature | null; save: (input: LikelyTemperatureInput) => Promise<void> } | null>(null);
+/**
+ * Temperature's likely body temperature, and how to change whether it shows; the thermometer's
+ * readings, and adding one ([add]: not while viewing a share). Null on other pages.
+ */
+const Likely = createContext<{
+  data: LikelyTemperature | null; save: (input: LikelyTemperatureInput) => Promise<void>; add?: () => void; readings: Sample[]; reload: () => void;
+} | null>(null);
 
 /** The device a 24-hour view is from, by name. */
 function DeviceName({ id }: { id: string }) {
@@ -222,17 +236,25 @@ function Sections({ headline, chart, stats, list, empty, loading, notice }: {
   const sections: Section[] = [
     { id: "headline", label: "The latest", node: !empty && headline },
     // Temperature's only; its id is saved with the arrangement: never rename it.
-    { id: "likely", label: LIKELY_NAME, when: likely != null, node: !empty && likely?.data && <LikelyCard data={likely.data} save={likely.save} /> },
+    { id: "likely", label: LIKELY_NAME, when: likely != null, node: !empty && likely?.data && <LikelyCard data={likely.data} save={likely.save} add={likely.add} /> },
     { id: "chart", label: "Chart", node: !empty && chart },
     { id: "stats", label: "Average, lowest and highest", node: !empty && stats },
     { id: "list", label: "Each one", node: !empty && list },
+    // Temperature's only: a thermometer's readings and those typed in (its id is saved: never rename it).
+    { id: "thermometer", label: "Thermometer readings", when: likely != null, node: likely != null && <ThermometerCard readings={likely.readings} add={likely.add} reload={likely.reload} /> },
   ];
   const arranged = useArrange(layoutKey("bodyDetail"), "Details", sections);
   return (
     <>
       {top(arranged.button)}
       {notice ?? (empty
-        ? <section className="panel-card body-card"><Empty title={empty} /></section>
+        ? (
+          <div className="body-stack">
+            <section className="panel-card body-card"><Empty title={empty} /></section>
+            {/* Nothing from the ring in this span: the thermometer's readings still show, and adding one. */}
+            {likely != null && <ThermometerCard readings={likely.readings} add={likely.add} reload={likely.reload} />}
+          </div>
+        )
         : <div className={loading ? "is-refreshing" : ""} aria-busy={loading}>{arranged.render("body-stack")}</div>)}
     </>
   );
@@ -269,7 +291,7 @@ function UsualStat({ usual, value, what = "Average", format, from }: { usual: nu
  * the switch to show it (once it's ready); or, before then, how many more thermometer readings.
  * A new ring can keep an older one's adjustment. Viewing a share: only what the person shows.
  */
-function LikelyCard({ data, save }: { data: LikelyTemperature; save: (input: LikelyTemperatureInput) => Promise<void> }) {
+function LikelyCard({ data, save, add }: { data: LikelyTemperature; save: (input: LikelyTemperatureInput) => Promise<void>; add?: () => void }) {
   const units = useUnits();
   const readOnly = useReadOnly();
   const zone = useSession((s) => s.profile?.timezone) || undefined;
@@ -291,7 +313,12 @@ function LikelyCard({ data, save }: { data: LikelyTemperature; save: (input: Lik
           <p className="muted small likely-used">{likelyUsed(data, units)}</p>
         </>
       )}
-      {state === "pending" && <p className="muted small likely-pending">{likelyNeeded(data)}</p>}
+      {state === "pending" && (
+        <div className="notice-row likely-pending">
+          <span className="muted small">{likelyNeeded(data)}</span>
+          {add && <Button variant="ghost" onClick={add}><Plus size={16} aria-hidden="true" /> Add a reading</Button>}
+        </div>
+      )}
       {keep && (
         <div className="notice-row likely-keep">
           <span className="small">{keep}</span>
@@ -304,6 +331,49 @@ function LikelyCard({ data, save }: { data: LikelyTemperature; save: (input: Lik
       {!readOnly && data.keptFrom && (
         <button type="button" className="link-btn" disabled={busy} onClick={() => void change({ keep: false })}>Start over for this ring</button>
       )}
+    </section>
+  );
+}
+
+/**
+ * A thermometer's readings and those typed in, newest first, the last 30 days: one typed in can be
+ * deleted. With none, how to add one.
+ */
+function ThermometerCard({ readings, add, reload }: { readings: Sample[]; add?: () => void; reload: () => void }) {
+  const units = useUnits();
+  const zone = useSession((s) => s.profile?.timezone) || undefined;
+  const [all, setAll] = useState(false);
+  const { shown, more } = useShown(readings, all);
+  const remove = async (id: number) => {
+    try { await api.deleteMeasurement(id); reload(); } catch (e) { errorToast(e); }
+  };
+  return (
+    <section className="panel-card body-card thermometer-card" aria-labelledby="thermometer-title">
+      <div className="body-card-head"><h2 id="thermometer-title">Thermometer readings</h2></div>
+      {readings.length === 0 ? (
+        <div className="notice-row">
+          <span className="muted small">None in the last 30 days. Type one in from your thermometer, or pair one in Devices.</span>
+          {add && <Button variant="ghost" onClick={add}><Plus size={16} aria-hidden="true" /> Add a reading</Button>}
+        </div>
+      ) : (
+        <ul className="rows">
+          {shown.map((r) => (
+            <li key={r.id ?? r.start} className="row detail-row">
+              <div className="row-main">
+                <div className="row-title">{temperatureShown(r.value, units)}</div>
+                <div className="row-sub">{[`${dayLabel(dateIn(r.start, zone))}, ${clockTime(r.start, zone)}`, r.source].filter(Boolean).join(" · ")}</div>
+              </div>
+              {add && r.source === "Entered by hand" && r.id != null && (
+                <div className="row-actions">
+                  <Button variant="ghost" aria-label={`Delete ${temperatureShown(r.value, units)}`} onClick={() => void remove(r.id!)}><Trash2 size={16} /></Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {more}
+      {readings.length > FIRST && <ShowAll all={all} count={readings.length} onToggle={() => setAll(!all)} />}
     </section>
   );
 }

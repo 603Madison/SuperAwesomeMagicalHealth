@@ -195,4 +195,10 @@ data class DayFeed(
     val items: List<TimelineItem> = emptyList(),
     /** Some of the day is locked with the person's own key, not in hand on this sign-in (or for this viewer): shown without it. */
     val locked: Boolean = false,
+    /**
+     * Whether + offers a thermometer reading ([QuickAction.TEMPERATURE]) without Vitals on: the
+     * thermometer or possible fever alerts are on, feeling ill is going on, or a ring is measuring
+     * skin temperature (likely body temperature needs thermometer readings). The person's own only.
+     */
+    val logTemperature: Boolean = false,
 )

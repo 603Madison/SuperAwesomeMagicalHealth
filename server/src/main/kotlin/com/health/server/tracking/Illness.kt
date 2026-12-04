@@ -31,6 +31,7 @@ import com.health.api.TimelineKind
 import com.health.api.Units
 import com.health.api.WebhookEvent
 import com.health.server.ApiError
+import com.health.server.health.Ingest
 import com.health.server.health.ProfileStore
 import com.health.server.health.Records
 import com.health.server.insights.DayService
@@ -59,12 +60,19 @@ import java.util.Locale
  * viewing a share with Symptoms sees the episode; device readings only as far as Sleep (overnight
  * signs) or Blood pressure & glucose (a thermometer) are shared too, medicines only with
  * Medications, and never what makes the person higher risk.
+ *
+ * A temperature typed in a check-in is also kept as a thermometer reading ([Metric.BODY_TEMPERATURE],
+ * on the person's "Entered by hand" device, through [ingest]), so it counts for likely body
+ * temperature and the thermometer alerts like one typed in from +. Changing or deleting the
+ * check-in (or the illness) changes or takes away that reading. Check-ins from before this keep
+ * their temperature on the check-in only, and the picture reads both, counting one that's both once.
  */
 class IllnessService(
     private val entries: EntryStore,
     private val profiles: ProfileStore,
     private val days: DayService,
     private val records: Records,
+    private val ingest: Ingest,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Why someone may be at higher risk (set at start-up: their age, a pregnancy, their conditions). */
@@ -153,7 +161,11 @@ class IllnessService(
     suspend fun delete(userId: String, id: String) {
         val e = episode(userId, id)
         val zone = profiles.days(userId)
-        checkIns(userId, e).forEach { c -> c.id?.let { entries.delete(userId, EntryKind.ILLNESS_CHECKIN, it) }; c.date?.let { days.changedDate(userId, LocalDate.parse(it)) } }
+        checkIns(userId, e).forEach { c ->
+            c.id?.let { entries.delete(userId, EntryKind.ILLNESS_CHECKIN, it) }
+            c.date?.let { days.changedDate(userId, LocalDate.parse(it)) }
+            ingest.replaceManualReading(userId, Metric.BODY_TEMPERATURE, reading(c), null)
+        }
         entries.delete(userId, EntryKind.ILLNESS, id)
         days.changedDate(userId, zone.dateOf(e.onset))
         e.end?.let { days.changedDate(userId, zone.dateOf(it)) }
@@ -164,13 +176,16 @@ class IllnessService(
         val c = validated(input, clock()).copy(episodeId = episodeId)
         val zone = profiles.days(userId)
         val date = zone.dateOf(c.at)
-        if (id != null) {
-            val before = entries.get(userId, EntryKind.ILLNESS_CHECKIN, id, IllnessCheckIn.serializer()) ?: throw ApiError.notFound("No such check-in")
-            if (before.value.episodeId != episodeId) throw ApiError.notFound("No such check-in")
-            if (before.date != date) days.changedDate(userId, before.date)
+        val before = id?.let {
+            val was = entries.get(userId, EntryKind.ILLNESS_CHECKIN, it, IllnessCheckIn.serializer()) ?: throw ApiError.notFound("No such check-in")
+            if (was.value.episodeId != episodeId) throw ApiError.notFound("No such check-in")
+            if (was.date != date) days.changedDate(userId, was.date)
+            was.value
         }
         val saved = entries.put(userId, EntryKind.ILLNESS_CHECKIN, id, date, c.at, c, IllnessCheckIn.serializer())
         days.changedDate(userId, date)
+        // Its temperature is a thermometer reading too (the one it had before goes, if it changed).
+        ingest.replaceManualReading(userId, Metric.BODY_TEMPERATURE, before?.let(::reading), reading(c))
         return c.copy(id = saved, date = date.toString())
     }
 
@@ -178,6 +193,7 @@ class IllnessService(
         val before = entries.get(userId, EntryKind.ILLNESS_CHECKIN, id, IllnessCheckIn.serializer())
         if (before == null || before.value.episodeId != episodeId) throw ApiError.notFound("No such check-in")
         days.changedDate(userId, entries.delete(userId, EntryKind.ILLNESS_CHECKIN, id))
+        ingest.replaceManualReading(userId, Metric.BODY_TEMPERATURE, reading(before.value), null)
     }
 
     suspend fun addTest(userId: String, episodeId: String, input: IllnessTest): IllnessView {
@@ -248,7 +264,8 @@ class IllnessService(
         val readings = if (thermometer) {
             records.samples(userId, e.onset - DAY, until + MINUTE, listOf(Metric.BODY_TEMPERATURE)).map { it.start to it.value }
         } else emptyList()
-        val temperatures = (readings + checkIns.mapNotNull { c -> c.temperatureC?.let { c.at to it } }).sortedBy { it.first }
+        // A check-in's temperature is kept as a reading too (not one saved before that was): the same time and value count once.
+        val temperatures = (readings + checkIns.mapNotNull(::reading)).distinct().sortedBy { it.first }
         val stats = if (overnight) days.stats(userId, onsetDate.minusDays(USUAL_DAYS + 2), lastDate, zone).associateBy { LocalDate.parse(it.date) } else emptyMap()
         val before = stats.filterKeys { it.isBefore(onsetDate.minusDays(2)) }.values
         fun median(list: List<Double>): Double? = list.sorted().takeIf { it.size >= 5 }?.let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
@@ -298,6 +315,9 @@ class IllnessService(
         const val HISTORY_DAYS = 3 * 365L
         private const val USUAL_DAYS = 28L
         private const val MAX_TESTS = 30
+
+        /** A check-in's temperature as a reading: when, and °C. */
+        fun reading(c: IllnessCheckIn): Pair<Long, Double>? = c.temperatureC?.let { c.at to it }
 
         private fun checkTime(at: Long, now: Long, what: String) {
             if (at > now + 60 * MINUTE || at < 946_684_800_000L) throw ApiError.badRequest("$what: that time doesn't look right")

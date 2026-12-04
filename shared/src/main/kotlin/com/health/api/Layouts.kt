@@ -129,6 +129,12 @@ enum class QuickAction(val label: String, val module: Module?) {
     MEDITATE("Meditate", null),
     /** Feeling ill: starts tracking a cold, flu or COVID, or checks in on the one going (Fields.SYMPTOMS_ILLNESS). */
     ILL("Feeling ill", Module.SYMPTOMS),
+    /**
+     * A thermometer reading typed in (Metric.BODY_TEMPERATURE): with Vitals, or where the server's
+     * day feed offers it ([DayFeed.logTemperature]: thermometer alerts on, feeling ill, a ring's
+     * likely body temperature).
+     */
+    TEMPERATURE("Temperature", null),
     ;
 
     companion object {
