@@ -508,6 +508,16 @@ class McpServer(private val services: Services) {
             schema(daysProperty(30, 365)),
             module = Module.SYMPTOMS,
         ) { caller, args -> symptomsText(caller.user, args.int("days")?.coerceIn(1, 365) ?: 30, Module.CYCLE in caller.scope) },
+        Tool(
+            "illness", "Feeling ill (a cold, flu or COVID)",
+            "The person's cold, flu or COVID episode, going now or the latest one in the last 60 days, as facts only: the day of it, " +
+                "which of the three the app's own rules say it looks most like (never a diagnosis: only a test can tell COVID and flu apart), " +
+                "home test results, the trend, fever days, the highest temperature, the latest check-in's symptom levels (0 none to 3 very bad), " +
+                "the resting heart rate against their usual, and whether the app has said to call a doctor. Explain it kindly; never diagnose, " +
+                "never suggest a medicine or dose, and point to the app's When to get help for anything worrying.",
+            schema(),
+            module = Module.SYMPTOMS,
+        ) { caller, _ -> illnessText(caller.user, caller.scope) },
 
         // ---- Logging (links made with logging allowed) ----
         Tool(
@@ -1659,6 +1669,29 @@ class McpServer(private val services: Services) {
                     "${s.streakWeeks}-week streak, ${s.streakDays}-day streak; ${s.recent.joinToString("") { when (it) { true -> "x"; false -> "."; null -> " " } }}",
             )
         }
+    }
+
+    private suspend fun illnessText(user: User, scope: Set<Module>): String {
+        val today = services.profiles.days(user.id).today(services.clock())
+        val e = services.illness.open(user.id)
+            ?: services.illness.episodes(user.id, today.minusDays(60), today).lastOrNull()
+            ?: return "No cold, flu or COVID tracked in the last 60 days."
+        val (input, _) = services.illness.input(user.id, e, scope)
+        val picture = com.health.server.insights.IllnessRules.picture(input)
+        val f = com.health.server.insights.IllnessRules.facts(input, picture, com.health.server.insights.IllnessRules.course(input, picture))
+        return buildString {
+            appendLine(if (f.ended) "An illness that has ended: it lasted ${f.day} days." else "Feeling ill now: day ${f.day}.")
+            f.onsetKind?.let { appendLine("It came on: ${it.label.lowercase()}.") }
+            f.mostLike?.let { appendLine("The app's rules say it looks most like ${it.name1} (not a diagnosis; only a test can tell COVID and flu apart).") }
+            if (f.alsoPossible.isNotEmpty()) appendLine("Also possible: ${f.alsoPossible.joinToString { it.name1 }}.")
+            if (f.tests.isNotEmpty()) appendLine("Home tests: ${f.tests.joinToString("; ")}.")
+            appendLine("Trend: ${f.trend.label.lowercase()}. Fever days: ${f.feverDays}.")
+            f.highestTemperatureC?.let { appendLine("Highest temperature: ${"%.1f".format(java.util.Locale.ROOT, it)} °C.") }
+            if (f.latest.isNotEmpty()) appendLine("Latest check-in (0 none to 3 very bad): ${f.latest.entries.joinToString { "${it.key.lowercase().replace('_', ' ')} ${it.value}" }}.")
+            f.restingHrAboveUsual?.let { appendLine("Resting heart rate against their usual: ${if (it >= 0) "+" else ""}$it bpm.") }
+            if (f.callDoctor) appendLine("The app has said it's worth a call to their doctor.")
+            if (f.higherRisk) appendLine("They may be at higher risk, so the app suggests calling a doctor early.")
+        }.trim()
     }
 
     private suspend fun symptomsText(user: User, count: Int, cycle: Boolean): String = buildString {

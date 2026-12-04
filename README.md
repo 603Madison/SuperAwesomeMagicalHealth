@@ -837,7 +837,7 @@ entries** add `log_food`, `log_water`, `log_weight`, `log_workout` and `check_in
 
 The private features are opt-in per link: **Also let it see** Mind (`mind`, `journal`), Cycle
 (`cycle`), Bladder & bowel (`continence`, `supplies`, `continence_progress`), Medications
-(`medications`), Autism & ADHD (`neuro`), Transition (`transition`) and the others, with
+(`medications`), Symptoms (`symptoms`, and `illness` for a cold, flu or COVID being tracked), Autism & ADHD (`neuro`), Transition (`transition`) and the others, with
 `log_mood`, `log_cycle_day`, `log_continence`, `log_dose`, `log_overload`, `log_energy` and
 `log_moment` for links that may log. `conditions` lists only the conditions whose private
 features the link may see. Photos are never offered. An admin's

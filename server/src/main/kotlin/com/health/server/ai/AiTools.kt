@@ -42,6 +42,7 @@ object AiTools {
         "vitals" to Module.VITALS,
         "habits" to Module.HABITS,
         "symptoms" to Module.SYMPTOMS,
+        "illness" to Module.SYMPTOMS,
         "hormones" to Module.HORMONES,
         "appointments" to Module.APPOINTMENTS,
         "neuro" to Module.NEURO,

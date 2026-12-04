@@ -989,8 +989,10 @@ reminder 48 hours after a negative COVID home test (webhook event `illness.retes
 another test"; private title "A reminder"). The + offers it as the quick action `ILL`, and health
 alerts on getting ill or a fever offer to start one.
 
-`IllnessRules.facts` gives the episode as numbers and facts only (`IllnessFacts`), for the
-assistant to explain one day; nothing sends it anywhere yet.
+`IllnessRules.facts` gives the episode as numbers and facts only (`IllnessFacts`): the `illness`
+tool (AI connector links and the assistant, with Symptoms allowed, `AiTools.MODULES`) reads the
+episode going now, or the latest in 60 days, from it. Never notes or anything else the person
+wrote; thermometer readings and overnight signs only as far as the link may see Vitals and Sleep.
 
 ### Stress and resilience
 

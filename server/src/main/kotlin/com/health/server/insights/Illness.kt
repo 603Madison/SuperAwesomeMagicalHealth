@@ -526,8 +526,8 @@ object IllnessRules {
 
     /**
      * The episode as numbers and facts only, for the assistant to explain in its own words.
-     * TODO(ai): once the assistant offers it (a tool in ai/AiTools.MODULES, with Module.SYMPTOMS),
-     * hand it [facts] rather than anything the person wrote: no notes, no other symptoms' words.
+     * The assistant and AI connector links read it through the `illness` tool (mcp/Mcp.kt, listed in
+     * ai/AiTools.MODULES with Module.SYMPTOMS): facts only, never anything the person wrote.
      */
     fun facts(i: Input, picture: IllnessPicture, course: IllnessCourse): IllnessFacts = IllnessFacts(
         day = course.day,

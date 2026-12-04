@@ -444,6 +444,10 @@ class TrackingTest {
         val logging = link("""{"allowLogging":true,"modules":["SYMPTOMS"]}""")
         assertTrue(tools(logging).containsAll(listOf("symptoms", "log_symptom", "log_blood_pressure", "log_glucose", "log_drink", "tick_habit")))
         assertTrue(call(logging, "symptoms").contains("headache 5/10; triggers screens"))
+        // Feeling ill: with Symptoms, facts only; nothing tracked yet says so.
+        assertFalse("illness" in plainTools)
+        assertTrue("illness" in tools(logging))
+        assertEquals("No cold, flu or COVID tracked in the last 60 days.", call(logging, "illness"))
         assertTrue(call(logging, "log_blood_pressure", """{"systolic":142,"diastolic":91,"pulse":70}""").startsWith("Logged 142/91, pulse 70 (high (stage 2))"))
         assertTrue(call(logging, "vitals").contains("142/91 (high (stage 2)), pulse 70"))
         assertTrue(call(logging, "log_glucose", """{"value":99,"unit":"mg/dL","context":"FASTING"}""").startsWith("Logged 5.5 mmol/L (fasting)"))
