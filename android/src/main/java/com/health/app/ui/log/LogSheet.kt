@@ -284,7 +284,7 @@ fun LogHost(
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     val today = LocalDate.now(zone)
     val modules = com.health.app.ui.care.shownModules()
-    val available = TodayLayout.quickActions(modules, showsField(Fields.NUTRITION_WATER), com.health.app.ui.modules.body.measurementsShown(), energy = showsField(Fields.NEURO_ENERGY))
+    val available = TodayLayout.quickActions(modules, showsField(Fields.NUTRITION_WATER), com.health.app.ui.modules.body.measurementsShown(), energy = showsField(Fields.NEURO_ENERGY), illness = showsField(Fields.SYMPTOMS_ILLNESS))
     // Energy is the quick energy and focus check-in with Autism & ADHD; Mind's own budget is its page.
     val checkIns = quickCheckIn(modules, shownFields())
 
@@ -315,6 +315,8 @@ fun LogHost(
             QuickAction.MEASUREMENTS -> open("measurements")
             QuickAction.APPOINTMENT -> open("appointments/edit")
             QuickAction.MEDITATE -> open("meditation")
+            // Today's check-in while one's going on; otherwise starting one.
+            QuickAction.ILL -> open(com.health.app.ui.tracking.IllnessText.CHECK_IN_ROUTE)
         }
     }
 

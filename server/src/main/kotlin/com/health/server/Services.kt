@@ -222,6 +222,23 @@ class Services(
         days.showsWater = { userId -> conditions.shows(userId, com.health.api.Fields.NUTRITION_WATER) }
     }
 
+    /** Feeling ill with a cold, flu or COVID (part of Symptoms). */
+    val illness: com.health.server.tracking.IllnessService = com.health.server.tracking.IllnessService(entries, profiles, days, records, clock).also { s ->
+        s.risk = { userId, today ->
+            val profile = profiles.get(userId)
+            val age = profile.birthYear?.let { today.year - it }
+            val stage = if (com.health.api.Module.CYCLE in profile.modules) lifeStages.info(userId) else null
+            val (pregnant, birth) = com.health.server.tracking.IllnessHooks.pregnancyRisk(stage, today)
+            val mine = conditions.get(userId).conditions.filter { com.health.server.tracking.IllnessHooks.current(it.status) }.map { it.name }
+            com.health.server.insights.IllnessRules.risk(age, pregnant, birth, mine)
+        }
+        s.medicines = { userId, from, to ->
+            val zone = profiles.days(userId)
+            val doses = modules.meds.doses(userId, zone.dateOf(from), zone.dateOf(to)).filter { it.at in from..to }
+            com.health.server.tracking.IllnessHooks.medicines(doses, modules.meds.list(userId, all = true))
+        }
+    }
+
     /** Each person's own nutrient targets; with pregnancy, what the day's vitamin and mineral targets need. */
     val nutrientTargets = com.health.server.food.NutrientTargetsService(userSettings, profiles, lifeStages).also { t ->
         days.nutrientContext = { userId, date -> com.health.server.insights.NutrientContext(t.own(userId), t.pregnant(userId, date)) }
@@ -244,6 +261,7 @@ class Services(
             hormones, lifeStages, appointments,
             *com.health.server.care.CoreQuestions.all(modules.mind, modules.cycle, modules.continence, modules.meds, days, clock).toTypedArray(),
             VitalsHooks(tracking.vitals, clock), DrinksHooks(tracking.drinks), SymptomsHooks(tracking.symptoms),
+            com.health.server.tracking.IllnessHooks(illness, clock, shown = { conditions.shows(it, com.health.api.Fields.SYMPTOMS_ILLNESS) }),
             HabitsHooks(tracking.habits, clock), StressHooks(days),
             neuro, transition, com.health.server.transition.MeasurementHooks(records),
             com.health.server.modules.ContinenceHooks(modules.continence, clock, supplies),

@@ -1,4 +1,5 @@
 import type {
+  IllnessCheckIn, IllnessEpisode, IllnessOverview, IllnessStart, IllnessTest, IllnessView,
   AdminSettings, AuthConfig, CheckIn, DayFeed, DaySummary, Device, Food, FoodDay, FoodEntry, FoodSearch, FoodSuggestions, Meal, Metric, Nutrients,
   OidcSettings, Point, Profile, Sample, ServerSettings, SessionInfo, SleepSummary, Trends, User, WaterEntry, Workout,
   ContinenceEntry, ContinenceSummary, ContinenceWearing, ContinenceDiary, MealiePlan, MealieRecipes, MealieStatus, ShoppingList, ProductStats, CrisisResource, CycleDay, CycleOverview, DoseLog, JournalEntry, LabResult, Medication, MedsDay, MedsHistory, RecordProvider, SecurityStatus, UsdaLocalStatus, BackupSchedule, BackupStatus,
@@ -410,6 +411,18 @@ export const api = {
   saveMigraine: (m: Migraine) => (m.id ? put<Migraine>(`/api/symptoms/migraines/${q(m.id)}`, m) : post<Migraine>("/api/symptoms/migraines", m)),
   deleteMigraine: (id: string) => del<unknown>(`/api/symptoms/migraines/${q(id)}`),
   symptomsSummary: (days = 90) => get<SymptomsSummary>(`/api/symptoms/summary?days=${days}`),
+  // Feeling ill: a cold, flu or COVID (part of Symptoms)
+  illness: () => get<IllnessOverview>("/api/illness"),
+  illnessEpisode: (id: string) => get<IllnessView>(`/api/illness/${q(id)}`),
+  startIllness: (s: IllnessStart) => post<IllnessView>("/api/illness", s),
+  updateIllness: (e: IllnessEpisode) => put<IllnessView>(`/api/illness/${q(e.id ?? "")}`, e),
+  endIllness: (id: string, at?: number) => post<IllnessView>(`/api/illness/${q(id)}/end`, { at }),
+  deleteIllness: (id: string) => del<unknown>(`/api/illness/${q(id)}`),
+  saveIllnessCheckIn: (episodeId: string, c: IllnessCheckIn) =>
+    (c.id ? put<IllnessCheckIn>(`/api/illness/${q(episodeId)}/checkins/${q(c.id)}`, c) : post<IllnessCheckIn>(`/api/illness/${q(episodeId)}/checkins`, c)),
+  deleteIllnessCheckIn: (episodeId: string, id: string) => del<unknown>(`/api/illness/${q(episodeId)}/checkins/${q(id)}`),
+  addIllnessTest: (episodeId: string, t: IllnessTest) => post<IllnessView>(`/api/illness/${q(episodeId)}/tests`, t),
+  deleteIllnessTest: (episodeId: string, id: string) => del<IllnessView>(`/api/illness/${q(episodeId)}/tests/${q(id)}`),
   zipPlace: (zip: string) => get<Place>(`/api/places/zip/${encodeURIComponent(zip)}`),
 
   // Habits

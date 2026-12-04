@@ -342,6 +342,7 @@ fun nowIcon(kind: NowKind): ImageVector = when (kind) {
     NowKind.CLAIM_DENIED -> Icons.AutoMirrored.Rounded.ReceiptLong
     NowKind.ACCOUNT -> Icons.Rounded.Key
     NowKind.INSIGHT -> Icons.Rounded.AutoAwesome
+    NowKind.ILLNESS_CHECK_IN -> Icons.Rounded.Thermostat
     NowKind.OTHER -> Icons.Rounded.Schedule
 }
 

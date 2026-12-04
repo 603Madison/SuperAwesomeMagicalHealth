@@ -201,6 +201,13 @@ database, and shown to an AI connector only if the person says so when making it
   **migraines** with aura, timing and medication. What went with them in your own data: short
   nights, stressful days, caffeine, alcohol, your cycle, and falling **air pressure** (from
   the US National Weather Service, for the ZIP code you set, if the admin allows it).
+  **Feeling ill** tracks a cold, flu or COVID day by day: what you feel, home tests, what
+  helps, and what your thermometer and wearables noticed. It says which of the three it looks
+  most like and why (never a diagnosis: only a test can tell COVID and flu apart), the stage
+  it's usually at by now, how it's going, when most people feel better and what often comes
+  next, from CDC and NHS guidance. When to get help is always on the page, and it nudges you to
+  call a doctor when it runs longer than usual or gets worse after getting better, or early if
+  you may be at higher risk.
 - **Hormone therapy**, of any kind: hormone medications with how long you've been on them and
   every **dose change**, your **levels against the target ranges your clinician set**, and when
   labs are next due.

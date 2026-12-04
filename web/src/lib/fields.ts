@@ -84,6 +84,9 @@ export const F = {
   TRANSITION_MOMENTS: "transition.moments",
   TRANSITION_MEASUREMENTS: "transition.measurements",
 
+  // Feeling ill: a cold, flu or COVID (part of Symptoms).
+  SYMPTOMS_ILLNESS: "symptoms.illness",
+
   BODY_MEASUREMENTS: "body.measurements",
   NUTRITION_WATER: "nutrition.water",
   NUTRITION_MICROS: "nutrition.micros",
@@ -104,6 +107,7 @@ export const DEFAULT_FIELDS: string[] = [
   F.FOOD_GRADES,
   F.MEDITATION_FELT_AFTER,
   F.APPOINTMENTS_VIDEO,
+  F.SYMPTOMS_ILLNESS,
 ];
 
 /** Every field, in the order settings pages list them: its feature and label. */
@@ -173,6 +177,7 @@ export const ALL_FIELDS: { key: string; module: Module; label: string }[] = [
   { key: F.TRANSITION_HAIR, module: "TRANSITION", label: "Hair removal" },
   { key: F.TRANSITION_MOMENTS, module: "TRANSITION", label: "Euphoria and dysphoria" },
   { key: F.TRANSITION_MEASUREMENTS, module: "TRANSITION", label: "Body measurements" },
+  { key: F.SYMPTOMS_ILLNESS, module: "SYMPTOMS", label: "Feeling ill: cold, flu or COVID" },
   { key: F.BODY_MEASUREMENTS, module: "BODY", label: "Body measurements" },
   { key: F.NUTRITION_WATER, module: "NUTRITION", label: "Water" },
   { key: F.NUTRITION_MICROS, module: "NUTRITION", label: "Vitamins & minerals" },

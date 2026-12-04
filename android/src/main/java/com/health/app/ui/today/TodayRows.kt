@@ -55,9 +55,9 @@ object TodayRows {
         if (viewing) "Some of their day is locked with their own key, so it isn't shown here."
         else "What's locked with your key shows here once this device is unlocked."
 
-    /** What the + sheet offers from Right now: the things to log there and then (a change, a dose, energy, voice practice). */
+    /** What the + sheet offers from Right now: the things to log there and then (a change, a dose, energy, voice practice, feeling ill). */
     fun logNow(items: List<NowItem>): List<NowItem> =
-        items.filter { it.action?.action in setOf(NowAction.CONTINENCE_CHANGE, NowAction.DOSE_TAKE, NowAction.ENERGY_ADD, NowAction.VOICE_START) }
+        items.filter { it.action?.action in setOf(NowAction.CONTINENCE_CHANGE, NowAction.DOSE_TAKE, NowAction.ENERGY_ADD, NowAction.VOICE_START, NowAction.ILLNESS_CHECK_IN) }
             .sortedByDescending { it.priority }
 
     /** The video visit's link a Right now item's Join opens: only an https one ([com.health.api.VideoLinks]); null for any other action. */
@@ -80,6 +80,7 @@ object TodayRows {
             NowAction.ENERGY_ADD -> if (item.module == Module.NEURO) "Check in on your energy and focus" else "Log your energy"
             NowAction.VOICE_START -> "Start voice practice"
             NowAction.CONTINENCE_CHANGE -> "Log a change"
+            NowAction.ILLNESS_CHECK_IN -> "Check in on how you're feeling"
             else -> "${action.label} ${item.title}"
         }
     }
@@ -119,6 +120,8 @@ object TodayRows {
             NowAction.KEY_APPROVE -> com.health.app.ui.security.OwnKeyWords.ROUTE
             // Something the assistant noticed, or a data check: its page (opening it marks them seen).
             NowAction.INSIGHT_OPEN -> com.health.app.ui.ai.Noticed.ROUTE
+            // Feeling ill: today's check-in, on its page.
+            NowAction.ILLNESS_CHECK_IN -> com.health.app.ui.tracking.IllnessText.CHECK_IN_ROUTE
             else -> item.page?.let { InsightLinks.target(it, modules).route }
         }
     }

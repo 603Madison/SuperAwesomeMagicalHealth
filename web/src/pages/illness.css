@@ -1,0 +1,46 @@
+/* pages/Illness.tsx: loaded with the page (its own chunk); the theme's tokens are global, in styles.css. */
+.illness-now .stats { margin-bottom: 4px; }
+.illness-stage { font-weight: var(--w-medium); }
+.illness-now p { margin: 0; }
+.illness-now { display: flex; flex-direction: column; gap: 10px; }
+.illness-now .btn { align-self: flex-start; }
+
+/* Which it looks most like: each reason with the one it's about. */
+.illness-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.illness-reasons li { line-height: 1.45; }
+.illness-reasons li.is-against { color: var(--muted); }
+.illness-like { display: inline-flex; padding: 1px 8px; margin-right: 4px; border-radius: 999px; font-size: 0.78rem; font-weight: var(--w-semibold); }
+.illness-like.like-cold { background: color-mix(in srgb, var(--c2) 20%, transparent); color: color-mix(in srgb, var(--c2) 75%, var(--text)); }
+.illness-like.like-flu { background: color-mix(in srgb, var(--c3) 20%, transparent); color: color-mix(in srgb, var(--c3) 75%, var(--text)); }
+.illness-like.like-covid { background: color-mix(in srgb, var(--c1) 20%, transparent); color: color-mix(in srgb, var(--c1) 75%, var(--text)); }
+.illness-test-advice { padding: 10px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--primary) 9%, var(--card)); }
+
+.illness-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+.illness-sub { margin: 12px 0 4px; font-size: 0.92rem; font-weight: var(--w-semibold); }
+
+/* When to get help: always on the page. */
+.illness-help { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.illness-help-title { font-size: 1.05rem; font-weight: var(--w-semibold); margin: 0; }
+.illness-help .alert-urgent ul, .illness-doctor-list ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; line-height: 1.45; }
+.illness-help .alert-urgent li { font-weight: var(--w-medium); }
+.illness-doctor-list { padding: 12px 16px; border-radius: 14px; background: color-mix(in srgb, var(--c3) 12%, var(--card)); }
+.illness-doctor-list h4, .illness-doctor h4 { margin: 0; font-size: 1rem; font-weight: var(--w-bold); }
+.illness-early { padding: 12px 16px; border-radius: 14px; background: var(--primary-container); color: var(--on-primary-container); }
+.illness-early p { margin: 0; line-height: 1.5; }
+.illness-early .muted { color: inherit; opacity: 0.85; margin-top: 4px; }
+.illness-doctor { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--c3) 18%, var(--card)); }
+.illness-doctor svg { flex: none; margin-top: 2px; }
+.illness-doctor p { margin: 4px 0 0; line-height: 1.5; }
+
+/* The check-in's chips: deeper for worse. */
+.illness-chips .chip.level-1 { background: color-mix(in srgb, var(--primary) 14%, var(--card)); color: var(--text); }
+.illness-chips .chip.level-2 { background: color-mix(in srgb, var(--primary) 30%, var(--card)); color: var(--text); }
+.illness-chips .chip.level-3 { background: var(--primary-container); color: var(--on-primary-container); }
+.illness-level { opacity: 0.8; font-weight: var(--w-medium); }
+.illness-warn { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--danger-container); color: var(--on-danger-container); font-weight: var(--w-medium); }
+
+.row-icon.illness-load { font-variant-numeric: tabular-nums; font-weight: var(--w-semibold); }
+.row-icon.illness-result.is-positive { background: color-mix(in srgb, var(--c3) 22%, transparent); }
+.row-icon.illness-result.is-negative { background: color-mix(in srgb, var(--c2) 22%, transparent); }
+a.illness-past { color: inherit; text-decoration: none; }
+a.illness-past:hover { background: var(--surface-2); }

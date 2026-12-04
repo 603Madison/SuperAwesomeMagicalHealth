@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Healing
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +64,7 @@ import com.health.app.attempt
 import com.health.app.net.addMigraine
 import com.health.app.net.deleteMigraine
 import com.health.app.net.deleteSymptom
+import com.health.app.net.illness
 import com.health.app.net.migraines
 import com.health.app.net.zipPlace
 import com.health.app.net.symptoms
@@ -105,6 +107,8 @@ data class SymptomsState(
     val migraines: List<Migraine> = emptyList(),
     val summary: SymptomsSummary? = null,
     val place: Place? = null,
+    /** Feeling ill: the one going on, and the ones before (null until loaded, or with an older server). */
+    val illness: com.health.api.IllnessOverview? = null,
     /** A ZIP code being looked up. */
     val finding: Boolean = false,
     val loading: Boolean = true,
@@ -131,7 +135,9 @@ class SymptomsViewModel(private val c: Container) : ViewModel() {
                 val entries = async { c.ui.symptoms(30) }
                 val migraines = async { c.ui.migraines(90) }
                 val summary = async { c.ui.symptomsSummary(90) }
-                _state.update { it.copy(entries = entries.await(), migraines = migraines.await(), summary = summary.await(), loading = false) }
+                // Feeling ill's line: quietly nothing when it can't load (an older server).
+                val illness = async { attempt { c.ui.illness() }.getOrNull() }
+                _state.update { it.copy(entries = entries.await(), migraines = migraines.await(), summary = summary.await(), illness = illness.await(), loading = false) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "Couldn't load your symptoms") }
             }
@@ -183,10 +189,12 @@ class SymptomsActions(
     val deleteMigraine: (String) -> Unit = {},
     val findZip: (String) -> Unit = {},
     val setPlace: (Place?) -> Unit = {},
+    /** Opens a page of the app's (Feeling ill). */
+    val open: (String) -> Unit = {},
 )
 
 @Composable
-fun SymptomsRoute() {
+fun SymptomsRoute(onOpen: (String) -> Unit = {}) {
     val c = appContainer()
     val vm = viewModel { SymptomsViewModel(c) }
     val state by vm.state.collectAsState()
@@ -194,8 +202,9 @@ fun SymptomsRoute() {
         state, c.zone(),
         SymptomsActions(
             retry = { vm.load() }, save = { vm.save(it) }, delete = { vm.delete(it) }, saveMigraine = { vm.saveMigraine(it) },
-            deleteMigraine = { vm.deleteMigraine(it) }, findZip = vm::findZip, setPlace = { vm.setPlace(it) },
+            deleteMigraine = { vm.deleteMigraine(it) }, findZip = vm::findZip, setPlace = { vm.setPlace(it) }, open = onOpen,
         ),
+        illness = com.health.app.ui.components.showsField(com.health.api.Fields.SYMPTOMS_ILLNESS),
     )
 }
 
@@ -207,8 +216,10 @@ fun severityColor(severity: Int) = when {
 }
 
 /** Symptoms' sections in the default order (the sections of [FeatureScreens.SYMPTOMS]); nothing to log while viewing a share. */
-fun symptomsSections(readOnly: Boolean = false): List<ArrangeItem> = buildList {
+fun symptomsSections(readOnly: Boolean = false, illness: Boolean = true): List<ArrangeItem> = buildList {
     if (!readOnly) add(ArrangeItem("log", "How are you feeling?"))
+    // A cold, flu or COVID, on its own page (Fields.SYMPTOMS_ILLNESS).
+    if (illness) add(ArrangeItem("illness", "Feeling ill"))
     add(ArrangeItem("migraine", "Migraine"))
     add(ArrangeItem("lately", "Lately"))
     add(ArrangeItem("summary", "Last three months"))
@@ -219,12 +230,18 @@ fun symptomsSections(readOnly: Boolean = false): List<ArrangeItem> = buildList {
 private const val QUICK_SYMPTOMS = 6
 
 @Composable
-fun SymptomsScreen(state: SymptomsState, zone: ZoneId, actions: SymptomsActions, now: Long = System.currentTimeMillis()) {
+fun SymptomsScreen(
+    state: SymptomsState,
+    zone: ZoneId,
+    actions: SymptomsActions,
+    now: Long = System.currentTimeMillis(),
+    illness: Boolean = true,
+) {
     var logging by remember { mutableStateOf<SymptomEntry?>(null) }
     var migraine by remember { mutableStateOf<Migraine?>(null) }
     var choosingPlace by remember { mutableStateOf(false) }
     val readOnly = com.health.app.ui.care.LocalReadOnly.current
-    val sections = symptomsSections(readOnly)
+    val sections = symptomsSections(readOnly, illness)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenTitle("Symptoms & pain", "What you feel, and what goes with it") {
             ArrangeAction(FeatureScreens.SYMPTOMS, "Symptoms & pain", sections)
@@ -245,6 +262,7 @@ fun SymptomsScreen(state: SymptomsState, zone: ZoneId, actions: SymptomsActions,
                             )
                         }
                     }
+                    "illness" -> IllnessLineCard(state.illness, readOnly, actions.open)
                     "migraine" -> MigraineCard(
                         state.open, zone, now, readOnly, onStart = { migraine = Migraine(System.currentTimeMillis(), severity = 6) },
                         onEnd = { m -> actions.saveMigraine(m.copy(end = System.currentTimeMillis())) }, onOpen = { migraine = it },
@@ -272,6 +290,24 @@ fun SymptomsScreen(state: SymptomsState, zone: ZoneId, actions: SymptomsActions,
         }
     }
     if (choosingPlace) PlaceDialog(state, actions) { choosingPlace = false }
+}
+
+/** Feeling ill, from Symptoms: the one going on and today's check-in, or a way to start one. */
+@Composable
+private fun IllnessLineCard(overview: com.health.api.IllnessOverview?, readOnly: Boolean, open: (String) -> Unit) {
+    val ongoing = overview?.open?.takeIf { it.episode.end == null }
+    if (readOnly && ongoing == null && overview?.past.isNullOrEmpty()) return
+    InfoCard(IllnessText.TITLE, icon = androidx.compose.material.icons.Icons.Rounded.Thermostat, onOpen = { open(IllnessText.ROUTE) }, openLabel = "Open ${IllnessText.TITLE}") {
+        when {
+            ongoing != null -> Text(ongoing.line, style = MaterialTheme.typography.bodyLarge)
+            readOnly -> Hint("Colds, flu and COVID tracked before.")
+            else -> Hint("A cold, flu or COVID? Track it day by day, and see which it looks most like and when people tend to feel better.")
+        }
+        if (!readOnly) {
+            Spacer(Modifier.height(8.dp))
+            FilledTonalButton(onClick = { open(if (ongoing != null) IllnessText.CHECK_IN_ROUTE else IllnessText.ROUTE) }) { Text(if (ongoing != null) "Check in" else "I'm feeling ill") }
+        }
+    }
 }
 
 @Composable

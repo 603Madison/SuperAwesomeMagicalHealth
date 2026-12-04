@@ -13,6 +13,7 @@ import { F, useFields } from "../lib/fields";
 import { dayLabel, dayOf, dayZone, hm, num, today as todayDate, useDayPicker } from "../lib/format";
 import { NAMES, playPath } from "../lib/nav";
 import { LOCKED_NOW_ID } from "../lib/ownKey";
+import { illnessCheckInPath } from "../lib/illness";
 import { useSession } from "../lib/session";
 import {
   actionIds, clockTime, dotOf, fightingSomething, forYou, knownAction, leadAlert, leadFromFeed, nextTrip, nowLine, rightNow, scoreSentence, trainingMinutes,
@@ -144,6 +145,8 @@ export function Today() {
       case "alert.open": navigate("/alerts"); return;
       // Something the assistant noticed, or a data check found: its page, at that note.
       case "insight.open": navigate(`/body/noticed${ids.insightId ? `#${encodeURIComponent(ids.insightId)}` : ""}`); return;
+      // Feeling ill: today's check-in, on its page.
+      case "illness.checkin": navigate(illnessCheckInPath()); return;
       // The evening's wind-down: the player, on the meditation it suggests.
       case "meditation.open": navigate(ids.meditationId ? playPath(ids.meditationId) : "/meditation"); return;
       // A denied claim: its page (opening it marks it seen, so the item goes).

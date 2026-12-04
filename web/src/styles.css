@@ -1466,7 +1466,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); min-height: 28p
 .alert-advice { margin-top: 4px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
 .alert-advice h4 { margin: 0 0 4px; font-size: 0.88rem; font-weight: var(--w-semibold); }
 .alert-advice p { font-size: 0.92rem; line-height: 1.5; }
-.alert-actions { display: flex; justify-content: flex-end; }
+.alert-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .alert-away { font-size: 0.9rem; font-weight: var(--w-medium); }
 .alert-details { display: flex; flex-direction: column; gap: 8px; }
 .alert-details summary { cursor: pointer; color: var(--primary); font-size: 0.88rem; font-weight: var(--w-medium); }

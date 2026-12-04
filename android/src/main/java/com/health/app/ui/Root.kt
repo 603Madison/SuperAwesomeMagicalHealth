@@ -442,7 +442,7 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         }
 
         // ---- Health alerts (under Body; also from Today's bell and card, and their notifications), your records and the assistant (under You).
-        page("alerts", nav) { com.health.app.ui.alerts.AlertsRoute(onBack = ::back) }
+        page("alerts", nav) { com.health.app.ui.alerts.AlertsRoute(onBack = ::back, onOpen = ::open) }
         // What your assistant noticed, and the app's own checks on the data (under Body; also from Right now and its notifications).
         page(com.health.app.ui.ai.Noticed.ROUTE, nav) { com.health.app.ui.ai.NoticedRoute(onBack = ::back, onOpen = ::open) }
         page("digest", nav) { DigestRoute(onBack = ::back, onSettings = { open(DIGEST_SETTINGS) }) }
@@ -534,7 +534,12 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         }
 
         page("vitals", nav) { VitalsRoute() }
-        page("symptoms", nav) { SymptomsRoute() }
+        page("symptoms", nav) { SymptomsRoute(onOpen = ::open) }
+        // Feeling ill (a cold, flu or COVID): the one going on, or ?id= one from before; ?checkin=1 and ?start= open their sheets.
+        page(com.health.app.ui.tracking.IllnessText.PATTERN, nav, listOf(arg("id"), arg("checkin"), arg("start"))) { back ->
+            val a = back.arguments
+            com.health.app.ui.tracking.IllnessRoute(a?.getString("id"), a?.getString("checkin") != null, a?.getString("start")?.toLongOrNull(), onBack = ::back, onOpen = ::open)
+        }
         page("habits", nav) { HabitsRoute() }
         page("hormones", nav) { HormonesRoute(onEditMedication = { id -> nav.navigate("meds/edit" + (id?.let { "?id=$it" } ?: "")) }) }
         page("appointments", nav) { AppointmentsRoute(onOpen = { id -> nav.navigate("appointments/edit" + (id?.let { "?id=$it" } ?: "")) }) }

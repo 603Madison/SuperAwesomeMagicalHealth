@@ -73,6 +73,7 @@ object InsightLinks {
         AppPage.VITALS -> Target(page, "vitals", "Blood pressure & glucose")
         AppPage.HABITS -> Target(page, "habits", "Habits")
         AppPage.SYMPTOMS -> Target(page, "symptoms", "Symptoms & pain")
+        AppPage.ILLNESS -> Target(page, com.health.app.ui.tracking.IllnessText.ROUTE, com.health.app.ui.tracking.IllnessText.TITLE)
         AppPage.HORMONES -> Target(page, "hormones", "Hormone therapy")
         AppPage.APPOINTMENTS -> Target(page, "appointments", "Appointments")
         AppPage.NEURO -> if (Module.NEURO in modules) Target(page, "neuro", "Autism & ADHD") else Target(page, "mind", "Mind")

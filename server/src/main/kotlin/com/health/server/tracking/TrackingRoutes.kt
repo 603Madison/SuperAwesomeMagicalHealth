@@ -73,6 +73,25 @@ fun Route.trackingRoutes(services: Services) {
         }
     }
 
+    // Feeling ill: a cold, flu or COVID (tracking/Illness.kt). A viewer of a share with Symptoms reads, filtered by what else is shared.
+    route("/api/illness") {
+        val ill = services.illness
+        fun ApplicationCall.scope() = viewScope?.modules
+        get { call.respond(ill.overview(call.requireUser(services).id, call.scope())) }
+        post { call.respond(ill.start(call.requireUser(services).id, call.receive<com.health.api.IllnessStart>())) }
+        get("/{id}") { call.respond(ill.view(call.requireUser(services).id, call.id(), call.scope())) }
+        put("/{id}") { call.respond(ill.update(call.requireUser(services).id, call.id(), call.receive<com.health.api.IllnessEpisode>())) }
+        delete("/{id}") { ill.delete(call.requireUser(services).id, call.id()); call.respond(ok) }
+        post("/{id}/end") { call.respond(ill.end(call.requireUser(services).id, call.id(), call.receive<com.health.api.IllnessEnd>().at)) }
+        post("/{id}/checkins") { call.respond(ill.saveCheckIn(call.requireUser(services).id, call.id(), call.receive<com.health.api.IllnessCheckIn>())) }
+        put("/{id}/checkins/{checkIn}") {
+            call.respond(ill.saveCheckIn(call.requireUser(services).id, call.id(), call.receive<com.health.api.IllnessCheckIn>(), call.parameters["checkIn"] ?: throw ApiError.notFound()))
+        }
+        delete("/{id}/checkins/{checkIn}") { ill.deleteCheckIn(call.requireUser(services).id, call.id(), call.parameters["checkIn"] ?: throw ApiError.notFound()); call.respond(ok) }
+        post("/{id}/tests") { call.respond(ill.addTest(call.requireUser(services).id, call.id(), call.receive<com.health.api.IllnessTest>())) }
+        delete("/{id}/tests/{test}") { call.respond(ill.deleteTest(call.requireUser(services).id, call.id(), call.parameters["test"] ?: throw ApiError.notFound())) }
+    }
+
     route("/api/habits") {
         get { call.respond(t.habits.list(call.requireUser(services).id, call.request.queryParameters["all"] == "true")) }
         post { call.respond(t.habits.save(call.requireUser(services).id, call.receive<Habit>())) }

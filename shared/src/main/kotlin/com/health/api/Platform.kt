@@ -143,6 +143,8 @@ enum class WebhookEvent(val key: String, val label: String, val module: Module? 
     WIND_DOWN("meditation.reminder", "Time to wind down"),
     /** A health alert ([HealthAlert]): without details, only its level goes out. */
     HEALTH_ALERT("health.alert", "A health alert"),
+    /** Feeling ill: time for another COVID home test, 48 hours after a negative one. */
+    ILLNESS_RETEST("illness.retest", "Time for another test", Module.SYMPTOMS),
     TEST("test", "A test"),
 }
 

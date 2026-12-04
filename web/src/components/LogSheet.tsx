@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowUpDown, CalendarClock, CalendarHeart, Camera, Coffee, CupSoda, Droplet, Droplets, Dumbbell, GlassWater, Heart, HeartPulse, Layers, ListChecks,
-  Moon, MoonStar, Pill, Ruler, Salad, Smile, Sparkles, Stethoscope, Waves, Weight, Wind, Zap, type LucideIcon,
+  Moon, MoonStar, Pill, Ruler, Salad, Smile, Sparkles, Stethoscope, Thermometer, Waves, Weight, Wind, Zap, type LucideIcon,
 } from "lucide-react";
 import { useModules } from "../App";
 import { api } from "../lib/api";
@@ -15,6 +15,7 @@ import { BODY_MEASUREMENTS, LAYOUT_QUICK, QUICK_ACTIONS, arrange, type Meal, typ
 import { useReadOnly } from "../lib/viewing";
 import { useMealie } from "../pages/Mealie";
 import { playPath } from "../lib/nav";
+import { illnessCheckInPath } from "../lib/illness";
 import { quickDrink } from "../pages/Drinks";
 import { CheckInDialog, SleepDialog, WeightDialog, WorkoutDialog } from "./LogDialogs";
 import { ArrangePanel } from "./Arrange";
@@ -100,6 +101,8 @@ function useActions(onDialog: (d: Dialog) => void): LogAction[] {
     { id: "SLEEP", word: "Sleep", name: "Add a night's sleep", icon: Moon, run: () => onDialog("sleep") },
     { id: "CHECK_IN", word: "Check in", name: "Check in", icon: Smile, run: () => onDialog("checkin") },
     { id: "SYMPTOM", word: "Symptom", name: "Log a symptom", icon: Stethoscope, run: () => onDialog("symptom") },
+    // A cold, flu or COVID: today's check-in while one's going on, or starting one.
+    { id: "ILL", word: "Feeling ill", name: "Feeling ill: a cold, flu or COVID", icon: Thermometer, when: has(F.SYMPTOMS_ILLNESS), run: go(illnessCheckInPath()) },
     { id: "BLOOD_PRESSURE", word: "Blood pressure", name: "Log blood pressure", icon: HeartPulse, run: () => onDialog("bp") },
     { id: "GLUCOSE", word: "Glucose", name: "Log glucose", icon: Droplets, run: () => onDialog("glucose") },
     { id: "HABIT", word: "Habits", name: "Tick off a habit", icon: ListChecks, run: go("/habits") },
@@ -167,6 +170,8 @@ function Sheet({ onClose, onDialog, onArrange }: { onClose: () => void; onDialog
       right.push({ key: item.id, icon: Layers, tone: "primary", title: action.label, sub: [item.title, item.detail].filter(Boolean).join(" · "), run: () => onDialog("change") });
     } else if (action.action === "dose.take" && right.filter((r) => r.icon === Pill).length < 2) {
       right.push({ key: item.id, icon: Pill, tone: "primary", title: `${action.label} ${item.title}`, sub: item.detail ?? "", run: () => void take(item, ids) });
+    } else if (action.action === "illness.checkin") {
+      right.push({ key: item.id, icon: Thermometer, tone: "primary", title: item.title, sub: item.detail ?? "", run: () => { onClose(); navigate(illnessCheckInPath()); } });
     } else if (action.action === "meditation.open") {
       right.push({
         key: item.id, icon: MoonStar, tone: "primary", title: item.title, sub: item.detail ?? "A guided meditation",

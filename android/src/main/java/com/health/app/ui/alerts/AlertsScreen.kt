@@ -289,6 +289,8 @@ class AlertsActions(
     val refresh: () -> Unit = {},
     val retry: () -> Unit = {},
     val alarm: AlarmActions = AlarmActions(),
+    /** "Start tracking" on one about getting ill or a fever: Feeling ill, from when its signs began (null: Feeling ill doesn't show). */
+    val track: ((HealthAlert) -> Unit)? = null,
 )
 
 /** What the emergency alarm's card can do. */
@@ -303,7 +305,7 @@ class AlarmActions(
 )
 
 @Composable
-fun AlertsRoute(onBack: () -> Unit) {
+fun AlertsRoute(onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val c = appContainer()
     val vm = viewModel { AlertsViewModel(c) }
     val state by vm.state.collectAsState()
@@ -315,7 +317,9 @@ fun AlertsRoute(onBack: () -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    val tracks = com.health.app.ui.components.showsField(com.health.api.Fields.SYMPTOMS_ILLNESS)
     val actions = AlertsActions(
+        track = if (tracks) { a -> onOpen(com.health.app.ui.tracking.IllnessText.startRoute(a.start)) } else null,
         back = onBack, putAway = vm::putAway, saveSettings = vm::saveSettings, resetTuning = vm::resetTuning, refresh = vm::refresh, retry = { vm.load() },
         alarm = AlarmActions(
             setArmed = vm::setAlarm, quiet = vm::quietFor, test = vm::testAlarm,
@@ -349,7 +353,7 @@ fun AlertsScreen(state: AlertsState, zone: ZoneId, actions: AlertsActions, today
                     if (data.limits.isNotBlank()) Limits(data.limits)
                     Sections(arrangedIn(FeatureScreens.ALERTS, Alerts.SECTIONS)) { id ->
                         when (id) {
-                            "alerts" -> AlertList(data, state.alerts, state.fresh, zone, today, actions.putAway)
+                            "alerts" -> AlertList(data, state.alerts, state.fresh, zone, today, actions.putAway, actions.track)
                             "watching" -> WatchingCard(data.watching)
                             "settings" -> SettingsCard(data.settings, data.tuning, state.saving, actions.saveSettings, actions.resetTuning)
                             "emergency" -> state.alarm?.let { EmergencyAlarmCard(it, actions.alarm) }
@@ -374,7 +378,10 @@ private fun Limits(text: String) {
 }
 
 @Composable
-private fun AlertList(data: HealthAlerts, alerts: List<HealthAlert>, fresh: Set<String>, zone: ZoneId, today: LocalDate, putAway: (HealthAlert, AlertDismiss?) -> Unit) {
+private fun AlertList(
+    data: HealthAlerts, alerts: List<HealthAlert>, fresh: Set<String>, zone: ZoneId, today: LocalDate, putAway: (HealthAlert, AlertDismiss?) -> Unit,
+    track: ((HealthAlert) -> Unit)? = null,
+) {
     if (alerts.isEmpty()) {
         InfoCard(null) {
             EmptyState(Icons.Rounded.MonitorHeart, "Nothing out of the ordinary", Alerts.emptyText(data.settings, data.watching)) {
@@ -389,7 +396,9 @@ private fun AlertList(data: HealthAlerts, alerts: List<HealthAlert>, fresh: Set<
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        alerts.forEach { a -> AlertCard(a, a.id in fresh, zone, today) { answer -> putAway(a, answer) } }
+        alerts.forEach { a ->
+            AlertCard(a, a.id in fresh, zone, today, track?.takeIf { com.health.app.ui.tracking.IllnessText.startsFrom(a.kind) }?.let { t -> { t(a) } }) { answer -> putAway(a, answer) }
+        }
     }
 }
 
@@ -404,7 +413,7 @@ private fun levelColor(level: AlertLevel, away: Boolean): Color = when {
 
 /** One alert: how soon to act, what happened and when, the readings behind it, and what to do. */
 @Composable
-private fun AlertCard(a: HealthAlert, isNew: Boolean, zone: ZoneId, today: LocalDate, onPutAway: (AlertDismiss?) -> Unit) {
+private fun AlertCard(a: HealthAlert, isNew: Boolean, zone: ZoneId, today: LocalDate, onTrack: (() -> Unit)?, onPutAway: (AlertDismiss?) -> Unit) {
     val away = Alerts.isAway(a)
     val urgent = a.level == AlertLevel.URGENT && !away
     var showDetails by remember(a.id) { mutableStateOf(false) }
@@ -433,7 +442,10 @@ private fun AlertCard(a: HealthAlert, isNew: Boolean, zone: ZoneId, today: Local
             Spacer(Modifier.height(10.dp))
             Details(a, advice = !urgent)
             Spacer(Modifier.height(6.dp))
-            PutAway(a, onPutAway)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                onTrack?.let { FilledTonalButton(onClick = it) { Text("Start tracking") } }
+                PutAway(a, onPutAway)
+            }
         }
     }
 }

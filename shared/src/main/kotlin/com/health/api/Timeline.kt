@@ -54,6 +54,8 @@ enum class TimelineKind {
     CLAIM,
     /** Something the assistant noticed, or the app's data checks found (AiInsights.kt). Never shared. */
     INSIGHT,
+    /** Feeling ill (Illness.kt): it began, a check-in, a home test, feeling better. */
+    ILLNESS,
     OTHER,
 }
 
@@ -112,6 +114,8 @@ enum class NowKind {
     ACCOUNT,
     /** Something new the assistant noticed, or a data check found, not looked at yet. Never shared. */
     INSIGHT,
+    /** Feeling ill (Illness.kt): today's check-in, not done yet. */
+    ILLNESS_CHECK_IN,
     OTHER,
 }
 
@@ -122,7 +126,7 @@ data class NowAction(
     val label: String,
     /** What it does: one of the keys below. */
     val action: String,
-    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "url" (a video visit's), "alertId", "meditationId", "claimId". */
+    /** What it needs, by name: "medicationId", "scheduledFor" (epoch ms), "supplyId", "meal", "date", "lessonId", "appointmentId", "url" (a video visit's), "alertId", "meditationId", "claimId", "episodeId". */
     val ids: Map<String, String> = emptyMap(),
 ) {
     companion object {
@@ -156,6 +160,8 @@ data class NowAction(
         const val KEY_APPROVE = "key.approve"
         /** Opens what the assistant noticed (Body's card), at one ([ids]: insightId). */
         const val INSIGHT_OPEN = "insight.open"
+        /** Opens today's check-in for an illness ([ids]: episodeId). */
+        const val ILLNESS_CHECK_IN = "illness.checkin"
     }
 }
 

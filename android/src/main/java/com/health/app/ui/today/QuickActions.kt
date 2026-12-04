@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.Wc
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +60,7 @@ object QuickActions {
         QuickAction.MEASUREMENTS -> Icons.Rounded.Straighten
         QuickAction.APPOINTMENT -> Icons.AutoMirrored.Rounded.EventNote
         QuickAction.MEDITATE -> Icons.Rounded.SelfImprovement
+        QuickAction.ILL -> Icons.Rounded.Thermostat
     }
 
     /** The word under a tile in the + sheet's grid: short, so four fit across a small phone. */
@@ -102,6 +104,7 @@ object QuickActions {
         QuickAction.PHOTO -> "Take a progress photo"
         QuickAction.MEASUREMENTS -> "Log measurements"
         QuickAction.APPOINTMENT -> "Add an appointment"
+        QuickAction.ILL -> "Feeling ill: a cold, flu or COVID"
         else -> action.label
     }
 }

@@ -117,6 +117,7 @@ class ArrangingTest {
         assertValid("recent", com.health.app.ui.recent.Recent.SECTIONS)
         assertValid("compare", com.health.app.ui.devices.Compare.SECTIONS)
         assertValid("privacy", com.health.app.ui.settings.WhereDataGoes.SECTIONS)
+        assertValid("illness", com.health.app.ui.tracking.IllnessText.SECTIONS)
     }
 
     @Test

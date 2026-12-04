@@ -98,6 +98,8 @@ const PARENTS: Record<string, { to: string; label: string }> = {
   "/bladder/settings": { to: "/bladder", label: "Bladder & bowel" },
   "/cycle/settings": { to: "/cycle", label: "Cycle" },
   "/transition/voice": { to: "/transition", label: "Transition" },
+  // Feeling ill: Care's Symptoms card opens it while it's going on.
+  "/symptoms/illness": { to: "/care", label: NAMES.care },
   "/assistant/sent": { to: "/assistant", label: NAMES.assistant },
   "/supplies": { to: "/care", label: NAMES.care },
   "/food/shopping": { to: "/food", label: "Food" },
@@ -138,6 +140,8 @@ export function backFor(pathname: string): { to: string; label: string } | null 
   if (PARENTS[path]) return PARENTS[path];
   // A meditation playing (/meditation/play/wind-down-10).
   if (under(path, "/meditation")) return { to: "/meditation", label: NAMES.meditation };
+  // A past illness (/symptoms/illness/i1).
+  if (under(path, "/symptoms/illness")) return { to: "/symptoms/illness", label: "Feeling ill" };
   // One claim (/claims/c1).
   if (under(path, "/claims")) return { to: "/claims", label: NAMES.claims };
   // A card's details (/body/hrv).

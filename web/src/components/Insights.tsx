@@ -22,6 +22,7 @@ const PAGES: Record<AppPage, { path: string; name: string }> = {
   VITALS: { path: "/vitals", name: "Blood pressure & glucose" },
   HABITS: { path: "/habits", name: "Habits" },
   SYMPTOMS: { path: "/symptoms", name: "Symptoms" },
+  ILLNESS: { path: "/symptoms/illness", name: "Feeling ill" },
   HORMONES: { path: "/hormones", name: "Hormone therapy" },
   APPOINTMENTS: { path: "/appointments", name: "Appointments" },
   NEURO: { path: "/neuro", name: "Autism & ADHD" },
@@ -40,7 +41,7 @@ const PAGES: Record<AppPage, { path: string; name: string }> = {
 /** The feature each page needs shared, for someone viewing a share (Summary.kt's AppPage.module). */
 const PAGE_MODULES: Partial<Record<AppPage, Module[]>> = {
   FOOD: ["NUTRITION"], MEDS: ["MEDICATIONS"], MIND: ["MIND"], CYCLE: ["CYCLE"], CONTINENCE: ["CONTINENCE"], SUPPLIES: ["CONTINENCE", "CYCLE"],
-  VITALS: ["VITALS"], HABITS: ["HABITS"], SYMPTOMS: ["SYMPTOMS"], HORMONES: ["HORMONES"], APPOINTMENTS: ["APPOINTMENTS"], NEURO: ["NEURO"],
+  VITALS: ["VITALS"], HABITS: ["HABITS"], SYMPTOMS: ["SYMPTOMS"], ILLNESS: ["SYMPTOMS"], HORMONES: ["HORMONES"], APPOINTMENTS: ["APPOINTMENTS"], NEURO: ["NEURO"],
   TRANSITION: ["TRANSITION"], PHOTOS: ["PHOTOS"], MEDITATION: ["MIND"], BODY: ["BODY"], SLEEP: ["SLEEP"], ACTIVITY: ["ACTIVITY"],
 };
 

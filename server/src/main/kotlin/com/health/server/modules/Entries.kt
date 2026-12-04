@@ -17,6 +17,8 @@ enum class EntryKind {
     HORMONE_SETTINGS, DOSE_CHANGE, LIFE_STAGE, KICKS, CONTRACTION, FEED, HOT_FLASH, APPOINTMENT,
     // Symptoms and migraines (tracking/Symptoms.kt).
     SYMPTOM, MIGRAINE,
+    // Feeling ill: an episode and its check-ins (tracking/Illness.kt).
+    ILLNESS, ILLNESS_CHECKIN,
     // Autism and ADHD (neuro/), and transition (transition/).
     NEURO_EVENT, NEURO_ENERGY, NEURO_CHECKIN, NEURO_FOCUS, NEURO_ROUTINE_RUN,
     TRANSITION_MILESTONE, TRANSITION_CHANGE, TRANSITION_VOICE, TRANSITION_HAIR, TRANSITION_MOMENT,

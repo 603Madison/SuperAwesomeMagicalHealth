@@ -14,6 +14,7 @@ import com.health.app.net.appointments
 import com.health.app.net.claimsSummary
 import com.health.app.net.continenceWearing
 import com.health.app.net.hormones
+import com.health.app.net.illness
 import com.health.app.net.mealiePlan
 import com.health.app.net.mealieStatus
 import com.health.app.net.meditationSummary
@@ -149,6 +150,7 @@ class CareViewModel(private val c: Container) : ViewModel() {
                 CarePart.ROUTINES -> api.routines().let { v -> { d: CareData -> d.copy(routines = v) } }
                 CarePart.MEDITATION -> api.meditationSummary(30).let { v -> { d: CareData -> d.copy(meditation = v) } }
                 // The person's own alone (never through a share): always the app's own sign-in.
+                CarePart.ILLNESS -> api.illness().let { v -> { d: CareData -> d.copy(illness = v) } }
                 CarePart.CLAIMS -> c.api.claimsSummary().also(c::claimsLoaded).let { v -> { d: CareData -> d.copy(claims = v) } }
             }
         }
