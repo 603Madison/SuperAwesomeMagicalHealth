@@ -347,6 +347,8 @@ function ThermometerCard({ readings, add, reload }: { readings: Sample[]; add?: 
   const remove = async (id: number) => {
     try { await api.deleteMeasurement(id); reload(); } catch (e) { errorToast(e); }
   };
+  // Viewing a share: only readings that are there (never the invitation to add one).
+  if (readings.length === 0 && !add) return null;
   return (
     <section className="panel-card body-card thermometer-card" aria-labelledby="thermometer-title">
       <div className="body-card-head"><h2 id="thermometer-title">Thermometer readings</h2></div>

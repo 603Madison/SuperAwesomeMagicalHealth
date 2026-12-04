@@ -94,7 +94,7 @@ export function Vitals() {
       <Card title="Temperature" icon={<Thermometer size={18} />} className="span-2" action={!readOnly && <CardAction label="Add a thermometer reading" onClick={() => setOpen("temperature")}><Plus size={18} /></CardAction>}>
         {(temperatures.data ?? []).length === 0 ? (
           <div className="notice-row">
-            <p className="muted">No thermometer readings in these days. Type one in, or pair a thermometer in Devices.</p>
+            <p className="muted">{readOnly ? "No thermometer readings in these days." : "No thermometer readings in these days. Type one in, or pair a thermometer in Devices."}</p>
             {!readOnly && <Button variant="ghost" onClick={() => setOpen("temperature")}><Plus size={16} aria-hidden="true" /> Add a reading</Button>}
           </div>
         ) : (

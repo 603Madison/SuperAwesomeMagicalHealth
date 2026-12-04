@@ -21,11 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.unit.dp
 import com.health.api.LayoutPrefs
 import com.health.api.Module
@@ -43,7 +39,6 @@ import com.health.app.ui.log.TemperatureDialog
 import com.health.app.ui.theme.HealthTheme
 import com.health.app.ui.today.TodayLayout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +46,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -96,7 +92,7 @@ class TemperatureScreenshotTest {
 
     /** The screen with the dialog open over it (a window of its own), as the phone shows it. */
     private fun saveWithDialog(name: String) {
-        compose.waitForIdle()
+        repeat(5) { ShadowLooper.idleMainLooper() }
         val view = compose.activity.window.decorView
         val dialog = checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView) { "No dialog is open" }
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -112,8 +108,6 @@ class TemperatureScreenshotTest {
         val dir = File("build/outputs/screenshots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
-
-    private fun shows(text: String) = assertTrue("Shows $text", compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty())
 
     /** Sleep and activity from a ring, Symptoms on, Vitals off: the day feed offers a temperature (a ring's likely body temperature). */
     private val modules = Module.DEFAULT + Module.SYMPTOMS
@@ -137,29 +131,39 @@ class TemperatureScreenshotTest {
     fun plusSheetOffersTemperature() {
         val quick = mutableListOf<QuickAction>()
         render { Plus(LogSheetActions(quick = { quick += it })) }
-        shows("Temperature")
+        compose.onNode(hasContentDescription("Log a temperature")).assertExists()
         save("plus_temperature")
         compose.onNode(hasContentDescription("Log a temperature")).performClick()
         assertEquals(listOf(QuickAction.TEMPERATURE), quick)
     }
 
-    @Test
-    fun entryInFahrenheit() {
-        var saved: Pair<Double, Long>? = null
-        render { TemperatureDialog(Units.IMPERIAL, zone, onDismiss = {}, initialText = "100.4", now = now) { c, at -> saved = c to at } }
-        shows("°F")
-        shows("From your thermometer, as it reads.")
-        shows("Today, 9:41 AM")
-        saveWithDialog("temperature_entry_f")
-        compose.onNodeWithText("Save").performClick()
-        assertEquals(38.0 to now, saved)
+    /**
+     * The entry open over the + sheet, [text] typed in. Its number field never lets Compose settle
+     * under Robolectric (on a phone it's fine; MealieScreenshotTest's servings are the same): set and
+     * drawn without waiting for idle. What it reads and saves is TemperatureEntryTest's.
+     */
+    private fun entry(name: String, text: String, dark: Boolean = false) {
+        compose.mainClock.autoAdvance = false
+        compose.activity.runOnUiThread {
+            compose.activity.setContent {
+                HealthTheme(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, palette = Palette.AURORA) {
+                    CompositionLocalProvider(LocalLayoutStore provides remember { MemoryLayoutStore(LayoutPrefs()) }, LocalReadOnly provides false) {
+                        AppFrame(selected = "today", snackbar = remember { SnackbarHostState() }, onTab = {}, canLog = true) {
+                            Plus(LogSheetActions())
+                            TemperatureDialog(Units.IMPERIAL, zone, onDismiss = {}, initialText = text, now = now) { _, _ -> }
+                        }
+                    }
+                }
+            }
+        }
+        saveWithDialog(name)
     }
 
+    /** 100.4 typed in, in °F, taken now ("Today, 9:41 AM"). */
     @Test
-    fun celsiusTypedWhereFahrenheitIsExpected() {
-        render(dark = true) { TemperatureDialog(Units.IMPERIAL, zone, onDismiss = {}, now = now) { _, _ -> } }
-        compose.onNode(hasSetTextAction()).performTextReplacement("37.8")
-        shows("That looks like °C. Your units are °F: 100.0 °F is the same.")
-        saveWithDialog("temperature_entry_celsius_dark")
-    }
+    fun entryInFahrenheit() = entry("temperature_entry_f", "100.4")
+
+    /** 37.8 typed where °F is expected: "That looks like °C. Your units are °F: 100.0 °F is the same." */
+    @Test
+    fun celsiusTypedWhereFahrenheitIsExpected() = entry("temperature_entry_celsius_dark", "37.8", dark = true)
 }

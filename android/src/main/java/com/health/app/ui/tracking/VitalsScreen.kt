@@ -323,7 +323,7 @@ private fun TemperatureCard(readings: List<com.health.api.Sample>, units: com.he
     fun text(c: Double) = com.health.app.ui.log.TemperatureEntry.shown(c, units)
     InfoCard("Temperature", icon = Icons.Rounded.Thermostat) {
         if (readings.isEmpty()) {
-            Hint("No thermometer readings in these days. Type one in, or pair a thermometer in Devices.")
+            Hint(if (onAdd == null) "No thermometer readings in these days." else "No thermometer readings in these days. Type one in, or pair a thermometer in Devices.")
             if (onAdd != null) TextButton(onClick = onAdd) { Text("Add a reading") }
             return@InfoCard
         }

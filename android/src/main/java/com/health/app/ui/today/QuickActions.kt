@@ -80,6 +80,7 @@ object QuickActions {
         QuickAction.OVERLOAD -> "Too much"
         QuickAction.MEASUREMENTS -> "Measure"
         QuickAction.APPOINTMENT -> "Visit"
+        QuickAction.TEMPERATURE -> "Temp"
         else -> action.label
     }
 
