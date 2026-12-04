@@ -2,13 +2,15 @@
 <p><b>Five tabs, organised by what you're doing.</b> <b>Today</b> is what needs you right now and your day as one timeline. <b>Body</b> is everything your devices measured, by day, week, month and year. <b>+</b> is the one way to log anything. <b>Care</b> has one card for each part of your health you look after. <b>You</b> is your devices, records, privacy and settings.</p>
 <p><b>Your devices, paired straight to the app.</b> Colmi smart rings (heart rate, HRV, blood oxygen, sleep, steps and skin temperature), chest straps, and any Bluetooth blood pressure cuff, glucose meter, scale, thermometer or pulse oximeter that speaks the standard health formats. Pebble watches, Garmin through Gadgetbridge, and anything in Health Connect too.</p>
 <p><b>Scores against your own usual.</b> Readiness, sleep and activity, stress and resilience, and trends, measured against your own baseline rather than a population average.</p>
-<p><b>Health alerts.</b> A heads-up when your readings look out of the ordinary for you: a heart rate that stays high at rest, low blood oxygen, a fever on the thermometer, high blood pressure or glucose, and the early signs of coming down with something. Each says how soon to act. Only the few that could need care now sound a loud alarm, which you can test and turn off; everything else is an ordinary notification. They're a heads-up from consumer devices, never a diagnosis.</p>
+<p><b>Health alerts.</b> A heads-up when your readings look out of the ordinary for you: a heart rate that stays high at rest, low blood oxygen, a fever on the thermometer, high blood pressure or glucose, and the early signs of coming down with something. Each says how soon to act. Only the few that could need care now sound a loud alarm, which you can test and turn off; everything else is an ordinary notification. They're a heads-up from consumer devices, never a diagnosis. A ring's skin temperature can show your likely body temperature once you've taken a few thermometer readings.</p>
+<p><b>Feeling ill?</b> Track a cold, flu or COVID day by day: what it looks most like and why (only a test can tell for sure), where you are in it, when people usually feel better, and when to get help.</p>
+<p><b>Your own AI, if you want it.</b> Plug in a model you run yourself (Ollama, Open WebUI, LM Studio) or, if you choose, a cloud one. It notices trends in your numbers, every note checked against your own data, and the app checks your data for gaps and slips without any AI at all.</p>
 <p><b>Log what matters to you.</b> Food (with barcode scanning, a photo, or the US government's food database), drinks, weight, workouts and how you feel. Turn on what else you want to keep:</p>
 <ul>
 <li>Mood, a private journal, check-ins and calming tools, with guided meditation for bedtime</li>
 <li>Your cycle, pregnancy, after a birth, perimenopause and menopause</li>
-<li>Medications with reminders, hormone therapy and lab results</li>
-<li>A bladder and bowel diary with supplies, symptoms and migraines, habits and appointments</li>
+<li>Medications with reminders, hormone therapy, lab results, and appointments with video visit links</li>
+<li>A bladder and bowel diary with supplies, symptoms and migraines, and habits</li>
 <li>Autism and ADHD, and transition, in kind, plain words</li>
 </ul>
 <p><b>Works with no signal.</b> Logging and reminders keep working offline and catch up when you're back, the most urgent alerts are worked out on the phone itself, and on a satellite connection the app sends only what matters, small.</p>
