@@ -295,7 +295,8 @@ class AiService(private val services: Services) {
             usedToday = usedToday(user.id),
             dailyLimit = limitFor(settings, endpoint),
             loggingAllowed = endpoint != null && settings.allowLogging,
-            dataNotice = endpoint?.let(::notice) ?: "",
+            // Not set up yet: the chosen company's notice all the same (as before there was a choice), none for a model not there.
+            dataNotice = endpoint?.let(::notice) ?: if (kind == AiProviderKind.ANTHROPIC) DATA_NOTICE else "",
             termsUrl = TERMS[kind]?.first?.takeIf { cloud },
             privacyUrl = TERMS[kind]?.second?.takeIf { cloud },
             paused = !services.privacy.allows(user.id, endpoint?.path ?: com.health.api.DataPath.AI_ASSISTANT),
