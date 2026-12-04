@@ -112,6 +112,9 @@ class LogActions(private val c: Container) {
 
     fun addWater(ml: Int) = c.queue(Queued.water(WaterEntry(today().toString(), ml), units, c.zone()), "Added $ml ml of water")
 
+    /** A thermometer reading typed in: body temperature in °C, taken [at]. */
+    fun logTemperature(celsius: Double, at: Long) = c.queue(Queued.measurement(MeasurementInput(Metric.BODY_TEMPERATURE, celsius, at), units, c.zone()), "Temperature saved")
+
     fun logWeight(kg: Double) = c.queue(Queued.measurement(MeasurementInput(Metric.WEIGHT, kg, System.currentTimeMillis()), units, c.zone()), "Weight saved")
 
     fun logWorkout(workout: Workout) = c.queue(Queued.workout(workout, c.zone()), "Workout saved")
@@ -251,7 +254,7 @@ private fun GridTile(icon: ImageVector, word: String, spoken: String, modifier: 
     }
 }
 
-private enum class Dialog { WEIGHT, WORKOUT, SLEEP, CHECK_IN, DRINK, BLOOD_PRESSURE, GLUCOSE }
+private enum class Dialog { WEIGHT, WORKOUT, SLEEP, CHECK_IN, DRINK, BLOOD_PRESSURE, GLUCOSE, TEMPERATURE }
 
 private enum class Sheet { MOOD, BLADDER, CHANGE, SYMPTOM, ENERGY, ARRANGE }
 
@@ -259,7 +262,8 @@ private enum class Sheet { MOOD, BLADDER, CHANGE, SYMPTOM, ENERGY, ARRANGE }
  * The + sheet while [showing], and the log flows it opens (which stay after it closes). [now] is
  * today's Right now (the day feed's); [plan] tonight's planned meal; [wearing] what's on now (an
  * accident goes in it); [checkIn] today's check-in so far; [weightKg] the last weight; [open]
- * opens a page; [takeDose] takes a dose (the medication, when it was due, its name).
+ * opens a page; [takeDose] takes a dose (the medication, when it was due, its name);
+ * [logTemperature] the day feed's offer of a thermometer reading beyond Vitals.
  */
 @Composable
 fun LogHost(
@@ -272,6 +276,7 @@ fun LogHost(
     checkIn: CheckIn? = null,
     weightKg: Double? = null,
     takeDose: (String, Long?, String) -> Unit = { _, _, _ -> },
+    logTemperature: Boolean = false,
 ) {
     val c = appContainer()
     val log = remember(c) { LogActions.of(c) }
@@ -284,7 +289,7 @@ fun LogHost(
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     val today = LocalDate.now(zone)
     val modules = com.health.app.ui.care.shownModules()
-    val available = TodayLayout.quickActions(modules, showsField(Fields.NUTRITION_WATER), com.health.app.ui.modules.body.measurementsShown(), energy = showsField(Fields.NEURO_ENERGY), illness = showsField(Fields.SYMPTOMS_ILLNESS))
+    val available = TodayLayout.quickActions(modules, showsField(Fields.NUTRITION_WATER), com.health.app.ui.modules.body.measurementsShown(), energy = showsField(Fields.NEURO_ENERGY), illness = showsField(Fields.SYMPTOMS_ILLNESS), temperature = logTemperature)
     // Energy is the quick energy and focus check-in with Autism & ADHD; Mind's own budget is its page.
     val checkIns = quickCheckIn(modules, shownFields())
 
@@ -317,6 +322,7 @@ fun LogHost(
             QuickAction.MEDITATE -> open("meditation")
             // Today's check-in while one's going on; otherwise starting one.
             QuickAction.ILL -> open(com.health.app.ui.tracking.IllnessText.CHECK_IN_ROUTE)
+            QuickAction.TEMPERATURE -> dialog = Dialog.TEMPERATURE
         }
     }
 
@@ -358,6 +364,7 @@ fun LogHost(
         Dialog.DRINK -> DrinkDialog(quickDrink(DrinkKind.COFFEE), units, close, onSave = { tracking.saveDrink(it); close() })
         Dialog.BLOOD_PRESSURE -> BloodPressureDialog(close) { tracking.logBloodPressure(it); close() }
         Dialog.GLUCOSE -> GlucoseDialog(tracking.glucoseUnit, close) { tracking.logGlucose(it); close() }
+        Dialog.TEMPERATURE -> TemperatureDialog(units, zone, close) { celsius, at -> log.logTemperature(celsius, at); close() }
         null -> Unit
     }
 

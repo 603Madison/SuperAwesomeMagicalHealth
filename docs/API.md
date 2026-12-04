@@ -340,10 +340,14 @@ the insight out while that card shows. The protein insight (today only) carries 
 
 | | |
 |---|---|
-| `GET /api/feed?date=YYYY-MM-DD` (default today) | `DayFeed`: `{date, now, items}` for Today's "Right now" and "Your day" |
+| `GET /api/feed?date=YYYY-MM-DD` (default today) | `DayFeed`: `{date, now, items, logTemperature}` for Today's "Right now" and "Your day", and whether + offers a temperature |
 
 The day is the person's, in their time zone. Every feature that's on adds its part (the platform's
 `FeatureHooks.timeline` and `now`), so the apps need no other call to draw Today's two parts.
+`logTemperature` (the person's own, never in a share's view) is true where a thermometer reading
+helps without Vitals on: the `thermometer` or `fever` alerts are on, feeling ill is going on, or a
+ring sent skin temperature in the last week (likely body temperature needs thermometer readings).
+The apps' + offers Temperature (`QuickAction.TEMPERATURE`) with Vitals on or where this says so.
 
 `items` (`TimelineItem`) is one timeline of everything logged or recorded that day, newest first,
 then the day's untimed things (`allDay`: the check-in, a cycle day, habits done, the energy budget,
@@ -507,7 +511,7 @@ disorder recovery, or through a share (`/api/foods`, `/api/mealie` and `/api/sho
 | | |
 |---|---|
 | `GET /api/measurements?metric=WEIGHT&days=365` | `[Sample]` |
-| `POST /api/measurements` · `DELETE /api/measurements/{id}` | `MeasurementInput` → `Sample` |
+| `POST /api/measurements` · `DELETE /api/measurements/{id}` | `MeasurementInput` → `Sample` (kept on the person's "Entered by hand" device; a body temperature only from 30 to 45 °C, see below) |
 | `GET /api/workouts?days=30` · `POST` · `PUT /{id}` · `DELETE /{id}` | `Workout` |
 | `GET /api/sleep?days=30` | `[SleepSummary]` |
 | `POST /api/sleep` · `DELETE /api/sleep/{id}` | `SleepSession` entered by hand |
@@ -890,6 +894,20 @@ feature; samples of the
 `BLOOD_PRESSURE_*` and `BLOOD_GLUCOSE` metrics (from Health Connect) count too. Only readings
 entered by hand can be deleted.
 
+**A thermometer reading typed in** (both apps' + › Temperature, the Temperature page on Body and
+the Vitals temperature card's "Add a reading"): `POST /api/measurements
+{"metric":"BODY_TEMPERATURE","value":38.0,"at":…}`, always in °C (the apps take °F for imperial
+units, °C otherwise, one decimal, and convert), `at` now unless the person changed it. Anything
+outside 30–45 °C is refused with a 400 that says what's wrong: a number from 86 to 113 "looks like
+°F" (with what it is in °C), anything else is out of a body's range. It's a reading like a
+thermometer's: likely body temperature pairs it with the ring, the `thermometer` alert rules watch
+it, and feeling ill counts it. A feeling ill check-in's `temperatureC` is kept as one too (on the
+same device, at the check-in's time): changing the check-in's temperature or time moves it,
+taking the temperature out or deleting the check-in (or the illness) takes it away, unless it was
+changed by hand since. Check-ins saved before this keep their temperature on the check-in only;
+the illness picture reads both, and a reading and a check-in with the same time and value count
+once. Where it was taken (mouth, ear…) isn't kept.
+
 ### Likely body temperature
 
 A ring reads the skin of a finger, a few degrees cooler than the body (more so by day). Each
@@ -975,8 +993,8 @@ check-ins, the tests, how it began and who the person was around, and what devic
   at higher risk (65 or over, pregnant or a recent birth, or a long-term condition the CDC and NHS
   name) and it's day 7 or earlier: call a doctor early, as treatment for flu works best within 2
   days and for COVID has to start within 5 to 7. It never names a medicine or a dose.
-- `days` and `signs`: each day's highest temperature (a thermometer's, with `VITALS`, and any typed
-  in), resting heart rate, HRV, breathing and skin temperature (with `SLEEP`), and how unwell the
+- `days` and `signs`: each day's highest temperature (a thermometer's or one typed in, with
+  `VITALS`, and the check-ins'; a check-in's is a reading too, counted once), resting heart rate, HRV, breathing and skin temperature (with `SLEEP`), and how unwell the
   check-ins said (`load`), against the person's `usual` from the weeks before. `medicines`: as-needed
   medicines logged in Medications while it lasted (with `MEDICATIONS`).
 - `line`: "Feeling ill · day 3 · most like a cold · easing", for Care and Today.
@@ -1095,7 +1113,7 @@ what they read, don't offer `log_water`, and refuse `log_drink` with `WATER`.
 | `PUT /api/layout/{key}` · `DELETE /api/layout/{key}` | One screen's `ScreenLayout` · puts it back as it was (so does an empty one) |
 
 Keys (`Layouts` in `shared/…/Layouts.kt`): `today` (`TodaySection` names), `today.quick`
-(`QuickAction` names; hidden ones go under "More"), `nav` (`Module` and `NavPage` names, for the
+(`QuickAction` names; hidden ones go under "More"; `TEMPERATURE`, a thermometer reading, is the newest), `nav` (`Module` and `NavPage` names, for the
 web's sidebar and the phone's Health tab), shared by both apps (meditation is `MEDITATE` in
 `today.quick` and `MEDITATION` in `nav`, everyone's whatever's on; insurance claims are `CLAIMS` in
 `nav`, which is Care's card id too, shown once an insurer is connected); and `web.<screen>` or

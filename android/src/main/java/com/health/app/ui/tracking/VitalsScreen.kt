@@ -141,6 +141,9 @@ class VitalsViewModel(private val c: Container) : ViewModel() {
 
     fun addGlucose(g: GlucoseReading) = c.queue(com.health.app.ui.log.Queued.glucose(g, c.profile.value?.vitalsTargets?.glucoseUnit ?: com.health.api.GlucoseUnit.MMOL_L, c.zone()), "Glucose saved")
 
+    /** A thermometer reading typed in (°C), kept on the phone and sent like the + sheet's. */
+    fun addTemperature(celsius: Double, at: Long) = com.health.app.ui.log.LogActions.of(c).logTemperature(celsius, at)
+
     fun deleteBloodPressure(id: String) = act(null) { c.ui.deleteBloodPressure(id) }
 
     fun deleteGlucose(id: String) = act(null) { c.ui.deleteGlucose(id) }
@@ -159,6 +162,8 @@ class VitalsActions(
     val deleteBloodPressure: (String) -> Unit = {},
     val deleteGlucose: (String) -> Unit = {},
     val saveTargets: (VitalsTargets) -> Unit = {},
+    /** A thermometer reading typed in: °C, and when. */
+    val addTemperature: (Double, Long) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -172,12 +177,13 @@ fun VitalsRoute() {
         VitalsActions(
             range = vm::range, retry = { vm.load() }, addBloodPressure = { vm.addBloodPressure(it) }, addGlucose = { vm.addGlucose(it) },
             deleteBloodPressure = { vm.deleteBloodPressure(it) }, deleteGlucose = { vm.deleteGlucose(it) }, saveTargets = { vm.saveTargets(it) },
+            addTemperature = { celsius, at -> vm.addTemperature(celsius, at) },
         ),
         units = profile?.units ?: com.health.api.Units.METRIC,
     )
 }
 
-private enum class VitalsDialog { BP, GLUCOSE, TARGETS }
+private enum class VitalsDialog { BP, GLUCOSE, TARGETS, TEMPERATURE }
 
 /** The sections of blood pressure and glucose (the sections of [FeatureScreens.VITALS]), in the default order. */
 val VITALS_SECTIONS = listOf(
@@ -198,6 +204,7 @@ fun VitalsScreen(
 ) {
     var dialog by remember { mutableStateOf<VitalsDialog?>(null) }
     var removing by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    val readOnly = com.health.app.ui.care.LocalReadOnly.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenTitle("Blood pressure & glucose", "Against your own targets") {
             IconButton(onClick = { dialog = VitalsDialog.TARGETS }) { Icon(Icons.Rounded.Tune, "Your targets") }
@@ -226,7 +233,7 @@ fun VitalsScreen(
                         "insights" -> summary.patterns.forEach { InsightCard(it) }
                         "bp" -> BloodPressureCard(summary, zone, now) { bp -> removing = "the reading ${bp.systolic}/${bp.diastolic}" to { bp.id?.let(actions.deleteBloodPressure) } }
                         "glucose" -> GlucoseCard(summary, targets.glucoseUnit, zone, now) { g -> removing = "the reading ${Glucose.text(g.mmolL, targets.glucoseUnit)}" to { g.id?.let(actions.deleteGlucose) } }
-                        "temperature" -> if (state.temperatures.isNotEmpty()) TemperatureCard(state.temperatures, units, zone, now)
+                        "temperature" -> TemperatureCard(state.temperatures, units, zone, now, onAdd = if (readOnly) null else ({ dialog = VitalsDialog.TEMPERATURE }))
                     }
                 }
             }
@@ -241,6 +248,7 @@ fun VitalsScreen(
         VitalsDialog.BP -> BloodPressureDialog(onDismiss = { dialog = null }) { actions.addBloodPressure(it); dialog = null }
         VitalsDialog.GLUCOSE -> GlucoseDialog(targets.glucoseUnit, onDismiss = { dialog = null }) { actions.addGlucose(it); dialog = null }
         VitalsDialog.TARGETS -> TargetsDialog(targets, onDismiss = { dialog = null }) { actions.saveTargets(it); dialog = null }
+        VitalsDialog.TEMPERATURE -> com.health.app.ui.log.TemperatureDialog(units, zone, onDismiss = { dialog = null }, now = now) { celsius, at -> actions.addTemperature(celsius, at); dialog = null }
         null -> Unit
     }
     removing?.let { (what, remove) ->
@@ -306,11 +314,19 @@ private fun BloodPressureCard(summary: VitalsSummary, zone: ZoneId, now: Long, o
     }
 }
 
-/** A thermometer's readings: the latest, and the rest of these days' (shown only when there are some). */
+/**
+ * A thermometer's readings and those typed in: the latest, and the rest of these days'; with none,
+ * how to add one. [onAdd] types one in (null while viewing a share).
+ */
 @Composable
-private fun TemperatureCard(readings: List<com.health.api.Sample>, units: com.health.api.Units, zone: ZoneId, now: Long) {
-    fun text(c: Double) = if (units == com.health.api.Units.IMPERIAL) String.format(java.util.Locale.getDefault(), "%.1f °F", c * 1.8 + 32) else String.format(java.util.Locale.getDefault(), "%.1f °C", c)
+private fun TemperatureCard(readings: List<com.health.api.Sample>, units: com.health.api.Units, zone: ZoneId, now: Long, onAdd: (() -> Unit)?) {
+    fun text(c: Double) = com.health.app.ui.log.TemperatureEntry.shown(c, units)
     InfoCard("Temperature", icon = Icons.Rounded.Thermostat) {
+        if (readings.isEmpty()) {
+            Hint("No thermometer readings in these days. Type one in, or pair a thermometer in Devices.")
+            if (onAdd != null) TextButton(onClick = onAdd) { Text("Add a reading") }
+            return@InfoCard
+        }
         val sorted = readings.sortedByDescending { it.start }
         val latest = sorted.first()
         Stat(text(latest.value), "Latest · " + Format.day(dateOf(latest.start, zone), dateOf(now, zone)) + ", " + Format.timeOfDay(latest.start, zone))
@@ -325,7 +341,8 @@ private fun TemperatureCard(readings: List<com.health.api.Sample>, units: com.he
                 )
             }
         }
-        Hint("From a thermometer paired in Devices. A fever is 38 °C (100.4 °F) or more.", Modifier.padding(top = 4.dp))
+        Hint("From a thermometer paired in Devices, or typed in. A fever is 38 °C (100.4 °F) or more.", Modifier.padding(top = 4.dp))
+        if (onAdd != null) TextButton(onClick = onAdd) { Text("Add a reading") }
     }
 }
 

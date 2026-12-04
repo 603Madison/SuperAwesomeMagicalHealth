@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bloodtype
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Healing
@@ -61,6 +62,7 @@ object QuickActions {
         QuickAction.APPOINTMENT -> Icons.AutoMirrored.Rounded.EventNote
         QuickAction.MEDITATE -> Icons.Rounded.SelfImprovement
         QuickAction.ILL -> Icons.Rounded.Thermostat
+        QuickAction.TEMPERATURE -> Icons.Rounded.DeviceThermostat
     }
 
     /** The word under a tile in the + sheet's grid: short, so four fit across a small phone. */
@@ -105,6 +107,7 @@ object QuickActions {
         QuickAction.MEASUREMENTS -> "Log measurements"
         QuickAction.APPOINTMENT -> "Add an appointment"
         QuickAction.ILL -> "Feeling ill: a cold, flu or COVID"
+        QuickAction.TEMPERATURE -> "Log a temperature"
         else -> action.label
     }
 }

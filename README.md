@@ -72,8 +72,10 @@ your devices together or one at a time, with the night shaded across every chart
 
 **Body temperature**: a ring reads the skin of your finger, which runs a few degrees cooler than
 the rest of you. Take your temperature with a thermometer now and
-then (typed in, or from a Bluetooth thermometer), and once there are 5 readings on 3 different
-days, Body's temperature card can show your **likely body temperature** beside the ring's:
+then and add it with **+ › Temperature** (in °F or °C, as your units are; also "Add a reading" on
+Body's Temperature page and the Vitals temperature card), or let a Bluetooth thermometer send it.
+A temperature in a Feeling ill check-in counts as a reading too. Once there are 5 readings on 3
+different days, Body's temperature card can show your **likely body temperature** beside the ring's:
 "Likely body temperature: 98.1 °F", estimated from your ring using your own readings, with how far
 off it can be (±). It learns the night and the day separately when your readings cover both,
 leaves out fevers and workouts, and follows each new reading; a new ring starts over unless you

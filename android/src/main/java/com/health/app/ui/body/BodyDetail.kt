@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -200,6 +201,8 @@ class BodyDetailActions(
     val deleteWeight: (Long) -> Unit = {},
     /** Likely body temperature: show it or not, keep an earlier ring's adjustment. */
     val likely: (com.health.api.LikelyTemperatureInput) -> Unit = {},
+    /** Temperature: typing in a thermometer reading (null while viewing a share). */
+    val addTemperature: (() -> Unit)? = null,
 )
 
 /** The details of Body's card [id], starting at [span] (Body's), for [device] at 24 hours. */
@@ -212,11 +215,22 @@ fun BodyDetailRoute(id: String, span: BodySpan?, device: String?, onBack: () -> 
     val settings by c.settings.collectAsState()
     val profile by c.profile.collectAsState()
     val zone = c.zone()
+    var adding by remember { mutableStateOf(false) }
     BodyDetailScreen(
         id, state,
         BodyDetail.Ctx(settings.units, zone, LocalDate.now(zone), profile?.goals ?: Goals(), profile?.vitalsTargets ?: VitalsTargets()),
-        BodyDetailActions(back = onBack, span = vm::span, refresh = vm::refresh, retry = { vm.load() }, deleteWeight = { vm.deleteWeight(it) }, likely = { vm.likely(it) }),
+        BodyDetailActions(
+            back = onBack, span = vm::span, refresh = vm::refresh, retry = { vm.load() }, deleteWeight = { vm.deleteWeight(it) }, likely = { vm.likely(it) },
+            addTemperature = if (readOnly) null else ({ adding = true }),
+        ),
     )
+    // Kept on the phone and sent through the outbox, like the + sheet's (the page loads again once it's in).
+    if (adding) {
+        com.health.app.ui.log.TemperatureDialog(settings.units, zone, onDismiss = { adding = false }) { celsius, at ->
+            com.health.app.ui.log.LogActions.of(c).logTemperature(celsius, at)
+            adding = false
+        }
+    }
 }
 
 /** The page, drawn from [state] in the person's settings ([ctx]). */
@@ -234,6 +248,10 @@ fun BodyDetailScreen(id: String, state: BodyDetailState, ctx: BodyDetail.Ctx, ac
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "back") {
                 BackBar(actions.back, page.title, subtitle = device) {
+                    // Temperature: a thermometer reading typed in.
+                    if (id == Recent.TEMPERATURE) actions.addTemperature?.let { add ->
+                        IconButton(onClick = add) { Icon(Icons.Rounded.Add, "Add a thermometer reading") }
+                    }
                     ArrangeAction(FeatureScreens.BODY_DETAIL, page.title, BodyDetail.sections(id))
                 }
             }
@@ -243,14 +261,17 @@ fun BodyDetailScreen(id: String, state: BodyDetailState, ctx: BodyDetail.Ctx, ac
             when {
                 state.loading -> part("loading") { Loading() }
                 state.error != null && page.empty -> part("error") { ErrorCard(state.error, actionLabel = "Try again", onAction = actions.retry) }
-                page.empty -> part("empty") { EmptyState(Icons.Rounded.History, BodyDetail.EMPTY, null) }
+                page.empty -> part("empty") {
+                    val add = actions.addTemperature.takeIf { id == Recent.TEMPERATURE }
+                    EmptyState(Icons.Rounded.History, BodyDetail.EMPTY, null, action = add?.let { { TextButton(onClick = it) { Text("Add a thermometer reading") } } })
+                }
                 else -> {
                     state.error?.let { error -> part("error") { ErrorCard(error, actionLabel = "Try again", onAction = actions.retry) } }
                     sections.forEach { section ->
                         when (section) {
                             BodyDetail.HEADLINE -> page.headline?.let { headline -> part(section) { Headline(headline, page.headlineWhen) } }
                             BodyDetail.LIKELY -> state.likely?.takeIf { Likely.state(it, readOnly) != Likely.State.NONE || (!readOnly && Likely.keep(it) != null) }?.let { likely ->
-                                part(section) { LikelyCard(likely, ctx, readOnly, actions.likely) }
+                                part(section) { LikelyCard(likely, ctx, readOnly, actions.likely, actions.addTemperature) }
                             }
                             BodyDetail.CHART -> if (page.night != null || page.chart != null) part(section) { ChartSection(page, state, ctx) }
                             BodyDetail.STATS -> if (page.stats.isNotEmpty() || page.against != null) part(section) { Stats(page) }
@@ -280,7 +301,14 @@ private fun Headline(value: String, whenText: String?) {
  * keep an older one's adjustment. While viewing a share, only what the person shows.
  */
 @Composable
-internal fun LikelyCard(likely: com.health.api.LikelyTemperature, ctx: BodyDetail.Ctx, readOnly: Boolean, onChange: (com.health.api.LikelyTemperatureInput) -> Unit) {
+internal fun LikelyCard(
+    likely: com.health.api.LikelyTemperature,
+    ctx: BodyDetail.Ctx,
+    readOnly: Boolean,
+    onChange: (com.health.api.LikelyTemperatureInput) -> Unit,
+    /** Typing in a thermometer reading, from the line that asks for more. */
+    onAdd: (() -> Unit)? = null,
+) {
     val state = Likely.state(likely, readOnly)
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     AppCard {
@@ -298,7 +326,10 @@ internal fun LikelyCard(likely: com.health.api.LikelyTemperature, ctx: BodyDetai
                     Text(Likely.used(likely, ctx.units), style = MaterialTheme.typography.bodySmall, color = quiet)
                 }
             }
-            if (state == Likely.State.PENDING) Text(Likely.needed(likely), style = MaterialTheme.typography.bodyMedium, color = quiet)
+            if (state == Likely.State.PENDING) {
+                Text(Likely.needed(likely), style = MaterialTheme.typography.bodyMedium, color = quiet)
+                if (!readOnly && onAdd != null) TextButton(onClick = onAdd) { Text("Add a reading") }
+            }
             if (!readOnly) {
                 Likely.keep(likely)?.let { keep ->
                     Text(keep, style = MaterialTheme.typography.bodyMedium)

@@ -57,6 +57,7 @@ object Queued {
         val at = input.at ?: now
         val (kind, detail) = when (input.metric) {
             Metric.WEIGHT -> TimelineKind.WEIGHT to Format.weight(input.value, units)
+            Metric.BODY_TEMPERATURE -> TimelineKind.MEASUREMENT to TemperatureEntry.shown(input.value, units)
             else -> TimelineKind.MEASUREMENT to "${Format.compact(input.value)} ${input.metric.unit}".trim()
         }
         return QueuedLog(method = "POST", path = "/api/measurements", body = body(MeasurementInput.serializer(), input.copy(at = at)), kind = kind, title = input.metric.label, detail = detail, at = at, date = day(at, zone))

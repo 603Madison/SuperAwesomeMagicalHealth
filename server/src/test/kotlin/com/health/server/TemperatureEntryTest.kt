@@ -50,7 +50,7 @@ class TemperatureEntryTest {
     private suspend fun Services.temperatures(me: String) = records.samples(me, now - 30 * day, now + day, listOf(Metric.BODY_TEMPERATURE))
 
     @Test
-    fun `only a body's temperature in °C is kept, and °F typed as °C is pointed out`() = serverTest(services()) { s ->
+    fun `only a body temperature in Celsius is kept, and Fahrenheit typed as Celsius is pointed out`() = serverTest(services()) { s ->
         val me = s.users.byUsername("admin")!!.id
         val admin = adminBrowser()
         val f = admin.postJson("/api/measurements", """{"metric":"BODY_TEMPERATURE","value":100.4,"at":${now - hour}}""")

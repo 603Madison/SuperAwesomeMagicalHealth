@@ -95,6 +95,53 @@ fun WeightDialog(units: Units, initialKg: Double?, onDismiss: () -> Unit, onSave
     )
 }
 
+/**
+ * A thermometer reading, typed in: in the person's units (°F for imperial, °C otherwise), saved as
+ * body temperature in °C with when it was taken (now, unless changed: a time later than now was
+ * yesterday's). [initialText] and [now] are for drawing it with sample data.
+ */
+@Composable
+fun TemperatureDialog(
+    units: Units,
+    zone: ZoneId,
+    onDismiss: () -> Unit,
+    initialText: String = "",
+    now: Long = System.currentTimeMillis(),
+    onSave: (celsius: Double, at: Long) -> Unit,
+) {
+    var text by remember { mutableStateOf(initialText) }
+    var time by remember { mutableStateOf(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalTime().withSecond(0).withNano(0)) }
+    var picking by remember { mutableStateOf(false) }
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val at = TemperatureEntry.at(today, time, zone, now)
+    val typed = TemperatureEntry.read(text, units)
+    // Said once a number's been typed far enough to read (not at the first digit).
+    val problem = (typed as? TemperatureEntry.Typed.Problem)?.message?.takeIf { text.trim().length >= 3 || text.trim().toDoubleOrNull() == null }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Log temperature") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                NumberField(
+                    text, { text = it }, "Temperature", suffix = TemperatureEntry.unit(units),
+                    supporting = problem ?: "From your thermometer, as it reads.",
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("When", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { picking = true }) {
+                        Text("${Format.day(java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), today)}, ${Format.timeOfDay(at, zone)}")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = typed is TemperatureEntry.Typed.Ok, onClick = { (typed as? TemperatureEntry.Typed.Ok)?.let { onSave(it.celsius, at) } }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+    if (picking) {
+        com.health.app.ui.care.TimePickDialog(time, "When you took it", onDismiss = { picking = false }) { picked -> time = picked; picking = false }
+    }
+}
+
 /** A workout entered by hand: what, how long, and optionally how far, how many calories, how hard. */
 @Composable
 fun WorkoutDialog(units: Units, date: LocalDate, zone: ZoneId, onDismiss: () -> Unit, onSave: (Workout) -> Unit) {

@@ -38,9 +38,17 @@ object TodayLayout {
 
     /**
      * The ways to log this app offers with [modules] on, in the default order: Water only while
-     * water is shown, Measurements only with their fields.
+     * water is shown, Measurements only with their fields, Temperature with Vitals or where the day
+     * feed offers it ([temperature], DayFeed.logTemperature).
      */
-    fun quickActions(modules: Set<Module>, water: Boolean = true, measurements: Boolean = false, energy: Boolean = true, illness: Boolean = true): List<QuickAction> =
+    fun quickActions(
+        modules: Set<Module>,
+        water: Boolean = true,
+        measurements: Boolean = false,
+        energy: Boolean = true,
+        illness: Boolean = true,
+        temperature: Boolean = false,
+    ): List<QuickAction> =
         QuickAction.entries.filter { a ->
             (a.module == null || a.module in modules) && when (a) {
                 QuickAction.WATER -> water
@@ -48,6 +56,8 @@ object TodayLayout {
                 QuickAction.ENERGY -> energy
                 // Feeling ill (a cold, flu or COVID) has its own field in Symptoms.
                 QuickAction.ILL -> illness
+                // A thermometer reading: with Vitals, or where it helps (thermometer alerts, feeling ill, a ring's likely body temperature).
+                QuickAction.TEMPERATURE -> com.health.app.ui.log.TemperatureEntry.offered(modules, temperature)
                 else -> true
             }
         }

@@ -294,6 +294,7 @@ private fun Log(nav: NavHostController, current: NavBackStackEntry?, showing: Bo
         showing = showing, onClose = onClose, open = open, now = state?.feed?.now.orEmpty(), plan = state?.plan,
         wearing = summary?.modules?.continence?.wearing, checkIn = summary?.checkIn, weightKg = summary?.weightKg,
         takeDose = { med, at, name -> vm?.takeDose(med, at, name) },
+        logTemperature = state?.feed?.logTemperature == true,
     )
 }
 
