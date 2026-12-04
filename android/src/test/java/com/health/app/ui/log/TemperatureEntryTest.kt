@@ -80,7 +80,7 @@ class TemperatureEntryTest {
         val grid = TodayLayout.grid(TodayLayout.quickActions(Module.DEFAULT + Module.SYMPTOMS, temperature = true), saved)
         assertEquals(listOf(QuickAction.ILL, QuickAction.TEMPERATURE, QuickAction.FOOD), grid.take(3))
         assertEquals(Layouts.QUICK, "today.quick")
-        assertEquals("Temperature", QuickActions.short(QuickAction.TEMPERATURE, Units.IMPERIAL))
+        assertEquals("Temp", QuickActions.short(QuickAction.TEMPERATURE, Units.IMPERIAL))
         assertEquals("Log a temperature", QuickActions.spoken(QuickAction.TEMPERATURE, Units.IMPERIAL))
     }
 
