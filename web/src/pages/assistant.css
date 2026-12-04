@@ -25,6 +25,7 @@
 .noticed-list { display: grid; gap: 12px; margin: 14px 0; }
 .noticed-card { padding: 16px; }
 .noticed-card h3 { margin: 6px 0; }
+.noticed-card .button-row { margin-top: 8px; align-items: center; }
 .noticed-card.is-away { opacity: 0.7; }
 .noticed-card.is-data { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 .noticed-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

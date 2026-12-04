@@ -88,7 +88,7 @@ function NoticedCard({ insight, onChanged }: { insight: AiInsight; onChanged: (i
     } catch (e) { errorToast(e); } finally { setBusy(false); }
   };
   return (
-    <article id={insight.id} className={`card noticed-card is-${insight.kind.toLowerCase()} ${insight.dismissedAt ? "is-away" : ""}`}>
+    <article id={insight.id} className={`panel-card noticed-card is-${insight.kind.toLowerCase()} ${insight.dismissedAt ? "is-away" : ""}`}>
       <div className="noticed-head">
         <span className="chip is-static small">{kindLabel(insight.kind)}{insight.module ? ` · ${featureName(insight.module)}` : ""}</span>
         {!insight.dismissedAt && <button type="button" className="icon-btn" aria-label="Put away" title="Put away" onClick={() => void act({ dismiss: true })}><X size={18} /></button>}
