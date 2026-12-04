@@ -263,7 +263,7 @@ fun BodyDetailScreen(id: String, state: BodyDetailState, ctx: BodyDetail.Ctx, ac
                 state.error != null && page.empty -> part("error") { ErrorCard(state.error, actionLabel = "Try again", onAction = actions.retry) }
                 page.empty -> part("empty") {
                     val add = actions.addTemperature.takeIf { id == Recent.TEMPERATURE }
-                    EmptyState(Icons.Rounded.History, BodyDetail.EMPTY, null, action = add?.let { { TextButton(onClick = it) { Text("Add a thermometer reading") } } })
+                    EmptyState(Icons.Rounded.History, if (id == Recent.TEMPERATURE) BodyDetail.EMPTY_TEMPERATURE else BodyDetail.EMPTY, null, action = add?.let { { TextButton(onClick = it) { Text("Add a thermometer reading") } } })
                 }
                 else -> {
                     state.error?.let { error -> part("error") { ErrorCard(error, actionLabel = "Try again", onAction = actions.retry) } }

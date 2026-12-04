@@ -250,7 +250,7 @@ function Sections({ headline, chart, stats, list, empty, loading, notice }: {
       {notice ?? (empty
         ? (
           <div className="body-stack">
-            <section className="panel-card body-card"><Empty title={empty} /></section>
+            <section className="panel-card body-card"><Empty title={likely != null && empty === "No readings in this time." ? "Nothing from a ring or watch in this time." : empty} /></section>
             {/* Nothing from the ring in this span: the thermometer's readings still show, and adding one. */}
             {likely != null && <ThermometerCard readings={likely.readings} add={likely.add} reload={likely.reload} />}
           </div>

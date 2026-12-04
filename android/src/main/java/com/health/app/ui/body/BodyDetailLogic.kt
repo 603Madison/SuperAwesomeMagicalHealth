@@ -160,6 +160,9 @@ object BodyDetail {
 
     const val EMPTY = "No readings in this time."
 
+    /** Temperature with nothing from a ring or watch: thermometer readings are added from there, so not "no readings". */
+    const val EMPTY_TEMPERATURE = "Nothing from a ring or watch in this time."
+
     /** How many rows show before "Show all". */
     const val FEW = 7
 

@@ -75,7 +75,7 @@ export function TemperatureDialog({ onClose, onSaved }: { onClose: () => void; o
     } catch (e) { errorToast(e); setBusy(false); }
   };
   return (
-    <Modal title="Log temperature" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={typed.kind === "empty"} onClick={save}>Save</Button></>}>
+    <Modal title="Log temperature" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={typed.kind === "empty" || problem != null} onClick={save}>Save</Button></>}>
       <form className="form-stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label={`Temperature (${temperatureUnit(units)})`} help={problem ?? "From your thermometer, as it reads."}>
           <input autoFocus inputMode="decimal" placeholder={units === "IMPERIAL" ? "98.6" : "37.0"} value={value} aria-invalid={problem != null}

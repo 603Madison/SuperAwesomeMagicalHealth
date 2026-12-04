@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Droplets, HeartPulse, List as ListIcon, Plus, Settings2, Sparkles, Thermometer, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { clock, dayLabel, isoDate, localInput, num, shortDate } from "../lib/format";
+import { clock, dayLabel, dayZone, isoDate, localInput, num, shortDate } from "../lib/format";
+import { clockTime, dateIn } from "../lib/today";
 import { session, useSession } from "../lib/session";
 import { useReadOnly } from "../lib/viewing";
 import type { BloodPressure, GlucoseContext, GlucoseReading, GlucoseUnit, VitalsTargets } from "../lib/types";
@@ -100,7 +101,7 @@ export function Vitals() {
         ) : (
           <>
             <div className="stats">
-              <Stat label="Latest" value={temperatureShown(temperatures.data![0].value, units)} sub={`${dayLabel(isoDate(new Date(temperatures.data![0].start)))}, ${clock(temperatures.data![0].start)}`} />
+              <Stat label="Latest" value={temperatureShown(temperatures.data![0].value, units)} sub={takenAt(temperatures.data![0].start)} />
               <Stat label="Highest" value={temperatureShown(Math.max(...temperatures.data!.map((t) => t.value)), units)} sub={`${temperatures.data!.length} ${temperatures.data!.length === 1 ? "reading" : "readings"}`} />
             </div>
             <ul className="rows">
@@ -108,7 +109,7 @@ export function Vitals() {
                 <li key={t.id ?? t.start} className="row">
                   <div className="row-main">
                     <div className="row-title">{temperatureShown(t.value, units)}</div>
-                    <div className="row-sub">{[`${dayLabel(isoDate(new Date(t.start)))}, ${clock(t.start)}`, t.source].filter(Boolean).join(" · ")}</div>
+                    <div className="row-sub">{[takenAt(t.start), t.source].filter(Boolean).join(" · ")}</div>
                   </div>
                 </li>
               ))}
@@ -334,4 +335,10 @@ function TargetsDialog({ unit, onClose, onSaved }: { unit: GlucoseUnit; onClose:
       </div>
     </Modal>
   );
+}
+
+/** When a thermometer reading was taken, in the days' time zone (as Body's Temperature page shows it). */
+function takenAt(ms: number): string {
+  const zone = dayZone();
+  return `${dayLabel(dateIn(ms, zone))}, ${clockTime(ms, zone)}`;
 }
