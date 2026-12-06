@@ -690,7 +690,7 @@ class NeuroService(
         val table = ReportTable(
             "Times things got too much", listOf("When", "What", "Intensity", "Triggers", "What helped"),
             events.sortedBy { it.start }.takeLast(40).map { e ->
-                listOf(com.health.server.platform.Say.dateTime(e.start, zone.zone), e.kind.label, "${e.intensity} of 5", e.triggers.joinToString(", "), e.whatHelped.joinToString(", "))
+                listOf(com.health.server.platform.ReportDates(from, to, zone.zone).dayTime(e.start), e.kind.label, "${e.intensity} of 5", e.triggers.joinToString(", "), e.whatHelped.joinToString(", "))
             },
         )
         return ReportSection(ReportSectionKey.NEURO, summary, if (events.isEmpty()) emptyList() else listOf(table))

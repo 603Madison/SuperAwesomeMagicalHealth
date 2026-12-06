@@ -43,7 +43,7 @@ export const REPORT_SECTIONS: { id: ReportSectionKey; name: string; module?: Mod
   { id: "STRESS", name: "Stress and resilience", module: "ACTIVITY" },
   { id: "BODY", name: "Weight and body", module: "BODY" },
   { id: "NUTRITION", name: "Food and drinks", module: "NUTRITION" },
-  { id: "VITALS", name: "Blood pressure and glucose", module: "VITALS" },
+  { id: "VITALS", name: "Vitals", module: "VITALS" },
   { id: "MEDICATIONS", name: "Medications", module: "MEDICATIONS" },
   { id: "HORMONES", name: "Hormone therapy", module: "HORMONES" },
   { id: "MIND", name: "Mind", module: "MIND" },

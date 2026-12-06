@@ -1622,6 +1622,34 @@ bottom (with the year when the chart crosses one) and say "Target range" for a b
 fewer than two points is left out. Every page after the first carries its section's name at the top
 right; the footer has the name, the period and the page. Characters the font can't draw print as "?".
 
+What each report section holds (`ReportSection`: a few plain sentences, tables, charts, and one to
+three `highlights` for the first page: a number and what it is, never a diagnosis or advice):
+
+- **Overview**: the averages with the same number of days straight before them ("Previous N days")
+  and the change; "Alerts in this period" (the health alerts' own titles, the 15 most recent, with
+  their level; they are the app's heads-ups, not diagnoses); a line where the data began after the
+  period did ("Recorded from 16 Nov 2026.").
+- **Sleep, Activity, Food and drinks**: weekly tables start at the first week with data. Falling
+  asleep is only said where the device measured it.
+- **Stress and resilience**: a weekly summary, then only the five most stressful days and the days
+  that were normal or restored.
+- **Vitals** (the section that was "Blood pressure and glucose"; key `VITALS`): blood pressure and
+  glucose as before, and **temperature**: thermometer readings (`BODY_TEMPERATURE`, typed in or
+  sent) in the person's units (°F for imperial) with the highest and lowest and a line per spell at
+  38 °C / 100.4 °F or more; the ring's skin temperature as a chart of how far each night was from
+  the person's own usual (never called a body temperature); and, only when the person has turned
+  it on and it's ready, the likely body temperature, said to be an estimate with its range.
+- **Lab results** appear once. Results typed in and ones from a connected medical record both
+  count (a typed result and a record's with the same test, day and value are one). The hormone
+  tests (the person's own targets, or the usual hormone tests) are in **Hormone therapy**; the
+  rest are in **Medications**; where one of those two sections is off, the other has them all.
+  A row is the test's latest result in the period, with its range (the result's own, else the
+  person's target), a High or Low flag, and the earlier results in the period under "Previously".
+- Dates in tables are "10 Sept" (with the year when the period crosses into another year), and a
+  column where every cell is empty is left out.
+- Never in a report: insurance claims, photos, the assistant's notes and video links. Someone with
+  their own key gets a report only while it is unlocked (423 otherwise).
+
 ## The watch app
 
 | | |

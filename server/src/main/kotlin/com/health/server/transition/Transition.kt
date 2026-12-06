@@ -49,6 +49,7 @@ import com.health.server.platform.ReportChart
 import com.health.server.platform.ReportSection
 import com.health.server.platform.ReportTable
 import com.health.server.platform.Say
+import com.health.server.platform.compact
 import com.health.server.util.Days
 import kotlinx.serialization.KSerializer
 import java.time.LocalDate
@@ -326,11 +327,12 @@ class TransitionService(
         ) + VoiceTrainer.reportLines(dated, plan, lessonsDone) + listOfNotNull(
             hair.takeIf { it.isNotEmpty() }?.let { h -> "Hair removal: ${plural(h.size, "session")} (${h.groupingBy { it.area }.eachCount().entries.joinToString(", ") { "${it.key} ${it.value}" }})." },
         )
+        val dates = com.health.server.platform.ReportDates.of(profile.timezone, from, to)
         val tables = listOfNotNull(
             o.milestones.takeIf { it.isNotEmpty() }?.let { m ->
-                ReportTable("Milestones", listOf("Milestone", "Area", "Status", "Date"), m.map { listOf(it.title, it.area.label, it.status.label, it.date.orEmpty()) })
+                ReportTable("Milestones", listOf("Milestone", "Area", "Status", "Date"), m.map { listOf(it.title, it.area.label, it.status.label, dates.full(it.date)) }).compact(keep = 3)
             },
-            changes.takeIf { it.isNotEmpty() }?.let { c -> ReportTable("Changes noticed", listOf("Date", "Area", "Note"), c.map { listOf(it.date, it.area, it.note) }) },
+            changes.takeIf { it.isNotEmpty() }?.let { c -> ReportTable("Changes noticed", listOf("Date", "Area", "Note"), c.map { listOf(dates.day(it.date), it.area, it.note) }) },
         )
         val pitch = voice.mapNotNull { s -> VoiceTrainer.pitchOf(s)?.let { Point(s.at, it) } }
         val resonance = voice.mapNotNull { s -> VoiceTrainer.resonanceOf(s)?.let { Point(s.at, it) } }

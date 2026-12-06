@@ -23,7 +23,9 @@ import com.health.server.health.ProfileStore
 import com.health.server.platform.FeatureHooks
 import com.health.server.platform.Feed
 import com.health.server.platform.Reminder
+import com.health.server.platform.ReportDates
 import com.health.server.platform.Say
+import com.health.server.platform.compact
 import com.health.server.platform.ReportSection
 import com.health.server.platform.ReportTable
 import com.health.server.util.Days
@@ -130,14 +132,15 @@ class ContinenceHooks(private val continence: ContinenceService, private val clo
                     "${p.leakedThrough} (${p.leakedThroughPct}%)", "${(p.nightShare * 100).roundToInt()}%")
             },
         )
+        val dates = ReportDates.of(profile.timezone, from, to)
         val table = ReportTable(
             "Week by week",
             listOf("Week of", "Days logged", "Trips a day", "Night trips", "Leaks a day", "Bowel accidents a day", "Urgency", "Products a day", "Loss g a day", "Bother"),
             progress.weeks.filter { it.days > 0 }.map { w ->
-                listOf(w.weekStart, w.days.toString(), sayOrDash(w.voidsPerDay), sayOrDash(w.nightVoidsPerDay), sayOrDash(w.leaksPerDay),
+                listOf(dates.day(w.weekStart), w.days.toString(), sayOrDash(w.voidsPerDay), sayOrDash(w.nightVoidsPerDay), sayOrDash(w.leaksPerDay),
                     sayOrDash(w.bowelLeaksPerDay), sayOrDash(w.urgency), sayOrDash(w.productsPerDay), sayOrDash(w.lossGPerDay), sayOrDash(w.bother))
             },
-        )
+        ).compact(keep = 2)
         return ReportSection(ReportSectionKey.CONTINENCE, summary, listOfNotNull(table, productTable.takeIf { it.rows.isNotEmpty() }))
     }
 
@@ -452,12 +455,13 @@ class CycleHooks(private val cycle: CycleService, private val clock: () -> Long)
                 products.mapNotNull { it.fullness }.takeIf { it.isNotEmpty() }?.let { f -> ", ${f.count { it.level >= 4 }} of them soaked or leaked through" }.orEmpty() + "."
         }
         if (summary.isEmpty()) return null
+        val dates = ReportDates.of(profile.timezone, from, to)
         val rows = logged.filter { it.painAreas.isNotEmpty() || it.symptomSeverity.isNotEmpty() || it.products.isNotEmpty() || it.clots != null }.map { d ->
-            listOf(d.date, d.flow?.label.orEmpty(), d.pain?.toString().orEmpty(), d.painAreas.joinToString(", "),
+            listOf(dates.day(d.date), d.flow?.label.orEmpty(), d.pain?.toString().orEmpty(), d.painAreas.joinToString(", "),
                 d.symptomSeverity.entries.joinToString(", ") { "${it.key} ${listOf("", "mild", "moderate", "severe")[it.value]}" },
                 d.products.joinToString(", ") { "${it.count} ${it.kind.label.lowercase()}" }, d.clots?.label.orEmpty())
         }
-        return ReportSection(ReportSectionKey.CYCLE, summary, listOf(ReportTable("Pain, symptoms and products", listOf("Date", "Bleeding", "Pain", "Where", "Symptoms", "Products", "Clots"), rows)))
+        return ReportSection(ReportSectionKey.CYCLE, summary, listOf(ReportTable("Pain, symptoms and products", listOf("Date", "Bleeding", "Pain", "Where", "Symptoms", "Products", "Clots"), rows).compact(keep = 2)))
     }
 
     /** Each day logged, as the day it is in the cycle: bleeding, pain and symptoms (never fertility signs). */

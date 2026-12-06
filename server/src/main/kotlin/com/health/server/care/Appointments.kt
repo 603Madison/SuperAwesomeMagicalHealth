@@ -24,8 +24,10 @@ import com.health.server.modules.EntryStore
 import com.health.server.platform.FeatureHooks
 import com.health.server.platform.Feed
 import com.health.server.platform.Reminder
+import com.health.server.platform.ReportDates
 import com.health.server.platform.ReportSection
 import com.health.server.platform.ReportTable
+import com.health.server.platform.compact
 import com.health.server.util.Days
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -191,12 +193,21 @@ class AppointmentsService(
             next.firstOrNull()?.let { "Next: ${it.title} on ${longDate(zone.dateOf(it.at).toString())}." },
         )
         val open = (next.ifEmpty { past.takeLast(1) }).flatMap { a -> a.questions.filter { !it.done }.map { a.title to it.text } }
+        val dates = ReportDates(from, to, zone.zone)
+        val highlights = listOfNotNull(
+            next.firstOrNull()?.let { a ->
+                val ready = a.questions.count { !it.done }.takeIf { it > 0 }?.let { n -> ", with ${plural(n, "question")} ready to ask" }.orEmpty()
+                "Next: ${a.title}${a.with?.let { w -> " with $w" } ?: ""} on ${longDate(zone.dateOf(a.at).toString())}$ready."
+            },
+            past.takeIf { it.isNotEmpty() }?.let { "${plural(it.size, "appointment")} in this period, the latest ${dates.day(it.last().at)}." },
+        )
         return ReportSection(
             ReportSectionKey.APPOINTMENTS, summary,
             listOfNotNull(
-                ReportTable("Appointments", listOf("Date", "What", "With", "Notes"), past.map { listOf(zone.dateOf(it.at).toString(), it.title, it.with.orEmpty(), it.notes.orEmpty()) }).takeIf { it.rows.isNotEmpty() },
+                ReportTable("Appointments", listOf("Date", "What", "With", "Notes"), past.map { listOf(dates.day(it.at), it.title, it.with.orEmpty(), it.notes.orEmpty()) }).takeIf { it.rows.isNotEmpty() }?.compact(keep = 2),
                 ReportTable("Questions to ask", listOf("For", "Question"), open.map { listOf(it.first, it.second) }).takeIf { it.rows.isNotEmpty() },
             ),
+            highlights = highlights,
         )
     }
 

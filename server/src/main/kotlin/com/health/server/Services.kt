@@ -25,6 +25,7 @@ import com.health.server.modules.MindService
 import com.health.server.modules.ModuleService
 import com.health.server.platform.CoreHooks
 import com.health.server.platform.FeatureHooks
+import com.health.server.platform.trendRows
 import com.health.server.tracking.DrinksHooks
 import com.health.server.tracking.DrinksService
 import com.health.server.tracking.HabitsHooks
@@ -260,7 +261,7 @@ class Services(
             // Add each feature's service here.
             hormones, lifeStages, appointments,
             *com.health.server.care.CoreQuestions.all(modules.mind, modules.cycle, modules.continence, modules.meds, days, clock).toTypedArray(),
-            VitalsHooks(tracking.vitals, clock), DrinksHooks(tracking.drinks), SymptomsHooks(tracking.symptoms),
+            VitalsHooks(tracking.vitals, clock, records, likelyTemperature) { userId, from, to -> trendRows(userId, from, to) }, DrinksHooks(tracking.drinks), SymptomsHooks(tracking.symptoms),
             com.health.server.tracking.IllnessHooks(illness, clock, shown = { conditions.shows(it, com.health.api.Fields.SYMPTOMS_ILLNESS) }),
             HabitsHooks(tracking.habits, clock), StressHooks(days),
             neuro, transition, com.health.server.transition.MeasurementHooks(records),
