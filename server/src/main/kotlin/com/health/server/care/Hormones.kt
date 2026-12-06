@@ -30,6 +30,8 @@ import com.health.server.modules.MedsService
 import com.health.server.platform.FeatureHooks
 import com.health.server.platform.Feed
 import com.health.server.platform.ReportChart
+import com.health.server.platform.ReportDates
+import com.health.server.platform.ReportLabs
 import com.health.server.platform.ReportSection
 import com.health.server.platform.ReportTable
 import com.health.server.util.Days
@@ -196,24 +198,35 @@ class HormonesService(
         val o = overview(userId)
         if (o.medications.isEmpty() && o.labs.isEmpty()) return null
         val days = Days(Days.zoneOf(profile.timezone))
+        val dates = ReportDates(from, to, days.zone)
         val summary = mutableListOf<String>()
         o.medications.forEach { m -> summary += "${m.medication.name}: ${describe(m.medication)}${m.since?.let { ", since ${longDate(it)}" } ?: ""}." }
         o.lastLabs?.let { summary += "Last labs ${longDate(it)}${o.nextLabsDue?.let { d -> "; next due around ${longDate(d)}" } ?: ""}." }
         val changes = o.medications.flatMap { m -> m.changes.map { m.medication.name to it } }.filter { (_, c) -> days.dateOf(c.at) <= to }
-        val labsInRange = o.labs.map { s -> s.copy(results = s.results.filter { LocalDate.parse(it.date) in from..to }) }.filter { it.results.isNotEmpty() }
+        // Each result once: the hormone tests are here, the rest in Medications (here too where that's off).
+        val targets = o.settings.targets
+        val labs = ReportLabs.split(ReportLabs.inPeriod(meds.labs(userId, 36500), days, from, to), targets, profile.modules)
+        val tests = ReportLabs.tests(labs.hormones, targets)
+        val hormoneTests = tests.filter { ReportLabs.isHormone(it.latest, targets) }
+        val otherTests = tests - hormoneTests.toSet()
+        val tables = listOfNotNull(
+            ReportTable("Dose history", listOf("Date", "Medication", "From", "To"), changes.map { (name, c) -> listOf(dates.full(c.at), name, c.from ?: "–", c.to) }).takeIf { it.rows.isNotEmpty() },
+            ReportLabs.table("Lab results", hormoneTests, dates).takeIf { it.rows.isNotEmpty() },
+            ReportLabs.table("Other lab results", otherTests, dates).takeIf { it.rows.isNotEmpty() },
+        )
+        val highlights = listOfNotNull(
+            o.lastLabs?.let { "Last labs ${longDate(it)}${o.nextLabsDue?.let { d -> "; next due around ${longDate(d)}" } ?: ""}." },
+            hormoneTests.takeIf { it.isNotEmpty() }?.let { t -> "In this period: " + t.take(4).joinToString(", ") { ReportLabs.brief(it) } + "." },
+            changes.filter { (_, c) -> days.dateOf(c.at) in from..to && c.from != null }.takeIf { it.isNotEmpty() }?.let { c ->
+                "Dose changed in this period: " + c.joinToString(", ") { (name, change) -> "$name (${dates.day(change.at)})" } + "."
+            },
+        )
         return ReportSection(
             key = ReportSectionKey.HORMONES,
             summary = summary,
-            tables = listOfNotNull(
-                ReportTable("Dose history", listOf("Date", "Medication", "From", "To"), changes.map { (name, c) -> listOf(days.dateOf(c.at).toString(), name, c.from ?: "–", c.to) }).takeIf { it.rows.isNotEmpty() },
-                ReportTable(
-                    "Lab results", listOf("Date", "Test", "Result", "Target range"),
-                    labsInRange.flatMap { s -> s.results.map { r -> listOf(r.date.orEmpty(), s.name, "${num(r.value)} ${r.unit}", s.target?.let(::rangeText) ?: "–") } }.sortedBy { it[0] },
-                ).takeIf { it.rows.isNotEmpty() },
-            ),
-            charts = labsInRange.filter { it.results.size >= 2 }.map { s ->
-                ReportChart(s.name, s.unit, listOf(s.name to s.results.map { Point(it.at, it.value) }), s.target?.let { t -> if (t.low != null && t.high != null) t.low!!..t.high!! else null })
-            },
+            tables = tables,
+            charts = ReportLabs.charts(tests, 6),
+            highlights = highlights,
         )
     }
 

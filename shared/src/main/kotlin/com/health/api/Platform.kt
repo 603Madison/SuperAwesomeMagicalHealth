@@ -236,7 +236,7 @@ enum class ReportSectionKey(val label: String, val module: Module?) {
     STRESS("Stress and resilience", Module.ACTIVITY),
     BODY("Weight and body", Module.BODY),
     NUTRITION("Food and drinks", Module.NUTRITION),
-    VITALS("Blood pressure and glucose", Module.VITALS),
+    VITALS("Vitals", Module.VITALS),
     MEDICATIONS("Medications", Module.MEDICATIONS),
     HORMONES("Hormone therapy", Module.HORMONES),
     MIND("Mind", Module.MIND),

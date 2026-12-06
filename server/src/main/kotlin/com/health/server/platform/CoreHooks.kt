@@ -1,5 +1,6 @@
 package com.health.server.platform
 
+import com.health.api.AlertLevel
 import com.health.api.AppPage
 import com.health.api.ContinenceEntry
 import com.health.api.CycleDay
@@ -7,6 +8,7 @@ import com.health.api.DeviceKind
 import com.health.api.DigestSection
 import com.health.api.DoseLog
 import com.health.api.DoseStatus
+import com.health.api.HealthAlert
 import com.health.api.JournalEntry
 import com.health.api.Meal
 import com.health.api.Metric
@@ -36,6 +38,7 @@ import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The platform's part for the features that were there first. */
@@ -65,12 +68,6 @@ private fun List<TrendDay>.avg(f: (TrendDay) -> Number?): Double? = mapNotNull {
 private fun dates(from: LocalDate, to: LocalDate): List<LocalDate> =
     generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
 
-/** Weekly averages as table rows: the week's Monday, then each value. */
-private fun weekly(rows: List<TrendDay>, vararg columns: (List<TrendDay>) -> String): List<List<String>> =
-    rows.groupBy { LocalDate.parse(it.date).with(java.time.DayOfWeek.MONDAY) }.toSortedMap().map { (monday, week) ->
-        listOf(Say.shortDate(monday)) + columns.map { it(week) }
-    }
-
 // ---------------------------------------------------------------- Overview, mornings, devices
 
 private class OverviewHooks(private val services: Services) : FeatureHooks {
@@ -97,23 +94,36 @@ private class OverviewHooks(private val services: Services) : FeatureHooks {
 
     override suspend fun report(userId: String, profile: Profile, from: LocalDate, to: LocalDate): ReportSection {
         val rows = services.trendRows(userId, from, to)
-        val zone = zoneOf(profile).zone
-        val recorded = rows.count { it.steps != null || it.sleepMinutes != null || it.restingHeartRate != null }
-        val summary = listOf(
-            "${Say.plural(rows.size, "day")}, ${Say.range(from, to)}. Something was recorded on $recorded of them.",
+        val days = zoneOf(profile)
+        val zone = days.zone
+        val dates = ReportDates(from, to, zone)
+        // The same number of days straight before: what the averages are set against.
+        val before = services.trendRows(userId, from.minusDays(rows.size.toLong()), from.minusDays(1))
+        val recordedDay = { d: TrendDay -> d.steps != null || d.sleepMinutes != null || d.restingHeartRate != null }
+        val alerts = alertsIn(userId, from, to, days)
+        val summary = listOfNotNull(
+            "${Say.plural(rows.size, "day")}, ${Say.range(from, to)}. Something was recorded on ${rows.count(recordedDay)} of them.",
+            recordedFrom(firstDayWith(rows, recordedDay), from),
             "Readiness, sleep and activity scores run from 0 to 100 and compare each day with the person's own recent days.",
+            ALERTS_CAPTION.takeIf { alerts.isNotEmpty() },
+            "Showing the $ALERT_ROWS most recent of ${alerts.size}.".takeIf { alerts.size > ALERT_ROWS },
+        )
+        val measures = listOf(
+            Measure("Readiness", { it.readiness?.toDouble() }) { "${it.roundToInt()}" },
+            Measure("Sleep score", { it.sleepScore?.toDouble() }) { "${it.roundToInt()}" },
+            Measure("Time asleep", { it.sleepMinutes?.toDouble() }) { Say.minutes(it) },
+            Measure("Steps", { it.steps?.toDouble() }) { Say.count(it) },
+            Measure("Resting heart rate (bpm)", { it.restingHeartRate }) { "${it.roundToInt()}" },
+            Measure("HRV (ms)", { it.hrv }) { "${it.roundToInt()}" },
+            Measure("Weight", { it.weightKg }) { Say.weight(it, profile.units) },
         )
         val table = ReportTable(
-            "Averages", listOf("", "Average", "Lowest", "Highest"),
-            listOfNotNull(
-                row("Readiness", rows.map { it.readiness?.toDouble() }) { "${it.roundToInt()}" },
-                row("Sleep score", rows.map { it.sleepScore?.toDouble() }) { "${it.roundToInt()}" },
-                row("Time asleep", rows.map { it.sleepMinutes?.toDouble() }) { Say.minutes(it) },
-                row("Steps", rows.map { it.steps?.toDouble() }) { Say.count(it) },
-                row("Resting heart rate (bpm)", rows.map { it.restingHeartRate }) { "${it.roundToInt()}" },
-                row("HRV (ms)", rows.map { it.hrv }) { "${it.roundToInt()}" },
-                row("Weight", rows.map { it.weightKg }) { Say.weight(it, profile.units) },
-            ),
+            "Averages", listOf("", "Average", "Lowest", "Highest", "Previous ${rows.size} days", "Change"),
+            measures.mapNotNull { it.row(rows, before) },
+        ).compact()
+        val alertTable = ReportTable(
+            "Alerts in this period", listOf("Date", "What the app noticed", "Level"),
+            alerts.take(ALERT_ROWS).map { a -> listOf(dates.day(a.start), a.title, levelText(a.level)) },
         )
         val chart = ReportChart(
             "Readiness and sleep score", "",
@@ -122,12 +132,53 @@ private class OverviewHooks(private val services: Services) : FeatureHooks {
                 "Sleep score" to points(rows.map { LocalDate.parse(it.date) to it.sleepScore?.toDouble() }, zone),
             ),
         )
-        return ReportSection(ReportSectionKey.OVERVIEW, summary, listOf(table), listOf(chart).filter { c -> c.series.any { it.second.size >= 2 } })
+        return ReportSection(
+            ReportSectionKey.OVERVIEW, summary, listOf(table, alertTable).filter { it.rows.isNotEmpty() },
+            listOf(chart).filter { c -> c.series.any { it.second.size >= 2 } }, highlights(rows, before, alerts),
+        )
     }
 
-    private fun row(label: String, values: List<Double?>, say: (Double) -> String): List<String>? {
-        val v = values.filterNotNull().takeIf { it.isNotEmpty() } ?: return null
-        return listOf(label, say(v.average()), say(v.min()), say(v.max()))
+    /** One line of the averages table: its numbers, and the same measure over the days before. */
+    private class Measure(val label: String, val pick: (TrendDay) -> Double?, val say: (Double) -> String) {
+        fun row(rows: List<TrendDay>, before: List<TrendDay>): List<String>? {
+            val v = rows.mapNotNull(pick).takeIf { it.isNotEmpty() } ?: return null
+            val earlier = before.map(pick).mean()
+            return listOf(
+                label, say(v.average()), say(v.min()), say(v.max()),
+                earlier?.let { say(it) } ?: "–",
+                earlier?.let { signed(v.average() - it, say) } ?: "–",
+            )
+        }
+    }
+
+    /** What a first look needs: the resting heart rate and how steady it was, and how many heads-ups the app gave. */
+    private fun highlights(rows: List<TrendDay>, before: List<TrendDay>, alerts: List<HealthAlert>): List<String> {
+        val rhr = rows.mapNotNull { it.restingHeartRate }
+        val earlier = before.avg { it.restingHeartRate }
+        return listOfNotNull(
+            rhr.takeIf { it.size >= 3 }?.let { v ->
+                val spread = deviation(v) ?: 0.0
+                val change = earlier?.let { v.average() - it }?.takeIf { abs(it) >= 3.0 }
+                "Resting heart rate ${v.average().roundToInt()} bpm, ${if (spread <= 4.0) "steady" else "varied"} (±${spread.roundToInt()})" +
+                    (change?.let { ", ${if (it > 0) "up" else "down"} ${abs(it).roundToInt()} on the days before" } ?: "") + "."
+            },
+            alerts.takeIf { it.isNotEmpty() }?.let { list ->
+                val urgent = list.count { it.level == AlertLevel.URGENT }
+                "${Say.plural(list.size, "heads-up")} from the app (not diagnoses)" + (if (urgent > 0) ", $urgent of them marked could need care now" else "") + "."
+            },
+        )
+    }
+
+    /** The heads-ups whose spell began in the period, newest first. */
+    private suspend fun alertsIn(userId: String, from: LocalDate, to: LocalDate, days: Days): List<HealthAlert> = tolerate(emptyList()) {
+        val back = (ChronoUnit.DAYS.between(from, days.today(services.clock())) + 1).toInt().coerceIn(1, 400)
+        services.alerts.list(userId, back).alerts.filter { days.dateOf(it.start) in from..to && ReportAlerts.shown(it.kind) }.sortedByDescending { it.start }
+    }
+
+    private fun levelText(level: AlertLevel) = when (level) {
+        AlertLevel.URGENT -> "Could need care now"
+        AlertLevel.DOCTOR -> "Worth telling a doctor"
+        AlertLevel.WATCH -> "Worth keeping an eye on"
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -278,30 +329,51 @@ private class SleepHooks(private val services: Services) : FeatureHooks {
         val nights = rows.filter { it.sleepMinutes != null }
         if (nights.isEmpty()) return ReportSection(ReportSectionKey.SLEEP, listOf("No nights were recorded in this period."))
         val stats = services.days.stats(userId, from, to, zone)
-        val latencies = stats.mapNotNull { it.sleep?.latencyMinutes }
+        val dates = ReportDates(from, to, zone.zone)
+        // How long falling asleep took is only known where the device told the stages apart: all zeros is "not measured", not "instantly".
+        val latencies = stats.mapNotNull { it.sleep?.latencyMinutes }.takeIf { l -> l.any { it > 0 } }
+        val asleep = nights.map { it.sleepMinutes!!.toDouble() }
+        val goal = profile.goals.sleepMinutes
         val summary = listOfNotNull(
-            "${Say.plural(nights.size, "night")} recorded. Time asleep averaged ${Say.minutes(nights.avg { it.sleepMinutes })} " +
-                "(from ${Say.minutes(nights.minOf { it.sleepMinutes!! })} to ${Say.minutes(nights.maxOf { it.sleepMinutes!! })}).",
+            "${Say.plural(nights.size, "night")} recorded. Time asleep averaged ${Say.minutes(asleep.average())} " +
+                "(from ${Say.minutes(asleep.min())} to ${Say.minutes(asleep.max())}).",
+            recordedFrom(firstDayWith(rows) { it.sleepMinutes != null }, from),
             nights.avg { it.deepMinutes }?.let { "Deep sleep averaged ${Say.minutes(it)} and REM ${Say.minutes(nights.avg { n -> n.remMinutes })}." },
-            latencies.takeIf { it.isNotEmpty() }?.let { "Falling asleep took ${Say.minutes(it.average())} on average." },
-            "The goal set was ${Say.minutes(profile.goals.sleepMinutes)} a night.",
+            latencies?.let { "Falling asleep took ${Say.minutes(it.average())} on average." },
+            "The goal set was ${Say.minutes(goal)} a night.",
         )
         val table = ReportTable(
             "By week", listOf("Week of", "Asleep", "Sleep score", "Deep", "REM"),
-            weekly(
-                rows,
+            weeklyFrom(
+                rows, dates, { it.sleepMinutes != null },
                 { w -> Say.minutes(w.avg { it.sleepMinutes }) },
                 { w -> w.avg { it.sleepScore }?.roundToInt()?.toString() ?: "–" },
                 { w -> Say.minutes(w.avg { it.deepMinutes }) },
                 { w -> Say.minutes(w.avg { it.remMinutes }) },
             ),
+        ).compact()
+        // Bedtimes, in minutes after 6 pm so a night that starts after midnight sits next to one before it.
+        val bedtimes = stats.mapNotNull { it.sleep?.start }.map { start ->
+            val t = java.time.Instant.ofEpochMilli(start).atZone(zone.zone).toLocalTime().toSecondOfDay() / 60.0
+            (if (t < 18 * 60) t + 24 * 60 else t) - 18 * 60
+        }
+        val highlights = listOfNotNull(
+            "Slept ${Say.minutes(asleep.average())} a night on average over ${Say.plural(nights.size, "night")}; the shortest was ${Say.minutes(asleep.min())}.",
+            bedtimes.takeIf { it.size >= 5 }?.let { b -> "Bedtime ${consistency(deviation(b) ?: 0.0)} (about ±${Say.minutes(deviation(b) ?: 0.0)} night to night)." },
+            "Reached the ${Say.minutes(goal)} goal on ${nights.count { it.sleepMinutes!! >= goal }} of ${nights.size} nights.",
         )
         val chart = ReportChart(
             "Time asleep", "h",
             listOf("Asleep" to points(rows.map { LocalDate.parse(it.date) to it.sleepMinutes?.let { m -> m / 60.0 } }, zone.zone)),
             band = (profile.goals.sleepMinutes / 60.0).let { it..(it + 1.0) },
         )
-        return ReportSection(ReportSectionKey.SLEEP, summary, listOf(table), listOf(chart))
+        return ReportSection(ReportSectionKey.SLEEP, summary, listOf(table).filter { it.rows.isNotEmpty() }, listOf(chart), highlights)
+    }
+
+    private fun consistency(spreadMinutes: Double) = when {
+        spreadMinutes <= 30 -> "was regular"
+        spreadMinutes <= 60 -> "varied a little"
+        else -> "varied a lot"
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -375,26 +447,37 @@ private class ActivityHooks(private val services: Services) : FeatureHooks {
         val zone = zoneOf(profile)
         val rows = services.trendRows(userId, from, to)
         val workouts = services.records.workouts(userId, zone.start(from), zone.end(to))
+        val dates = ReportDates(from, to, zone.zone)
+        val goal = profile.goals.steps
+        val stepDays = rows.filter { it.steps != null }
+        val active = { d: TrendDay -> d.steps != null || d.activeCalories != null || d.workouts > 0 }
         val summary = listOfNotNull(
-            rows.avg { it.steps }?.let { "Steps averaged ${Say.count(it)} a day; the goal was ${Say.count(profile.goals.steps)}." },
+            rows.avg { it.steps }?.let { "Steps averaged ${Say.count(it)} a day; the goal was ${Say.count(goal)}." },
+            recordedFrom(firstDayWith(rows, active), from),
             "${Say.plural(workouts.size, "workout")} in this period, ${Say.minutes(workouts.sumOf { (it.end - it.start) / 60_000.0 })} in all.",
         )
         val weeks = ReportTable(
             "By week", listOf("Week of", "Steps a day", "Active kcal a day", "Workouts"),
-            weekly(rows, { w -> Say.count(w.avg { it.steps }) }, { w -> Say.count(w.avg { it.activeCalories }) }, { w -> w.sumOf { it.workouts }.toString() }),
-        )
+            weeklyFrom(rows, dates, active, { w -> Say.count(w.avg { it.steps }) }, { w -> Say.count(w.avg { it.activeCalories }) }, { w -> w.sumOf { it.workouts }.toString() }),
+        ).compact()
         val list = ReportTable(
             "Workouts", listOf("Date", "What", "Time", "Distance", "Effort"),
             workouts.sortedBy { it.start }.takeLast(60).map { w ->
                 listOf(
-                    Say.shortDate(zone.dateOf(w.start)), w.name ?: w.type.label, Say.minutes((w.end - w.start) / 60_000.0),
+                    dates.day(w.start), w.name ?: w.type.label, Say.minutes((w.end - w.start) / 60_000.0),
                     w.distanceM?.let { d -> if (profile.units == com.health.api.Units.IMPERIAL) "${Say.number(d / 1609.344)} mi" else "${Say.number(d / 1000)} km" } ?: "",
                     w.effort?.let { "$it/10" }.orEmpty(),
                 )
             },
-        )
+        ).compact(keep = 3)
         val chart = ReportChart("Steps", "", listOf("Steps" to points(rows.map { LocalDate.parse(it.date) to it.steps?.toDouble() }, zone.zone)))
-        return ReportSection(ReportSectionKey.ACTIVITY, summary, listOfNotNull(weeks, list.takeIf { it.rows.isNotEmpty() }), listOf(chart))
+        val highlights = listOfNotNull(
+            rows.avg { it.steps }?.let { s ->
+                "Steps ${Say.count(s)} a day on average against a goal of ${Say.count(goal)}; the goal was reached on ${stepDays.count { it.steps!! >= goal }} of ${stepDays.size} days."
+            },
+            workouts.takeIf { it.isNotEmpty() }?.let { "${Say.plural(it.size, "workout")}, ${Say.minutes(it.sumOf { w -> (w.end - w.start) / 60_000.0 })} in all." },
+        )
+        return ReportSection(ReportSectionKey.ACTIVITY, summary, listOfNotNull(weeks.takeIf { it.rows.isNotEmpty() }, list.takeIf { it.rows.isNotEmpty() }), listOf(chart), highlights)
     }
 
     /** Each workout, recorded or entered. */
@@ -464,12 +547,22 @@ private class BodyHooks(private val services: Services) : FeatureHooks {
                 "(lowest ${Say.weight(rows.minOf { it.weightKg!! }, profile.units)}, highest ${Say.weight(rows.maxOf { it.weightKg!! }, profile.units)}).",
             rows.mapNotNull { it.bodyFat }.takeIf { it.isNotEmpty() }?.let { "Body fat ${Say.number(it.first())}% to ${Say.number(it.last())}%." },
             profile.goals.targetWeightKg?.let { "The target set was ${Say.weight(it, profile.units)}." },
+            recordedFrom(LocalDate.parse(rows.first().date), from),
         )
         val chart = ReportChart(
             "Weight", Say.weightUnit(profile.units),
             listOf("Weight" to points(rows.map { LocalDate.parse(it.date) to Say.weightValue(it.weightKg!!, profile.units) }, zone.zone)),
         )
-        return ReportSection(ReportSectionKey.BODY, summary, emptyList(), listOf(chart))
+        val change = last - first
+        val highlights = listOf(
+            if (rows.size == 1) "Weight ${Say.weight(last, profile.units)} (one weigh-in)."
+            else "Weight ${Say.weight(last, profile.units)}, " + when {
+                kotlin.math.abs(change) < 0.15 -> "about the same as at the start of the period."
+                change > 0 -> "up ${Say.weight(change, profile.units)} over the period."
+                else -> "down ${Say.weight(-change, profile.units)} over the period."
+            },
+        )
+        return ReportSection(ReportSectionKey.BODY, summary, emptyList(), listOf(chart), highlights)
     }
 
     /** Each weigh-in, with the body fat measured with it. */
@@ -522,10 +615,16 @@ private class NutritionHooks(private val services: Services) : FeatureHooks {
         val rows = services.trendRows(userId, from, to)
         val logged = rows.filter { (it.calories ?: 0.0) > 0 }
         val water = services.days.showsWater(userId)
-        val summary = if (logged.isEmpty()) listOf("No food was logged in this period.") else listOf(
+        val dates = ReportDates(from, to, zoneOf(profile).zone)
+        val eaten = { d: TrendDay -> (d.calories ?: 0.0) > 0 }
+        val summary = if (logged.isEmpty()) listOf("No food was logged in this period.") else listOfNotNull(
             "Food was logged on ${logged.size} of ${rows.size} days. On those days: ${Say.count(logged.avg { it.calories })} kcal, " +
                 "${Say.count(logged.avg { it.protein })} g protein, ${Say.count(logged.avg { it.carbs })} g carbohydrate and ${Say.count(logged.avg { it.fat })} g fat on average.",
+            recordedFrom(firstDayWith(rows, eaten), from),
         ) + listOfNotNull(rows.avg { it.waterMl?.takeIf { ml -> ml > 0 } }?.takeIf { water }?.let { "Water averaged ${Say.count(it)} ml a day where logged." })
+        val highlights = listOfNotNull(
+            logged.takeIf { it.isNotEmpty() }?.let { "Food logged on ${logged.size} of ${rows.size} days; ${Say.count(logged.avg { d -> d.calories })} kcal on an average day logged." },
+        )
         val waterColumn: (List<TrendDay>) -> String = { w -> Say.count(w.avg { it.waterMl?.takeIf { ml -> ml > 0 } }) }
         val columns = listOf<(List<TrendDay>) -> String>(
             { w -> Say.count(w.filter { (it.calories ?: 0.0) > 0 }.avg { it.calories }) },
@@ -535,9 +634,9 @@ private class NutritionHooks(private val services: Services) : FeatureHooks {
         ) + listOfNotNull(waterColumn.takeIf { water })
         val table = ReportTable(
             "By week", listOf("Week of", "kcal", "Protein (g)", "Carbs (g)", "Fat (g)") + listOfNotNull("Water (ml)".takeIf { water }),
-            weekly(rows, *columns.toTypedArray()),
-        )
-        return ReportSection(ReportSectionKey.NUTRITION, summary, listOf(table).filter { logged.isNotEmpty() })
+            weeklyFrom(rows, dates, eaten, *columns.toTypedArray()),
+        ).compact()
+        return ReportSection(ReportSectionKey.NUTRITION, summary, listOf(table).filter { logged.isNotEmpty() && it.rows.isNotEmpty() }, emptyList(), highlights)
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -676,12 +775,18 @@ private class MindHooks(private val services: Services) : FeatureHooks {
             sessions.takeIf { it.isNotEmpty() }?.let { "${Say.plural(it.size, "calm practice session")}, ${Say.minutes(it.sumOf { s -> s.minutes })} in all." },
             "Questionnaire scores are a snapshot, not a diagnosis.".takeIf { results.isNotEmpty() },
         ).ifEmpty { listOf("Nothing was logged in this period.") }
+        val dates = ReportDates(from, to, zone.zone)
         val table = ReportTable(
             "Questionnaires", listOf("Date", "Questionnaire", "Score", "Band"),
-            results.sortedBy { it.at }.map { r -> listOf(Say.shortDate(zone.dateOf(r.at)), r.screener.label(), r.score.toString(), r.severity) },
+            results.sortedBy { it.at }.map { r -> listOf(dates.day(r.at), r.screener.label(), r.score.toString(), r.severity) },
         )
         val chart = ReportChart("Mood", "of 5", listOf("Mood" to points(rows.map { LocalDate.parse(it.date) to it.mood }, zone.zone)))
-        return ReportSection(ReportSectionKey.MIND, summary, listOf(table).filter { it.rows.isNotEmpty() }, listOf(chart).filter { it.series[0].second.size >= 2 })
+        val moods = rows.mapNotNull { it.mood }
+        val highlights = listOfNotNull(
+            moods.takeIf { it.isNotEmpty() }?.let { m -> "Mood averaged ${Say.number(m.average())} of 5 on ${Say.plural(m.size, "day")} (lowest day ${Say.number(m.min())}, highest ${Say.number(m.max())})." },
+            rows.avg { it.anxiety }?.let { "Anxiety averaged ${Say.number(it)} of 5." },
+        )
+        return ReportSection(ReportSectionKey.MIND, summary, listOf(table).filter { it.rows.isNotEmpty() }, listOf(chart).filter { it.series[0].second.size >= 2 }, highlights)
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -798,14 +903,19 @@ private class CycleHooks(private val services: Services) : FeatureHooks {
             overview.prediction?.let { p -> "Next period likely between ${Say.shortDate(LocalDate.parse(p.earliest))} and ${Say.shortDate(LocalDate.parse(p.latest))} (${p.confidence} confidence)." },
             overview.caveat,
         )
+        val dates = ReportDates.of(profile.timezone, from, to)
         val table = ReportTable(
             "Cycles", listOf("Started", "Length", "Period", "Temperature rise"),
-            cycles.map { c -> listOf(Say.date(LocalDate.parse(c.start)), c.length?.let { "$it days" } ?: "Current", "${c.periodLength} days", c.ovulation?.let { Say.shortDate(LocalDate.parse(it)) }.orEmpty()) },
+            cycles.map { c -> listOf(dates.day(c.start), c.length?.let { "$it days" } ?: "Current", "${c.periodLength} days", c.ovulation?.let { dates.day(it) }.orEmpty()) },
+        ).compact()
+        val highlights = listOfNotNull(
+            overview.averageCycle?.let { "Cycles typically ${it.roundToInt()} days" + (overview.variation?.let { v -> ", varying by about ${Say.number(v)} days" } ?: "") + "." },
+            overview.averagePeriod?.let { "Periods typically ${it.roundToInt()} days." },
         )
         val symptoms = overview.days.filter { LocalDate.parse(it.date) in from..to }.flatMap { it.symptoms }.groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.take(10)
         val symptomTable = ReportTable("Symptoms logged", listOf("Symptom", "Days"), symptoms.map { listOf(it.key, it.value.toString()) })
-        return ReportSection(ReportSectionKey.CYCLE, summary, listOf(table, symptomTable).filter { it.rows.isNotEmpty() })
+        return ReportSection(ReportSectionKey.CYCLE, summary, listOf(table, symptomTable).filter { it.rows.isNotEmpty() }, emptyList(), highlights)
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -849,11 +959,17 @@ private class ContinenceHooks(private val services: Services) : FeatureHooks {
         )
         // What was drunk comes from water tracking: left out while it's turned off.
         val water = services.days.showsWater(userId)
+        val dates = ReportDates(from, to, zone.zone)
         val table = ReportTable(
             "By day", listOf("Date", "Trips", "At night", "Leaks", "Bowel") + listOfNotNull("Fluid (ml)".takeIf { water }),
             days.toSortedMap().entries.toList().takeLast(31).map { (d, c) ->
-                listOf(Say.shortDate(d), c.voids.toString(), c.nightVoids.toString(), c.leaks.toString(), c.bowel.toString()) + listOfNotNull(c.fluidMl.toString().takeIf { water })
+                listOf(dates.day(d), c.voids.toString(), c.nightVoids.toString(), c.leaks.toString(), c.bowel.toString()) + listOfNotNull(c.fluidMl.toString().takeIf { water })
             },
+        )
+        val weeks = ((ChronoUnit.DAYS.between(from, to) + 1) / 7.0).coerceAtLeast(1.0)
+        val totalLeaks = list.sumOf { it.leaks }
+        val highlights = listOf(
+            "${Say.number(totalLeaks / weeks)} leaks a week on average (${Say.plural(totalLeaks, "leak")} in all), and ${Say.number(list.map { it.voids }.average())} toilet trips a day on the days logged.",
         )
         val chart = ReportChart(
             "Toilet trips and leaks", "a day",
@@ -862,7 +978,7 @@ private class ContinenceHooks(private val services: Services) : FeatureHooks {
                 "Leaks" to points(days.entries.map { it.key to it.value.leaks.toDouble() }, zone.zone),
             ),
         )
-        return ReportSection(ReportSectionKey.CONTINENCE, summary, listOf(table), listOf(chart).filter { days.size >= 2 })
+        return ReportSection(ReportSectionKey.CONTINENCE, summary, listOf(table), listOf(chart).filter { days.size >= 2 }, highlights)
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -904,37 +1020,29 @@ private class MedsHooks(private val services: Services) : FeatureHooks {
         val rows = services.trendRows(userId, from, to)
         val due = rows.sumOf { it.dosesDue ?: 0 }
         val taken = rows.sumOf { it.dosesTaken ?: 0 }
-        val labs = services.modules.meds.labs(userId, 3650).filter { zone.dateOf(it.at) in from..to }
+        // Typed in and from a connected record, each result once: the hormone ones are Hormone therapy's (where it's on).
+        val targets = tolerate(emptyList()) { services.hormones.settings(userId).targets }
+        val mine = ReportLabs.split(ReportLabs.inPeriod(services.modules.meds.labs(userId, 3650), zone, from, to), targets, profile.modules).medications
+        val tests = ReportLabs.tests(mine, targets)
+        val dates = ReportDates(from, to, zone.zone)
+        val flagged = tests.filter { it.flag().isNotEmpty() }
         val summary = listOfNotNull(
             "${Say.plural(meds.count { it.active }, "medication")} in use.",
             due.takeIf { it > 0 }?.let { "$taken of $it scheduled doses were marked taken (${(taken * 100.0 / it).roundToInt()}%)." },
-            labs.takeIf { it.isNotEmpty() }?.let { "${Say.plural(it.size, "lab result")} in this period." },
+            tests.takeIf { it.isNotEmpty() }?.let { "${Say.plural(mine.size, "lab result")} in this period, on ${Say.plural(it.size, "test")}." },
         )
         val medTable = ReportTable(
             "Medications", listOf("Name", "Dose", "How often", "For", "Status"),
             meds.map { m -> listOf(m.name, m.dose.orEmpty(), scheduleText(m.schedule), m.purpose.orEmpty(), if (m.active) "Taking" else "Stopped") },
+        ).compact(keep = 2)
+        val labTable = ReportLabs.table("Lab results", tests, dates)
+        val highlights = listOfNotNull(
+            due.takeIf { it > 0 }?.let { "$taken of $it scheduled doses marked taken (${(taken * 100.0 / it).roundToInt()}%); ${it - taken} not marked taken." },
+            flagged.takeIf { it.isNotEmpty() }?.let { f -> "Outside the reference range: " + f.take(4).joinToString(", ") { ReportLabs.brief(it) } + (if (f.size > 4) " and ${f.size - 4} more" else "") + "." },
         )
-        val labTable = ReportTable(
-            "Lab results", listOf("Date", "Test", "Result", "Range"),
-            labs.sortedBy { it.at }.map { l ->
-                listOf(Say.shortDate(zone.dateOf(l.at)), l.name, "${Say.number(l.value, 2).trimEnd('0').trimEnd('.')} ${l.unit}", rangeText(l.low, l.high))
-            },
+        return ReportSection(
+            ReportSectionKey.MEDICATIONS, summary, listOf(medTable, labTable).filter { it.rows.isNotEmpty() }, ReportLabs.charts(tests, 3), highlights,
         )
-        val charts = labs.groupBy { it.name }.filterValues { it.size >= 2 }.entries.take(3).map { (name, results) ->
-            ReportChart(
-                name, results.first().unit,
-                listOf(name to results.sortedBy { it.at }.map { com.health.api.Point(it.at, it.value) }),
-                band = results.first().let { l -> if (l.low != null && l.high != null) l.low!!..l.high!! else null },
-            )
-        }
-        return ReportSection(ReportSectionKey.MEDICATIONS, summary, listOf(medTable, labTable).filter { it.rows.isNotEmpty() }, charts)
-    }
-
-    private fun rangeText(low: Double?, high: Double?) = when {
-        low != null && high != null -> "${Say.number(low, 2).trimEnd('0').trimEnd('.')}–${Say.number(high, 2).trimEnd('0').trimEnd('.')}"
-        low != null -> "above ${Say.number(low, 2).trimEnd('0').trimEnd('.')}"
-        high != null -> "below ${Say.number(high, 2).trimEnd('0').trimEnd('.')}"
-        else -> ""
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {

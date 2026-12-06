@@ -22,10 +22,13 @@ import com.health.server.platform.FeatureHooks
 import com.health.server.platform.Feed
 import com.health.server.platform.Reminder
 import com.health.server.platform.ReportChart
+import com.health.server.platform.ReportDates
 import com.health.server.platform.ReportSection
 import com.health.server.platform.ReportTable
 import com.health.server.platform.Say
 import com.health.server.platform.Scheduler
+import com.health.server.platform.compact
+import com.health.server.platform.recordedFrom
 import com.health.server.util.Days
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -92,7 +95,14 @@ private fun quantity(value: Double, unit: String, ucum: String) = buildJsonObjec
 
 // ---------------------------------------------------------------- Blood pressure and glucose
 
-class VitalsHooks(private val vitals: VitalsService, private val clock: () -> Long = System::currentTimeMillis) : FeatureHooks {
+class VitalsHooks(
+    private val vitals: VitalsService,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** For the report's temperature: thermometer readings, the ring's skin temperature against usual, and the likely body temperature. */
+    private val records: com.health.server.health.Records? = null,
+    private val likely: com.health.server.insights.LikelyTemperatureService? = null,
+    private val trends: (suspend (String, LocalDate, LocalDate) -> List<com.health.api.TrendDay>)? = null,
+) : FeatureHooks {
     override val module = Module.VITALS
 
     override suspend fun digest(userId: String, profile: Profile, from: LocalDate, to: LocalDate): DigestSection? {
@@ -121,9 +131,11 @@ class VitalsHooks(private val vitals: VitalsService, private val clock: () -> Lo
 
     override suspend fun report(userId: String, profile: Profile, from: LocalDate, to: LocalDate): ReportSection? {
         val zone = zoneOf(profile)
+        val dates = ReportDates(from, to, zone.zone)
         val bp = vitals.bloodPressure(userId, zone.start(from), zone.end(to))
         val glucose = vitals.glucose(userId, zone.start(from), zone.end(to))
-        if (bp.isEmpty() && glucose.isEmpty()) return null
+        val temperature = ReportTemperature.of(userId, profile, from, to, records, likely, trends)
+        if (bp.isEmpty() && glucose.isEmpty() && temperature == null) return null
         val s = VitalsService.summarize(ChronoUnit.DAYS.between(from, to).toInt() + 1, bp, glucose, profile.vitalsTargets, zone)
         val unit = profile.vitalsTargets.glucoseUnit
         val summary = buildList {
@@ -134,14 +146,16 @@ class VitalsHooks(private val vitals: VitalsService, private val clock: () -> Lo
                 s.gmi?.let { add("Glucose management indicator (an A1c estimate from the sensor): $it%.") }
             }
             s.patterns.forEach { add("${it.title}: ${it.body}") }
+            temperature?.let { addAll(it.summary) }
         }
         val tables = buildList {
             if (bp.isNotEmpty()) add(ReportTable("Blood pressure", listOf("When", "mmHg", "Pulse", "Category", "From"), bp.take(300).map {
-                listOf(stamp(zone, it.at), "${it.systolic}/${it.diastolic}", it.pulse?.toString().orEmpty(), VitalsService.category(it.systolic, it.diastolic).label, it.source.orEmpty())
-            }))
+                listOf(dates.dayTime(it.at), "${it.systolic}/${it.diastolic}", it.pulse?.toString().orEmpty(), VitalsService.category(it.systolic, it.diastolic).label, it.source.orEmpty())
+            }).compact(keep = 4))
             if (glucose.isNotEmpty() && glucose.none { it.context == GlucoseContext.CGM }) add(ReportTable("Glucose", listOf("When", unit.label, "When taken", "Note"), glucose.take(300).map {
-                listOf(stamp(zone, it.at), VitalsService.glucoseText(it.mmolL, unit).substringBefore(' '), it.context.label, it.note.orEmpty())
-            }))
+                listOf(dates.dayTime(it.at), VitalsService.glucoseText(it.mmolL, unit).substringBefore(' '), it.context.label, it.note.orEmpty())
+            }).compact(keep = 3))
+            temperature?.table?.let { add(it) }
         }
         val charts = buildList {
             if (bp.size >= 2) add(ReportChart("Blood pressure", "mmHg", listOf(
@@ -152,8 +166,22 @@ class VitalsHooks(private val vitals: VitalsService, private val clock: () -> Lo
                 val factor = if (unit == com.health.api.GlucoseUnit.MG_DL) VitalsService.MG_PER_MMOL else 1.0
                 add(ReportChart("Glucose", unit.label, listOf("Glucose" to glucose.reversed().map { Point(it.at, it.mmolL * factor) }), profile.vitalsTargets.let { it.glucoseLow * factor..it.glucoseHigh * factor }))
             }
+            temperature?.let { addAll(it.charts) }
         }
-        return ReportSection(ReportSectionKey.VITALS, summary, tables, charts)
+        val highest = bp.maxByOrNull { it.systolic * 1000 + it.diastolic }
+        val highlights = buildList {
+            if (bp.isNotEmpty() && highest != null) {
+                add("Blood pressure averaged ${s.systolicAverage?.roundToInt()}/${s.diastolicAverage?.roundToInt()} mmHg; highest ${highest.systolic}/${highest.diastolic} on ${dates.day(highest.at)}.")
+            }
+            if (glucose.isNotEmpty()) {
+                add(
+                    "Glucose ${VitalsService.glucoseText(glucose.minOf { it.mmolL }, unit).substringBefore(' ')} to ${VitalsService.glucoseText(glucose.maxOf { it.mmolL }, unit)}" +
+                        (s.timeInRange?.let { ", $it% in range" } ?: "") + ".",
+                )
+            }
+            temperature?.let { addAll(it.highlights) }
+        }
+        return ReportSection(ReportSectionKey.VITALS, summary, tables, charts, highlights)
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -321,18 +349,24 @@ class DrinksHooks(private val drinks: DrinksService) : FeatureHooks {
         val list = drinks.daysOf(userId, from, to).values.sortedBy { it.date }
         if (list.isEmpty()) return null
         val weeks = (ChronoUnit.DAYS.between(from, to) + 1) / 7.0
+        val dates = ReportDates.of(profile.timezone, from, to)
+        val perWeek = list.sumOf { it.standardDrinks } / weeks.coerceAtLeast(1.0)
         return ReportSection(
             ReportSectionKey.NUTRITION,
             listOf(
                 "Drinks: caffeine averaged ${list.filter { it.caffeineMg > 0 }.map { it.caffeineMg }.ifEmpty { listOf(0.0) }.average().roundToInt()} mg a day on days with any; " +
-                    "about ${one(list.sumOf { it.standardDrinks } / weeks.coerceAtLeast(1.0))} standard drinks (14 g of alcohol each) a week.",
+                    "about ${one(perWeek)} standard drinks (14 g of alcohol each) a week.",
             ),
             // How much else was drunk counts towards water: left out while water is off.
             drinks.showsWater(userId).let { water ->
                 listOf(ReportTable("Caffeine and alcohol", listOf("Day", "Caffeine (mg)", "Standard drinks") + listOfNotNull("Other drinks (ml)".takeIf { water }), list.map {
-                    listOf(it.date, it.caffeineMg.roundToInt().toString(), one(it.standardDrinks)) + listOfNotNull(it.fluidMl.toString().takeIf { water })
-                }))
+                    listOf(dates.day(it.date), it.caffeineMg.roundToInt().toString(), one(it.standardDrinks)) + listOfNotNull(it.fluidMl.toString().takeIf { water })
+                }).compact(keep = 2))
             },
+            highlights = listOfNotNull(
+                "About ${one(perWeek)} standard drinks of alcohol a week.".takeIf { perWeek > 0 },
+                list.filter { it.caffeineMg > 0 }.takeIf { it.isNotEmpty() }?.let { c -> "Caffeine averaged ${c.map { it.caffeineMg }.average().roundToInt()} mg a day on the ${c.size} days with any." },
+            ),
         )
     }
 
@@ -403,16 +437,24 @@ class SymptomsHooks(private val symptoms: SymptomsService) : FeatureHooks {
             if (migraines.isNotEmpty()) add("Migraines on ${migraines.map { it.date }.distinct().size} days${migraines.count { it.aura }.takeIf { it > 0 }?.let { ", $it with aura" } ?: ""}.")
             correlations.forEach { add(it.text) }
         }
+        val dates = ReportDates(from, to, zone.zone)
         val tables = buildList {
             if (entries.isNotEmpty()) add(ReportTable("Symptoms", listOf("When", "Symptom", "Severity", "Triggers", "What helped"), entries.map {
-                listOf(stamp(zone, it.at), it.symptom, "${it.severity}/10", it.triggers.joinToString(), it.relief.joinToString())
-            }))
+                listOf(dates.dayTime(it.at), it.symptom, "${it.severity}/10", it.triggers.joinToString(), it.relief.joinToString())
+            }).compact(keep = 3))
             if (migraines.isNotEmpty()) add(ReportTable("Migraines", listOf("Started", "Lasted", "Severity", "Aura", "Medication"), migraines.map {
-                listOf(stamp(zone, it.start), it.end?.let { e -> Scoring.hm(((e - it.start) / 60_000).toInt()) } ?: "ongoing", "${it.severity}/10", if (it.aura) "yes" else "no", it.medications.joinToString())
-            }))
+                listOf(dates.dayTime(it.start), it.end?.let { e -> Scoring.hm(((e - it.start) / 60_000).toInt()) } ?: "ongoing", "${it.severity}/10", if (it.aura) "yes" else "no", it.medications.joinToString())
+            }).compact(keep = 3))
         }
         val charts = listOf(ReportChart("Worst symptom each day", "of 10", listOf("Worst" to list.mapNotNull { d -> d.worst?.let { Point(zone.start(LocalDate.parse(d.date)), it.toDouble()) } })))
-        return ReportSection(ReportSectionKey.SYMPTOMS, summary, tables, if (list.size >= 2) charts else emptyList())
+        val worst = entries.maxByOrNull { it.severity }
+        val top = entries.groupBy { it.symptom }.entries.maxByOrNull { it.value.size }
+        val highlights = listOfNotNull(
+            top?.let { (name, l) -> "Most often: ${name.lowercase()}, ${Say.plural(l.size, "time")}, usually around ${l.map { it.severity }.average().roundToInt()} of 10." },
+            worst?.let { "Worst was ${it.symptom.lowercase()} at ${it.severity} of 10 on ${dates.day(it.at)}." },
+            migraines.takeIf { it.isNotEmpty() }?.let { "Migraines on ${it.map { m -> m.date }.distinct().size} days." },
+        )
+        return ReportSection(ReportSectionKey.SYMPTOMS, summary, tables, if (list.size >= 2) charts else emptyList(), highlights)
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -525,7 +567,7 @@ class HabitsHooks(private val habits: HabitsService, private val clock: () -> Lo
         val done = habits.doneDays(userId, profile, zoneOf(profile), kept, from, to)
         return ReportSection(
             ReportSectionKey.HABITS,
-            listOf("${kept.size} ${if (kept.size == 1) "habit" else "habits"}, from $from to $to."),
+            listOf("${kept.size} ${if (kept.size == 1) "habit" else "habits"}, ${Say.range(from, to)}."),
             listOf(ReportTable("Habits", listOf("Habit", "Aim", "Days done"), kept.map { k ->
                 listOf(k.habit.name, "${k.habit.timesPerWeek} days a week", done[k.habit.id].orEmpty().count { it.value.second }.toString())
             })),
@@ -631,19 +673,44 @@ class StressHooks(private val days: DayService) : FeatureHooks {
         val list = stressDays(userId, profile, from, to)
         if (list.size < 3) return null
         val zone = zoneOf(profile)
+        val dates = ReportDates(from, to, zone.zone)
+        val stressedAvg = list.map { it.stressedMinutes }.average().roundToInt()
+        val restoredAvg = list.map { it.restoredMinutes }.average().roundToInt()
+        val stressful = list.count { it.summary == "Stressful" }
+        // A weekly summary, then only the days that weren't stressful and the five most stressful: nineteen identical rows say nothing.
+        val weeks = ReportTable(
+            "By week", listOf("Week of", "Days", "Stressed a day", "Restored a day", "Stressful days"),
+            list.groupBy { LocalDate.parse(it.date).with(java.time.DayOfWeek.MONDAY) }.toSortedMap().map { (monday, week) ->
+                listOf(
+                    dates.day(monday), week.size.toString(), Scoring.hm(week.map { it.stressedMinutes }.average().roundToInt()),
+                    Scoring.hm(week.map { it.restoredMinutes }.average().roundToInt()), week.count { it.summary == "Stressful" }.toString(),
+                )
+            },
+        )
+        val worst = list.sortedByDescending { it.stressedMinutes }.take(5).toSet()
+        val noted = if (list.size <= 8) list else list.filter { it.summary != "Stressful" || it in worst }
+        val days = ReportTable(
+            if (list.size <= 8) "Each day" else "Notable days (the five most stressful, and days that were normal or restored)",
+            listOf("Day", "Stressed", "Engaged", "Relaxed", "Restored", "Overall"),
+            noted.sortedBy { it.date }.map {
+                listOf(dates.day(it.date), Scoring.hm(it.stressedMinutes), Scoring.hm(it.engagedMinutes), Scoring.hm(it.relaxedMinutes), Scoring.hm(it.restoredMinutes), it.summary)
+            },
+        )
         return ReportSection(
             ReportSectionKey.STRESS,
-            listOf(
+            listOfNotNull(
                 "Daytime stress worked out from heart rate and HRV while awake and still (or the device's own stress readings), on ${list.size} days.",
-                "On average ${Scoring.hm(list.map { it.stressedMinutes }.average().roundToInt())} stressed and ${Scoring.hm(list.map { it.restoredMinutes }.average().roundToInt())} restored a day; ${list.count { it.summary == "Stressful" }} stressful days.",
+                recordedFrom(LocalDate.parse(list.first().date), from),
+                "On average ${Scoring.hm(stressedAvg)} stressed and ${Scoring.hm(restoredAvg)} restored a day; $stressful stressful days.",
             ),
-            listOf(ReportTable("Each day", listOf("Day", "Stressed", "Engaged", "Relaxed", "Restored", "Overall"), list.map {
-                listOf(it.date, Scoring.hm(it.stressedMinutes), Scoring.hm(it.engagedMinutes), Scoring.hm(it.relaxedMinutes), Scoring.hm(it.restoredMinutes), it.summary)
-            })),
+            listOf(weeks.takeIf { list.size > 8 }, days).filterNotNull(),
             listOf(ReportChart("Stressed and restored minutes", "min", listOf(
                 "Stressed" to list.map { Point(zone.start(LocalDate.parse(it.date)), it.stressedMinutes.toDouble()) },
                 "Restored" to list.map { Point(zone.start(LocalDate.parse(it.date)), it.restoredMinutes.toDouble()) },
             ))),
+            listOf(
+                "Stressed ${Scoring.hm(stressedAvg)} a day on average and restored ${Scoring.hm(restoredAvg)}; $stressful of ${list.size} days were stressful, by the app's own measure.",
+            ),
         )
     }
 

@@ -285,11 +285,12 @@ class LifeStageService(
         val flashes = hotFlashesBetween(userId, from, to)
         if (flashes.isNotEmpty()) {
             val zone = Days(Days.zoneOf(profile.timezone))
+            val dates = com.health.server.platform.ReportDates(from, to, zone.zone)
             summary += "${plural(flashes.size, "hot flash", "hot flashes")}, ${flashes.count { it.night }} of them at night."
             tables += ReportTable(
                 "Hot flashes by week", listOf("Week of", "Count", "At night", "Strong"),
                 flashes.groupBy { zone.dateOf(it.at).let { d -> d.minusDays((d.dayOfWeek.value - 1).toLong()) } }.toSortedMap().map { (week, l) ->
-                    listOf(week.toString(), l.size.toString(), l.count { it.night }.toString(), l.count { it.intensity == 3 }.toString())
+                    listOf(dates.day(week), l.size.toString(), l.count { it.night }.toString(), l.count { it.intensity == 3 }.toString())
                 },
             )
         }

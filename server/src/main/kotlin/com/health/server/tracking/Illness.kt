@@ -478,7 +478,7 @@ class IllnessHooks(
         val rows = views.flatMap { v ->
             v.checkIns.map { c ->
                 listOf(
-                    STAMP.format(Instant.ofEpochMilli(c.at).atZone(zone.zone)),
+                    com.health.server.platform.ReportDates(from, to, zone.zone).dayTime(c.at),
                     c.symptoms.entries.sortedByDescending { it.value }.joinToString(", ") { (k, l) -> "${IllnessSymptom.entries.firstOrNull { it.name == k }?.label?.lowercase() ?: k} ($l/3)" }.ifEmpty { "–" },
                     c.feeling?.let { FEELINGS[it - 1] } ?: "–",
                     c.temperatureC?.let { IllnessRules.temperature(it, f) } ?: "–",
