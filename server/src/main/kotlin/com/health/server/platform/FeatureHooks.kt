@@ -68,7 +68,8 @@ data class ReportSection(
     val highlights: List<String> = emptyList(),
 )
 
-data class ReportTable(val title: String, val header: List<String>, val rows: List<List<String>>)
+/** A table; [note] is a small muted line under it (what a column means, what was left out). */
+data class ReportTable(val title: String, val header: List<String>, val rows: List<List<String>>, val note: String? = null)
 
 /** A line chart: each series a name and its points; [band] shades a target range. */
 data class ReportChart(
