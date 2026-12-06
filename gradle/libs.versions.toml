@@ -1,11 +1,11 @@
 [versions]
-agp = "9.5.1"
-kotlin = "2.4.21"
+agp = "9.5.3"
+kotlin = "2.5.0"
 coreKtx = "1.19.1"
 activityCompose = "1.13.0"
-lifecycle = "2.11.0"
+lifecycle = "2.11.1"
 navigation = "2.10.2"
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 work = "2.12.0"
 datastore = "1.3.0"
 okhttp = "5.5.1"
@@ -13,40 +13,40 @@ serialization = "1.13.0"
 coroutines = "1.11.0"
 desugar = "2.1.5"
 junit = "4.13.2"
-robolectric = "4.18"
+robolectric = "4.18.1"
 browser = "1.10.0"
 healthConnect = "1.1.0"
 zxingEmbedded = "4.3.0"
 # Progress photos: the camera (CameraX), and the photo lock (biometrics, which needs fragments).
-camerax = "1.6.2"
-biometric = "1.1.0"
+camerax = "1.7.0"
+biometric = "1.4.0"
 fragment = "1.9.1"
 # Passkeys: Android's Credential Manager (the platform's own, Android 14 and later; no Play services).
 credentials = "1.6.0"
 # Server
-ktor = "3.6.1"
+ktor = "3.6.2"
 # SQLite with SQLite3 Multiple Ciphers (Willena's sqlite-jdbc-crypt, a drop-in fork of Xerial's):
 # the whole database is encrypted at rest, in SQLCipher 4's format.
 sqliteJdbc = "3.53.4.0"
-nimbusJoseJwt = "10.10"
+nimbusJoseJwt = "10.11"
 # Per-person keys (server keys/): Argon2id for the recovery key and HKDF, from BouncyCastle's
 # lightweight API (not registered as a JCE provider; AES-GCM and X25519 are the JDK's own).
-bouncycastle = "1.86"
-logback = "1.6.7"
-garminFit = "21.221.0"
+bouncycastle = "1.87"
+logback = "1.6.8"
+garminFit = "21.223.0"
 pdfbox = "3.0.8"
 angusMail = "2.0.5"
-anthropic = "3.8.0"
+anthropic = "3.17.0"
 # Passkeys (server security/Passkeys.kt): WebAuthn checked by webauthn4j (Apache-2.0), on its own Jackson 3.
 webauthn4j = "0.32.1.RELEASE"
 twelvemonkeys = "3.15.3"
 # Security floors for libraries that come in transitively (Ktor 3.3 brings Netty 4.2.7).
-netty = "4.2.20.Final"
+netty = "4.2.21.Final"
 # The Anthropic SDK brings Jackson 2.19 and OpenTelemetry 1.62.
-jackson = "2.21.8"
+jackson = "2.23.0"
 opentelemetry = "1.68.0"
 # AndroidX brings Guava 33.3.
-guava = "33.7.2-android"
+guava = "33.8.0-android"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
