@@ -1609,6 +1609,19 @@ kept sealed. Digest emails leave out sensitive features not in `DigestPrefs.emai
 | `GET /api/export.zip?from=&to=` | CSV files of everything, and `fhir.json` (a FHIR R4 Bundle) |
 | `GET /api/export/fhir?from=&to=` | The FHIR Bundle alone (`application/fhir+json`) |
 
+How the PDF is laid out (`platform/Reports.kt`): a compact cover, then **At a glance** (the days in
+the period, how many had something recorded, and each section's `highlights` grouped by section name:
+three lines a section and about fourteen in all, so it stays on the first page) and **Contents**
+(each section's name with the page its heading is on; the report is laid out twice so the numbers are
+real). A section's heading always stays with its first lines and its first chart or table, and a
+section that would start in the last third of a page starts on a fresh one. Tables wrap long cells onto
+a second line (cut with "…" after that), right-align number columns, repeat the title ("(continued)")
+and header row after a page break, and may carry a small `note` line (`ReportTable.note`). Line charts
+are at most 120 pt tall, mark every point only up to 45 points, label three to five dates along the
+bottom (with the year when the chart crosses one) and say "Target range" for a band; a series with
+fewer than two points is left out. Every page after the first carries its section's name at the top
+right; the footer has the name, the period and the page. Characters the font can't draw print as "?".
+
 ## The watch app
 
 | | |

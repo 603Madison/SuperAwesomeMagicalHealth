@@ -267,8 +267,9 @@ And two that aren't private, so they're encrypted with the rest of the database 
 
 ## Reports, export, webhooks and Home Assistant
 
-- **A report for your doctor**: a PDF for the dates you choose, with averages, charts and what
-  changed, feature by feature; private features only if you tick them.
+- **A report for your doctor**: a PDF for the dates you choose. The first page gives the period,
+  what's worth a first look and a contents list; then averages, charts and what changed, feature by
+  feature; private features only if you tick them.
 - **Export everything**: CSV files, and a FHIR R4 bundle for health record systems.
 - **To other apps**: the phone app can write weight, body fat, blood pressure, glucose, water,
   food and workouts to **Health Connect** (you pick which), where Samsung Health, MyFitnessPal,

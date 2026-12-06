@@ -457,7 +457,7 @@ class ReportService(private val services: Services) {
                 var x = margin
                 table.header.forEachIndexed { i, h ->
                     val label = fit(h, bold, pt, widths[i] - 8f)
-                    if (plan.right[i]) textRight(label, bold, pt, x + widths[i] - 4f, y + 4f, MUTED)
+                    if (plan.right[i]) textRight(label, bold, pt, x + widths[i] - 8f, y + 4f, MUTED)
                     else text(label, bold, pt, x + 4f, y + 4f, MUTED)
                     x += widths[i]
                 }
@@ -473,7 +473,7 @@ class ReportService(private val services: Services) {
                 row.forEachIndexed { i, lines ->
                     lines.forEachIndexed { n, l ->
                         val base = y + h - 11f - n * LINE_PT
-                        if (plan.right[i]) textRight(l, regular, pt, x + widths[i] - 4f, base)
+                        if (plan.right[i]) textRight(l, regular, pt, x + widths[i] - 8f, base)
                         else text(l, regular, pt, x + 4f, base)
                     }
                     x += widths[i]
@@ -536,7 +536,7 @@ class ReportService(private val services: Services) {
             while (tick <= hi + step / 2) {
                 val ty = py(tick)
                 line(left, ty, right, ty, LINE, 0.5f)
-                val label = if (step >= 1) "%.0f".format(tick) else "%.1f".format(tick)
+                val label = if (step % 1.0 == 0.0) "%.0f".format(tick) else "%.1f".format(tick)
                 text(label, regular, 7.5f, left - 6f - widthOf(label, regular, 7.5f), ty - 2.5f, MUTED)
                 tick += step
             }
