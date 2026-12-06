@@ -648,6 +648,34 @@ class HabitsHooks(private val habits: HabitsService, private val clock: () -> Lo
 class StressHooks(private val days: DayService) : FeatureHooks {
     override val module = Module.ACTIVITY
 
+    companion object {
+        /**
+         * A weekly summary, then only the days that weren't stressful and the five most stressful: nineteen identical
+         * rows say nothing. Eight days or fewer are simply listed.
+         */
+        fun tables(list: List<com.health.api.StressDay>, dates: ReportDates): List<ReportTable> {
+            val weeks = ReportTable(
+                "By week", listOf("Week of", "Days", "Stressed a day", "Restored a day", "Stressful days"),
+                list.groupBy { LocalDate.parse(it.date).with(java.time.DayOfWeek.MONDAY) }.toSortedMap().map { (monday, week) ->
+                    listOf(
+                        dates.day(monday), week.size.toString(), Scoring.hm(week.map { it.stressedMinutes }.average().roundToInt()),
+                        Scoring.hm(week.map { it.restoredMinutes }.average().roundToInt()), week.count { it.summary == "Stressful" }.toString(),
+                    )
+                },
+            )
+            val worst = list.sortedByDescending { it.stressedMinutes }.take(5).toSet()
+            val noted = if (list.size <= 8) list else list.filter { it.summary != "Stressful" || it in worst }
+            val days = ReportTable(
+                if (list.size <= 8) "Each day" else "Notable days (the five most stressful, and days that were normal or restored)",
+                listOf("Day", "Stressed", "Engaged", "Relaxed", "Restored", "Overall"),
+                noted.sortedBy { it.date }.map {
+                    listOf(dates.day(it.date), Scoring.hm(it.stressedMinutes), Scoring.hm(it.engagedMinutes), Scoring.hm(it.relaxedMinutes), Scoring.hm(it.restoredMinutes), it.summary)
+                },
+            )
+            return listOfNotNull(weeks.takeIf { list.size > 8 }, days)
+        }
+    }
+
     private suspend fun stressDays(userId: String, profile: Profile, from: LocalDate, to: LocalDate): List<com.health.api.StressDay> {
         val stats = days.stats(userId, from.minusDays(30), to, zoneOf(profile))
         return stats.indices.mapNotNull { i ->
@@ -677,25 +705,6 @@ class StressHooks(private val days: DayService) : FeatureHooks {
         val stressedAvg = list.map { it.stressedMinutes }.average().roundToInt()
         val restoredAvg = list.map { it.restoredMinutes }.average().roundToInt()
         val stressful = list.count { it.summary == "Stressful" }
-        // A weekly summary, then only the days that weren't stressful and the five most stressful: nineteen identical rows say nothing.
-        val weeks = ReportTable(
-            "By week", listOf("Week of", "Days", "Stressed a day", "Restored a day", "Stressful days"),
-            list.groupBy { LocalDate.parse(it.date).with(java.time.DayOfWeek.MONDAY) }.toSortedMap().map { (monday, week) ->
-                listOf(
-                    dates.day(monday), week.size.toString(), Scoring.hm(week.map { it.stressedMinutes }.average().roundToInt()),
-                    Scoring.hm(week.map { it.restoredMinutes }.average().roundToInt()), week.count { it.summary == "Stressful" }.toString(),
-                )
-            },
-        )
-        val worst = list.sortedByDescending { it.stressedMinutes }.take(5).toSet()
-        val noted = if (list.size <= 8) list else list.filter { it.summary != "Stressful" || it in worst }
-        val days = ReportTable(
-            if (list.size <= 8) "Each day" else "Notable days (the five most stressful, and days that were normal or restored)",
-            listOf("Day", "Stressed", "Engaged", "Relaxed", "Restored", "Overall"),
-            noted.sortedBy { it.date }.map {
-                listOf(dates.day(it.date), Scoring.hm(it.stressedMinutes), Scoring.hm(it.engagedMinutes), Scoring.hm(it.relaxedMinutes), Scoring.hm(it.restoredMinutes), it.summary)
-            },
-        )
         return ReportSection(
             ReportSectionKey.STRESS,
             listOfNotNull(
@@ -703,7 +712,7 @@ class StressHooks(private val days: DayService) : FeatureHooks {
                 recordedFrom(LocalDate.parse(list.first().date), from),
                 "On average ${Scoring.hm(stressedAvg)} stressed and ${Scoring.hm(restoredAvg)} restored a day; $stressful stressful days.",
             ),
-            listOf(weeks.takeIf { list.size > 8 }, days).filterNotNull(),
+            tables(list, dates),
             listOf(ReportChart("Stressed and restored minutes", "min", listOf(
                 "Stressed" to list.map { Point(zone.start(LocalDate.parse(it.date)), it.stressedMinutes.toDouble()) },
                 "Restored" to list.map { Point(zone.start(LocalDate.parse(it.date)), it.restoredMinutes.toDouble()) },
