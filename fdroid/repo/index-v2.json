@@ -1,0 +1,629 @@
+{
+  "repo": {
+    "name": {
+      "en-US": "SuperAwesomeMagicalHealth"
+    },
+    "description": {
+      "en-US": "The SuperAwesomeMagicalHealth app, signed and published from each release on GitHub. You need your own SuperAwesomeMagicalHealth server to sign in to."
+    },
+    "icon": {
+      "en-US": {
+        "name": "/icons/repo-icon.png",
+        "sha256": "c5082ec3707c231eee75b26419c1500521f867bf20faf6c5bdfb32e33d08cc9b",
+        "size": 123284
+      }
+    },
+    "address": "https://603madison.github.io/SuperAwesomeMagicalHealth/fdroid/repo",
+    "timestamp": 1796572237000,
+    "categories": {
+      "Sports & Health": {
+        "name": {
+          "en-US": "Sports & Health"
+        }
+      }
+    }
+  },
+  "packages": {
+    "app.superawesomemagical.health": {
+      "metadata": {
+        "added": 1796572225000,
+        "categories": [
+          "Sports & Health"
+        ],
+        "changelog": "https://github.com/603Madison/SuperAwesomeMagicalHealth/releases",
+        "issueTracker": "https://github.com/603Madison/SuperAwesomeMagicalHealth/issues",
+        "lastUpdated": 1796572227000,
+        "license": "GPL-3.0-only",
+        "sourceCode": "https://github.com/603Madison/SuperAwesomeMagicalHealth",
+        "webSite": "https://github.com/603Madison/SuperAwesomeMagicalHealth",
+        "featureGraphic": {
+          "en-US": {
+            "name": "/app.superawesomemagical.health/en-US/featureGraphic_eH5lQcnOYwVzRSW2juwE8apwVo_aa_vUfgUMt7nlj0o=.png",
+            "sha256": "787e6541c9ce6305734525b68eec04f1aa70568fda6bfbd47e050cb7b9e58f4a",
+            "size": 131707
+          }
+        },
+        "screenshots": {
+          "phone": {
+            "en-US": [
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/1.png",
+                "sha256": "b933ba83bc38673a514ea3ddb372f3a43d621d0ab97fbf90c9ffdc22d9687872",
+                "size": 359036
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/2.png",
+                "sha256": "96bfb2fa6ce2a26871569192be82b6a80cd7898dcbe62d4344d0a29a60343250",
+                "size": 287637
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/3.png",
+                "sha256": "5d33c9d4e9bee1968c0ede77d396af6458e8bfc4705c651b3381be67068c092e",
+                "size": 309388
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/4.png",
+                "sha256": "cd6dce42b452715d1a1a90e5b1a3dc25fc1c5ea7cc503612c816fb8157d3dfe5",
+                "size": 314616
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/5.png",
+                "sha256": "2d85edf168c84ad02ff63bea7c8d622c782c4109c2caacc5ae84b25a56c0ec98",
+                "size": 397945
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/6.png",
+                "sha256": "42dee488e00ee107700cae63e7c013906b76fce97339be8453f259f680ecfee2",
+                "size": 446563
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/7.png",
+                "sha256": "c4ec03183e0ff6c7afc7bb2cb64c48685cd50c0d76827e797a87404df41b8278",
+                "size": 349352
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/8.png",
+                "sha256": "40fc4556799392f923f05f19c68a5c92c86a1a9e5703521fc2c7811ea5ea0e69",
+                "size": 361268
+              },
+              {
+                "name": "/app.superawesomemagical.health/en-US/phoneScreenshots/9.png",
+                "sha256": "2a2ffca19b7d196ff35e6d33a8466c62ee97df88b4a1beb1dadc2c261e99b618",
+                "size": 322728
+              }
+            ]
+          }
+        },
+        "name": {
+          "en-US": "SuperAwesomeMagicalHealth"
+        },
+        "summary": {
+          "en-US": "Your own health server's app: wearables, scores, alerts, food, care and more"
+        },
+        "description": {
+          "en-US": "<p>The phone app for <b>SuperAwesomeMagicalHealth</b>, a health server you run yourself. Your data goes to your server and nowhere else unless you say so, and the whole database is encrypted there. No ads, no trackers, no accounts with anyone else.</p>\n<p><b>Five tabs, organised by what you're doing.</b> <b>Today</b> is what needs you right now and your day as one timeline. <b>Body</b> is everything your devices measured, by day, week, month and year. <b>+</b> is the one way to log anything. <b>Care</b> has one card for each part of your health you look after. <b>You</b> is your devices, records, privacy and settings.</p>\n<p><b>Your devices, paired straight to the app.</b> Colmi smart rings (heart rate, HRV, blood oxygen, sleep, steps and skin temperature), chest straps, and any Bluetooth blood pressure cuff, glucose meter, scale, thermometer or pulse oximeter that speaks the standard health formats. Pebble watches, Garmin through Gadgetbridge, and anything in Health Connect too.</p>\n<p><b>Scores against your own usual.</b> Readiness, sleep and activity, stress and resilience, and trends, measured against your own baseline rather than a population average.</p>\n<p><b>Health alerts.</b> A heads-up when your readings look out of the ordinary for you: a heart rate that stays high at rest, low blood oxygen, a fever on the thermometer, high blood pressure or glucose, and the early signs of coming down with something. Each says how soon to act. Only the few that could need care now sound a loud alarm, which you can test and turn off; everything else is an ordinary notification. They're a heads-up from consumer devices, never a diagnosis. A ring's skin temperature can show your likely body temperature once you've taken a few thermometer readings.</p>\n<p><b>Feeling ill?</b> Track a cold, flu or COVID day by day: what it looks most like and why (only a test can tell for sure), where you are in it, when people usually feel better, and when to get help.</p>\n<p><b>Your own AI, if you want it.</b> Plug in a model you run yourself (Ollama, Open WebUI, LM Studio) or, if you choose, a cloud one. It notices trends in your numbers, every note checked against your own data, and the app checks your data for gaps and slips without any AI at all.</p>\n<p><b>Log what matters to you.</b> Food (with barcode scanning, a photo, or the US government's food database), drinks, weight, workouts and how you feel. Turn on what else you want to keep:</p>\n<ul>\n<li>Mood, a private journal, check-ins and calming tools, with guided meditation for bedtime</li>\n<li>Your cycle, pregnancy, after a birth, perimenopause and menopause</li>\n<li>Medications with reminders, hormone therapy, lab results, and appointments with video visit links</li>\n<li>A bladder and bowel diary with supplies, symptoms and migraines, and habits</li>\n<li>Autism and ADHD, and transition, in kind, plain words</li>\n</ul>\n<p><b>Works with no signal.</b> Logging and reminders keep working offline and catch up when you're back, the most urgent alerts are worked out on the phone itself, and on a satellite connection the app sends only what matters, small.</p>\n<p><b>Private by design.</b> Two-factor sign-in and passkeys, an app lock, your own access history, a list of every way anything about you could leave your server, with a switch for each, and, with single sign-on, your own key for your private entries. Read-only sharing with someone who cares for you, only what you choose.</p>\n<p>This app isn't HIPAA compliant: use your best judgement about what you put in it.</p>\n<p>You need a SuperAwesomeMagicalHealth server to sign in to: it runs in Podman or Docker (see the source code's README).</p>\n"
+        },
+        "icon": {
+          "en-US": {
+            "name": "/app.superawesomemagical.health/en-US/icon_dfWy7rZ0yJxgMFHZzBHle1LDnu297j3kXG_C4MGsuFI=.png",
+            "sha256": "75f5b2eeb674c89c603051d9cc11e57b52c39eedbdee3de45c6fc2e0c1acb852",
+            "size": 98691
+          }
+        },
+        "preferredSigner": "0e7544d531e710f53aa540d01256556ad42a62d7abdc64cf0424339ffbebb580"
+      },
+      "versions": {
+        "8abf13547c149a8f4443045f01a70230166ed10c47d42155cf1a5ff6c2dbdf24": {
+          "added": 1796572225000,
+          "file": {
+            "name": "/app.superawesomemagical.health_43.apk",
+            "sha256": "8abf13547c149a8f4443045f01a70230166ed10c47d42155cf1a5ff6c2dbdf24",
+            "size": 79375180
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ],
+            "versionName": "0.22.1",
+            "versionCode": 43,
+            "usesSdk": {
+              "minSdkVersion": 28,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "0e7544d531e710f53aa540d01256556ad42a62d7abdc64cf0424339ffbebb580"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.BLUETOOTH",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.BLUETOOTH_ADMIN",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.ACCESS_FINE_LOCATION",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.BLUETOOTH_SCAN"
+              },
+              {
+                "name": "android.permission.BLUETOOTH_CONNECT"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+              },
+              {
+                "name": "android.permission.health.READ_STEPS"
+              },
+              {
+                "name": "android.permission.health.READ_DISTANCE"
+              },
+              {
+                "name": "android.permission.health.READ_ACTIVE_CALORIES_BURNED"
+              },
+              {
+                "name": "android.permission.health.READ_FLOORS_CLIMBED"
+              },
+              {
+                "name": "android.permission.health.READ_HEART_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_RESTING_HEART_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_HEART_RATE_VARIABILITY"
+              },
+              {
+                "name": "android.permission.health.READ_OXYGEN_SATURATION"
+              },
+              {
+                "name": "android.permission.health.READ_RESPIRATORY_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_SLEEP"
+              },
+              {
+                "name": "android.permission.health.READ_EXERCISE"
+              },
+              {
+                "name": "android.permission.health.READ_WEIGHT"
+              },
+              {
+                "name": "android.permission.health.READ_BODY_FAT"
+              },
+              {
+                "name": "android.permission.health.READ_BLOOD_PRESSURE"
+              },
+              {
+                "name": "android.permission.health.READ_BLOOD_GLUCOSE"
+              },
+              {
+                "name": "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+              },
+              {
+                "name": "android.permission.health.READ_HEALTH_DATA_HISTORY"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.SCHEDULE_EXACT_ALARM"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "android.permission.USE_FULL_SCREEN_INTENT"
+              },
+              {
+                "name": "android.permission.VIBRATE"
+              },
+              {
+                "name": "android.permission.ACCESS_NOTIFICATION_POLICY"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.CAMERA"
+              },
+              {
+                "name": "android.permission.health.WRITE_WEIGHT"
+              },
+              {
+                "name": "android.permission.health.WRITE_BODY_FAT"
+              },
+              {
+                "name": "android.permission.health.WRITE_BLOOD_PRESSURE"
+              },
+              {
+                "name": "android.permission.health.WRITE_BLOOD_GLUCOSE"
+              },
+              {
+                "name": "android.permission.health.WRITE_HYDRATION"
+              },
+              {
+                "name": "android.permission.health.WRITE_NUTRITION"
+              },
+              {
+                "name": "android.permission.health.WRITE_EXERCISE"
+              },
+              {
+                "name": "android.permission.USE_BIOMETRIC"
+              },
+              {
+                "name": "android.permission.USE_FINGERPRINT"
+              },
+              {
+                "name": "app.superawesomemagical.health.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        },
+        "dcf54b34dcbd2403840e8e478d52a578b30f7de23f8216a42f4141fe82cc954b": {
+          "added": 1796572227000,
+          "file": {
+            "name": "/app.superawesomemagical.health_42.apk",
+            "sha256": "dcf54b34dcbd2403840e8e478d52a578b30f7de23f8216a42f4141fe82cc954b",
+            "size": 79375180
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ],
+            "versionName": "0.21.3",
+            "versionCode": 42,
+            "usesSdk": {
+              "minSdkVersion": 28,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "0e7544d531e710f53aa540d01256556ad42a62d7abdc64cf0424339ffbebb580"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.BLUETOOTH",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.BLUETOOTH_ADMIN",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.ACCESS_FINE_LOCATION",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.BLUETOOTH_SCAN"
+              },
+              {
+                "name": "android.permission.BLUETOOTH_CONNECT"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+              },
+              {
+                "name": "android.permission.health.READ_STEPS"
+              },
+              {
+                "name": "android.permission.health.READ_DISTANCE"
+              },
+              {
+                "name": "android.permission.health.READ_ACTIVE_CALORIES_BURNED"
+              },
+              {
+                "name": "android.permission.health.READ_FLOORS_CLIMBED"
+              },
+              {
+                "name": "android.permission.health.READ_HEART_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_RESTING_HEART_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_HEART_RATE_VARIABILITY"
+              },
+              {
+                "name": "android.permission.health.READ_OXYGEN_SATURATION"
+              },
+              {
+                "name": "android.permission.health.READ_RESPIRATORY_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_SLEEP"
+              },
+              {
+                "name": "android.permission.health.READ_EXERCISE"
+              },
+              {
+                "name": "android.permission.health.READ_WEIGHT"
+              },
+              {
+                "name": "android.permission.health.READ_BODY_FAT"
+              },
+              {
+                "name": "android.permission.health.READ_BLOOD_PRESSURE"
+              },
+              {
+                "name": "android.permission.health.READ_BLOOD_GLUCOSE"
+              },
+              {
+                "name": "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+              },
+              {
+                "name": "android.permission.health.READ_HEALTH_DATA_HISTORY"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.SCHEDULE_EXACT_ALARM"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "android.permission.USE_FULL_SCREEN_INTENT"
+              },
+              {
+                "name": "android.permission.VIBRATE"
+              },
+              {
+                "name": "android.permission.ACCESS_NOTIFICATION_POLICY"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.CAMERA"
+              },
+              {
+                "name": "android.permission.health.WRITE_WEIGHT"
+              },
+              {
+                "name": "android.permission.health.WRITE_BODY_FAT"
+              },
+              {
+                "name": "android.permission.health.WRITE_BLOOD_PRESSURE"
+              },
+              {
+                "name": "android.permission.health.WRITE_BLOOD_GLUCOSE"
+              },
+              {
+                "name": "android.permission.health.WRITE_HYDRATION"
+              },
+              {
+                "name": "android.permission.health.WRITE_NUTRITION"
+              },
+              {
+                "name": "android.permission.health.WRITE_EXERCISE"
+              },
+              {
+                "name": "android.permission.USE_BIOMETRIC"
+              },
+              {
+                "name": "android.permission.USE_FINGERPRINT"
+              },
+              {
+                "name": "app.superawesomemagical.health.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        },
+        "9caa79e203ca9f5c8c5fc4c4f68d143c0659de63f2c289f938443a9cb599f931": {
+          "added": 1796572226000,
+          "file": {
+            "name": "/app.superawesomemagical.health_42_f7b93ee.apk",
+            "sha256": "9caa79e203ca9f5c8c5fc4c4f68d143c0659de63f2c289f938443a9cb599f931",
+            "size": 76164988
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ],
+            "versionName": "0.22.0",
+            "versionCode": 42,
+            "usesSdk": {
+              "minSdkVersion": 28,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "0e7544d531e710f53aa540d01256556ad42a62d7abdc64cf0424339ffbebb580"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.BLUETOOTH",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.BLUETOOTH_ADMIN",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.ACCESS_FINE_LOCATION",
+                "maxSdkVersion": 30
+              },
+              {
+                "name": "android.permission.BLUETOOTH_SCAN"
+              },
+              {
+                "name": "android.permission.BLUETOOTH_CONNECT"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+              },
+              {
+                "name": "android.permission.health.READ_STEPS"
+              },
+              {
+                "name": "android.permission.health.READ_DISTANCE"
+              },
+              {
+                "name": "android.permission.health.READ_ACTIVE_CALORIES_BURNED"
+              },
+              {
+                "name": "android.permission.health.READ_FLOORS_CLIMBED"
+              },
+              {
+                "name": "android.permission.health.READ_HEART_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_RESTING_HEART_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_HEART_RATE_VARIABILITY"
+              },
+              {
+                "name": "android.permission.health.READ_OXYGEN_SATURATION"
+              },
+              {
+                "name": "android.permission.health.READ_RESPIRATORY_RATE"
+              },
+              {
+                "name": "android.permission.health.READ_SLEEP"
+              },
+              {
+                "name": "android.permission.health.READ_EXERCISE"
+              },
+              {
+                "name": "android.permission.health.READ_WEIGHT"
+              },
+              {
+                "name": "android.permission.health.READ_BODY_FAT"
+              },
+              {
+                "name": "android.permission.health.READ_BLOOD_PRESSURE"
+              },
+              {
+                "name": "android.permission.health.READ_BLOOD_GLUCOSE"
+              },
+              {
+                "name": "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+              },
+              {
+                "name": "android.permission.health.READ_HEALTH_DATA_HISTORY"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.SCHEDULE_EXACT_ALARM"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "android.permission.USE_FULL_SCREEN_INTENT"
+              },
+              {
+                "name": "android.permission.VIBRATE"
+              },
+              {
+                "name": "android.permission.ACCESS_NOTIFICATION_POLICY"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.CAMERA"
+              },
+              {
+                "name": "android.permission.health.WRITE_WEIGHT"
+              },
+              {
+                "name": "android.permission.health.WRITE_BODY_FAT"
+              },
+              {
+                "name": "android.permission.health.WRITE_BLOOD_PRESSURE"
+              },
+              {
+                "name": "android.permission.health.WRITE_BLOOD_GLUCOSE"
+              },
+              {
+                "name": "android.permission.health.WRITE_HYDRATION"
+              },
+              {
+                "name": "android.permission.health.WRITE_NUTRITION"
+              },
+              {
+                "name": "android.permission.health.WRITE_EXERCISE"
+              },
+              {
+                "name": "android.permission.USE_BIOMETRIC"
+              },
+              {
+                "name": "android.permission.USE_FINGERPRINT"
+              },
+              {
+                "name": "app.superawesomemagical.health.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
