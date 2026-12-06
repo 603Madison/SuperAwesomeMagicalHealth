@@ -3,7 +3,6 @@ package com.health.server
 import com.health.api.Appointment
 import com.health.api.DeviceInfo
 import com.health.api.DeviceKind
-import com.health.api.EntryKind
 import com.health.api.IngestBatch
 import com.health.api.LabResult
 import com.health.api.LabTarget
@@ -15,6 +14,7 @@ import com.health.api.Sample
 import com.health.api.SleepSession
 import com.health.api.StressDay
 import com.health.api.Units
+import com.health.server.modules.EntryKind
 import com.health.server.platform.ReportDates
 import com.health.server.platform.ReportSection
 import com.health.server.platform.ReportTable
@@ -325,9 +325,10 @@ class ReportContentTest {
         val notable = tables[1]
         assertTrue(notable.title, notable.title.startsWith("Notable days"))
         val calm = month.count { it.summary != "Stressful" }
-        assertEquals(calm + 5, notable.rows.size)
-        // The five most stressful stressed days are there, and a middling stressful one isn't.
-        val worst = month.filter { it.summary == "Stressful" }.sortedByDescending { it.stressedMinutes }.take(5)
+        // The five most stressful days overall (some may be calm ones already listed) and every calm day.
+        val worst = month.sortedByDescending { it.stressedMinutes }.take(5)
+        assertEquals((month.filter { it.summary != "Stressful" } + worst).distinct().size, notable.rows.size)
+        assertTrue(calm > 0)
         worst.forEach { w -> assertTrue(w.date, notable.rows.any { it.first() == dates.day(w.date) }) }
         val middling = month.first { it.summary == "Stressful" }
         assertTrue(notable.rows.none { it.first() == dates.day(middling.date) })

@@ -251,8 +251,9 @@ class ConditionsContinenceTest {
         val report = hooks.report(me, profile, LocalDate.of(2025, 10, 6), LocalDate.of(2025, 11, 29))!!
         val weeks = report.tables.first { it.title == "Week by week" }.rows
         assertEquals(8, weeks.size)
-        assertEquals(listOf("2025-10-06", "7"), weeks.first().take(2))
-        assertEquals(listOf("2025-11-24", "6"), weeks.last().take(2))
+        // Dates read the way the rest of the report's do ("6 Oct"; the year only when the period crosses one).
+        assertEquals(listOf("6 Oct", "7"), weeks.first().take(2))
+        assertEquals(listOf("24 Nov", "6"), weeks.last().take(2))
         val digest = hooks.digest(me, profile, LocalDate.of(2025, 11, 17), LocalDate.of(2025, 11, 23))!!
         assertEquals("Leaks: 1 a day on the 7 days you logged.", digest.lines.first())
     }
