@@ -57,7 +57,7 @@ jobs:
           node-version: "22"
       # Robolectric downloads its Android jars from Maven Central the first time it runs; a
       # download that fails there fails the release (as v0.17.0's first run did). Kept between runs.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ hashFiles('gradle/libs.versions.toml', 'android/build.gradle.kts') }}
@@ -116,7 +116,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
       # The watch app carries the same version as everything else (major.minor on the watch).
       - name: Build the watch app
         run: |
