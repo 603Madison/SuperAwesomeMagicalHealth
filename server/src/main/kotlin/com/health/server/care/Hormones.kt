@@ -200,8 +200,8 @@ class HormonesService(
         val days = Days(Days.zoneOf(profile.timezone))
         val dates = ReportDates(from, to, days.zone)
         val summary = mutableListOf<String>()
-        o.medications.forEach { m -> summary += "${m.medication.name}: ${describe(m.medication)}${m.since?.let { ", since ${longDate(it)}" } ?: ""}." }
-        o.lastLabs?.let { summary += "Last labs ${longDate(it)}${o.nextLabsDue?.let { d -> "; next due around ${longDate(d)}" } ?: ""}." }
+        o.medications.forEach { m -> summary += "${m.medication.name}: ${describe(m.medication)}${m.since?.let { ", since ${dates.full(it)}" } ?: ""}." }
+        o.lastLabs?.let { summary += "Last labs ${dates.full(it)}${o.nextLabsDue?.let { d -> "; next due around ${dates.full(d)}" } ?: ""}." }
         val changes = o.medications.flatMap { m -> m.changes.map { m.medication.name to it } }.filter { (_, c) -> days.dateOf(c.at) <= to }
         // Each result once: the hormone tests are here, the rest in Medications (here too where that's off).
         val targets = o.settings.targets
@@ -215,7 +215,7 @@ class HormonesService(
             ReportLabs.table("Other lab results", otherTests, dates).takeIf { it.rows.isNotEmpty() },
         )
         val highlights = listOfNotNull(
-            o.lastLabs?.let { "Last labs ${longDate(it)}${o.nextLabsDue?.let { d -> "; next due around ${longDate(d)}" } ?: ""}." },
+            o.lastLabs?.let { "Last labs ${dates.full(it)}${o.nextLabsDue?.let { d -> "; next due around ${dates.full(d)}" } ?: ""}." },
             hormoneTests.takeIf { it.isNotEmpty() }?.let { t -> "In this period: " + t.take(4).joinToString(", ") { ReportLabs.brief(it) } + "." },
             changes.filter { (_, c) -> days.dateOf(c.at) in from..to && c.from != null }.takeIf { it.isNotEmpty() }?.let { c ->
                 "Dose changed in this period: " + c.joinToString(", ") { (name, change) -> "$name (${dates.day(change.at)})" } + "."
