@@ -55,12 +55,17 @@ interface FeatureHooks {
     suspend fun now(userId: String, profile: Profile, at: Long): List<NowItem> = emptyList()
 }
 
-/** A section of the report: a few plain sentences, tables and charts. */
+/**
+ * A section of the report: a few plain sentences, tables and charts. [highlights] are the one or
+ * two lines worth a doctor's first look (a number and what it means, never a diagnosis): the
+ * report's first page gathers them, section by section.
+ */
 data class ReportSection(
     val key: ReportSectionKey,
     val summary: List<String>,
     val tables: List<ReportTable> = emptyList(),
     val charts: List<ReportChart> = emptyList(),
+    val highlights: List<String> = emptyList(),
 )
 
 data class ReportTable(val title: String, val header: List<String>, val rows: List<List<String>>)

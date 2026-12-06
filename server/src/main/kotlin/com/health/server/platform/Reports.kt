@@ -47,7 +47,7 @@ class ReportService(private val services: Services) {
         // Two features can share a section (food and drinks; the cycle and life stages): they go together.
         return keys.mapNotNull { key ->
             made.filter { it.key == key }.takeIf { it.isNotEmpty() }?.let { parts ->
-                ReportSection(key, parts.flatMap { it.summary }, parts.flatMap { it.tables }, parts.flatMap { it.charts })
+                ReportSection(key, parts.flatMap { it.summary }, parts.flatMap { it.tables }, parts.flatMap { it.charts }, parts.flatMap { it.highlights })
             }
         }
     }
