@@ -585,6 +585,22 @@ class Container(val context: Context) {
         insightNotices.tell(data, reminders.canNotify(), discreet = appLock.discreet())
     }
 
+    // ---- Device batteries: a notification when one runs low, after a sync ----
+
+    val batteryNotices = com.health.app.reminders.BatteryNotices(context)
+
+    /** After each sync: a notification for each device that has just run low (once until it's charged). */
+    suspend fun checkBatteries() {
+        if (!settings.value.signedIn || _setupRequired.value) return
+        val devices = try {
+            api.devices()
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(TAG, "Couldn't look at the devices' batteries: ${e.javaClass.simpleName}")
+            return
+        }
+        batteryNotices.tell(devices, reminders.canNotify(), System.currentTimeMillis())
+    }
+
     /** Medications kept on the phone for reminders, the reminders themselves, and doses waiting to be sent. */
     val medsCache = MedsCache(context)
     val reminderCache = ReminderCache(context)
@@ -597,6 +613,7 @@ class Container(val context: Context) {
             checkAlerts()
             checkClaims()
             checkInsights()
+            checkBatteries()
             checkSecurity()
             checkOwnKey()
         }
@@ -1049,6 +1066,7 @@ class Container(val context: Context) {
         _alerts.value = null
         claimNotices.clear()
         insightNotices.clear()
+        batteryNotices.clear()
         _insights.value = null
         _claims.value = null
         securityNotices.clear()

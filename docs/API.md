@@ -541,6 +541,12 @@ is a `DeviceKind`: `COLMI_RING`, `PEBBLE`, `GARMIN`, `HEALTH_CONNECT`, `GADGETBR
 `BP_MONITOR`, `GLUCOSE_METER`, `SCALE`, `THERMOMETER`, `PULSE_OXIMETER` (devices using Bluetooth's
 standard health profiles, read by the phone app itself), `MANUAL` or `OTHER`.
 
+**Low batteries** (`DeviceBattery` in `shared/…/Health.kt`): a device whose battery, reported in
+the last 6 hours, is at 30% or under is low. After each sync the phone looks at `GET /api/devices`
+and tells of each one once by its own notification (the "Device battery" channel; typed-in
+readings, FIT files and the phone itself aren't counted); once that device is back above 40% it has
+been charged, and the next drop tells again. The `device.battery_low` webhook fires at the same 30%.
+
 **Standard health devices.** The phone app pairs blood pressure monitors, glucose meters, scales
 (Weight Scale and Body Composition, with the User Data Service's consent for a shared scale),
 thermometers and pulse oximeters itself, and sends their readings as one device each: a cuff's in

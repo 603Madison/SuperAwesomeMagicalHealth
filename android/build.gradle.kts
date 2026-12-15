@@ -19,8 +19,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // The whole project's version: the server and its container image use it too.
-        versionCode = 43
-        versionName = "0.22.1"
+        versionCode = 44
+        versionName = "0.22.2"
     }
 
     // Release builds are signed with the permanent key when it's there (see CLAUDE.md).

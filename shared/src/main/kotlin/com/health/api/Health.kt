@@ -157,6 +157,17 @@ data class DeviceInfo(
     val battery: Int? = null,
 )
 
+/**
+ * When a device's battery is low: at [LOW] percent or under, the phone tells the person once (and
+ * the `device.battery_low` webhook fires); once it's back above [CHARGED] it has been charged, and
+ * the next drop tells again. Only a battery reported in the last [FRESH_MS] counts.
+ */
+object DeviceBattery {
+    const val LOW = 30
+    const val CHARGED = 40
+    const val FRESH_MS = 6 * 3_600_000L
+}
+
 /** A device the server has had data from. */
 @Serializable
 data class Device(

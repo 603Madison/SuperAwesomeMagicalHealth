@@ -4,6 +4,7 @@ import com.health.api.AlertLevel
 import com.health.api.AppPage
 import com.health.api.ContinenceEntry
 import com.health.api.CycleDay
+import com.health.api.DeviceBattery
 import com.health.api.DeviceKind
 import com.health.api.DigestSection
 import com.health.api.DoseLog
@@ -290,7 +291,7 @@ private class DeviceHooks(private val services: Services) : FeatureHooks {
             val synced = d.lastSyncAt ?: return@flatMap emptyList()
             val data = json("device" to d.name, "kind" to d.kind.name, "battery" to d.battery, "last_sync" to Csv.iso(synced, zone.zone))
             listOfNotNull(
-                d.battery?.takeIf { it <= 15 && now - synced < 6 * 3_600_000L }?.let { battery ->
+                d.battery?.takeIf { it <= DeviceBattery.LOW && now - synced < DeviceBattery.FRESH_MS }?.let { battery ->
                     val title = "${d.name} is at $battery%"
                     Reminder("battery:${d.id}:$today", synced.coerceIn(from, now), WebhookEvent.DEVICE_BATTERY_LOW, title, "Time to charge it.", title, "Time to charge it.", data = data, push = false)
                 },
