@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Factory
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -128,8 +129,13 @@ fun FoodRoute(onAdd: (LocalDate, Meal) -> Unit, onPrivacy: () -> Unit = {}, onSh
         water = showsField(Fields.NUTRITION_WATER),
         numbers = com.health.app.ui.components.foodNumbers(),
         micros = showsMicros(),
+        processing = showsProcessing(),
     )
 }
+
+/** Whether how processed foods are shows, with the ultra-processed share: its field (on by default), and never in eating disorder recovery. */
+@Composable
+fun showsProcessing(): Boolean = showsField(Fields.FOOD_PROCESSING) && com.health.app.ui.components.foodNumbers()
 
 /** Whether vitamins and minerals show: their field (on by default), and never in eating disorder recovery. */
 @Composable
@@ -144,6 +150,7 @@ object FoodSections {
     const val WATER = "water"
     const val DRINKS = "drinks"
     const val MICROS = "micros"
+    const val PROCESSED = "processed"
 
     /** A meal's section: "breakfast", "lunch", "dinner", "snack". */
     fun meal(meal: Meal): String = meal.name.lowercase()
@@ -153,10 +160,11 @@ object FoodSections {
      * connected ([mealPlan]), water only while it's shown, the totals only while amounts of food
      * show ([numbers]: not in eating disorder recovery), and vitamins and minerals while they show ([micros]).
      */
-    fun items(water: Boolean, ideas: Boolean = true, numbers: Boolean = true, micros: Boolean = false, mealPlan: Boolean = false): List<ArrangeItem> = buildList {
+    fun items(water: Boolean, ideas: Boolean = true, numbers: Boolean = true, micros: Boolean = false, mealPlan: Boolean = false, processing: Boolean = false): List<ArrangeItem> = buildList {
         if (ideas) add(ArrangeItem(IDEAS, "Ideas"))
         if (mealPlan) add(ArrangeItem(MEALPLAN, "Meal plan"))
         if (numbers) add(ArrangeItem(TOTALS, "Calories and nutrients"))
+        if (numbers && processing) add(ArrangeItem(PROCESSED, "How processed"))
         if (numbers && micros) add(ArrangeItem(MICROS, "Vitamins & minerals"))
         Meal.entries.forEach { add(ArrangeItem(meal(it), it.label)) }
         if (water) add(ArrangeItem(WATER, "Water"))
@@ -174,12 +182,13 @@ object FoodSections {
 fun FoodScreen(
     state: FoodState, units: Units, actions: FoodActions, zone: ZoneId = ZoneId.systemDefault(), water: Boolean = true, numbers: Boolean = true,
     micros: Boolean = false,
+    processing: Boolean = false,
 ) {
     var editing by remember { mutableStateOf<FoodEntry?>(null) }
     var arranging by remember { mutableStateOf(false) }
     val day = state.day
     val mealPlan = state.mealie && !com.health.app.ui.care.LocalReadOnly.current
-    val items = FoodSections.items(water, ideas = state.date == state.today, numbers = numbers, micros = micros, mealPlan = mealPlan)
+    val items = FoodSections.items(water, ideas = state.date == state.today, numbers = numbers, micros = micros, mealPlan = mealPlan, processing = processing)
     val shown = arranged(FoodSections.KEY, items)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         ScreenTitle("Food", Format.day(state.date, state.today)) {
@@ -203,8 +212,9 @@ fun FoodScreen(
                             else state.plan?.takeIf { mealPlan && MealieText.shown(it) }?.let { MealPlanCard(it, numbers, actions.addPlanned) }
                             id == FoodSections.TOTALS -> if (numbers) Totals(day)
                             id == FoodSections.MICROS -> if (numbers && micros) MicrosCard(day, state.date == state.today)
+                            id == FoodSections.PROCESSED -> if (numbers && processing) ProcessingCard(day)
                             meal != null -> MealCard(
-                                meal, day.entries.filter { it.meal == meal }, numbers,
+                                meal, day.entries.filter { it.meal == meal }, numbers, processing,
                                 onAdd = { actions.add(state.date, meal) }, onEdit = { editing = it }, onCopy = { actions.copyYesterday(meal) },
                             )
                             id == FoodSections.WATER -> WaterCard(day, units, actions, numbers)
@@ -219,7 +229,7 @@ fun FoodScreen(
     if (arranging) ArrangeSheet(FoodSections.KEY, "Food", items, { arranging = false })
     editing?.let { entry ->
         EditEntryDialog(
-            entry, numbers,
+            entry, numbers, processing,
             onDismiss = { editing = null },
             onSave = { change -> entry.id?.let { actions.change(it, change) }; editing = null },
             onDelete = { entry.id?.let(actions.delete); editing = null },
@@ -270,6 +280,26 @@ private fun IdeasCard(ideas: FoodSuggestions?, meal: Meal?, error: String?, acti
     }
 }
 
+/** "How processed": the share of the day's calories from ultra-processed foods, never a score. */
+@Composable
+private fun ProcessingCard(day: FoodDay) {
+    InfoCard("How processed", icon = Icons.Rounded.Factory) {
+        val share = day.processed
+        val pct = ProcessingText.percent(share)
+        when {
+            day.entries.isEmpty() -> Hint("Once you log food, this shows how much of it was ultra-processed.")
+            pct == null -> Hint("None of today's foods could be told yet. Tap one to say how processed it is.")
+            else -> {
+                Text("$pct% ultra-processed", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(8.dp))
+                ProgressBar(pct / 100f, color = AppTheme.data.carbs, height = 10.dp)
+                Spacer(Modifier.height(8.dp))
+                ProcessingText.day(share)?.let { Hint(it) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Totals(day: FoodDay) {
     val t = day.target
@@ -298,7 +328,7 @@ private fun Totals(day: FoodDay) {
 }
 
 @Composable
-private fun MealCard(meal: Meal, entries: List<FoodEntry>, numbers: Boolean, onAdd: () -> Unit, onEdit: (FoodEntry) -> Unit, onCopy: () -> Unit) {
+private fun MealCard(meal: Meal, entries: List<FoodEntry>, numbers: Boolean, processing: Boolean, onAdd: () -> Unit, onEdit: (FoodEntry) -> Unit, onCopy: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     AppCard(padding = 0.dp) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -329,7 +359,7 @@ private fun MealCard(meal: Meal, entries: List<FoodEntry>, numbers: Boolean, onA
             Column(Modifier.padding(bottom = 8.dp)) {
                 entries.forEachIndexed { i, entry ->
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    EntryRow(entry, numbers) { onEdit(entry) }
+                    EntryRow(entry, numbers, processing) { onEdit(entry) }
                 }
             }
         } else {
@@ -339,7 +369,7 @@ private fun MealCard(meal: Meal, entries: List<FoodEntry>, numbers: Boolean, onA
 }
 
 @Composable
-private fun EntryRow(entry: FoodEntry, numbers: Boolean, onClick: () -> Unit) {
+private fun EntryRow(entry: FoodEntry, numbers: Boolean, processing: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -351,6 +381,9 @@ private fun EntryRow(entry: FoodEntry, numbers: Boolean, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            ProcessingText.note(entry.processing, entry.processingFrom)?.takeIf { processing }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (numbers) {
             Spacer(Modifier.width(12.dp))
@@ -392,9 +425,10 @@ private fun WaterCard(day: FoodDay, units: Units, actions: FoodActions, numbers:
 }
 
 @Composable
-private fun EditEntryDialog(entry: FoodEntry, numbers: Boolean, onDismiss: () -> Unit, onSave: (FoodEntryChange) -> Unit, onDelete: () -> Unit) {
+private fun EditEntryDialog(entry: FoodEntry, numbers: Boolean, processing: Boolean, onDismiss: () -> Unit, onSave: (FoodEntryChange) -> Unit, onDelete: () -> Unit) {
     var servings by remember { mutableStateOf(Format.compact(entry.servings)) }
     var meal by remember { mutableStateOf(entry.meal) }
+    var processed by remember { mutableStateOf(entry.processing) }
     val value = Format.parse(servings)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -411,11 +445,25 @@ private fun EditEntryDialog(entry: FoodEntry, numbers: Boolean, onDismiss: () ->
                         androidx.compose.material3.FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(m.label) })
                     }
                 }
+                if (processing) {
+                    Text("How processed", style = MaterialTheme.typography.labelLarge)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.health.api.Processing.entries.forEach { p ->
+                            androidx.compose.material3.FilterChip(selected = processed == p, onClick = { processed = p }, label = { Text(ProcessingText.chip(p)) })
+                        }
+                    }
+                    ProcessingText.from(entry.processingFrom)?.takeIf { processed == entry.processing }?.let { Hint("This is ${it}.") }
+                }
             }
         },
         confirmButton = {
             TextButton(enabled = value != null && value > 0, onClick = {
-                onSave(FoodEntryChange(meal = meal.takeIf { it != entry.meal }, servings = value?.takeIf { it != entry.servings }))
+                onSave(
+                    FoodEntryChange(
+                        meal = meal.takeIf { it != entry.meal }, servings = value?.takeIf { it != entry.servings },
+                        processing = processed.takeIf { it != entry.processing || (it != null && entry.processingFrom != com.health.api.ProcessingFrom.YOU) },
+                    ),
+                )
             }) { Text("Save") }
         },
         dismissButton = {

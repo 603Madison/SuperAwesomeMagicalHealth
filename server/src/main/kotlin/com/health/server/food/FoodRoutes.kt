@@ -10,6 +10,9 @@ import com.health.api.Meal
 import com.health.api.MealieConnect
 import com.health.api.NutrientTargetsChange
 import com.health.api.Nutrients
+import com.health.api.ProcessedDay
+import com.health.api.ProcessedRange
+import com.health.api.ProcessedShare
 import com.health.api.WaterEntry
 import com.health.server.ApiError
 import com.health.server.Services
@@ -59,6 +62,17 @@ fun Route.foodRoutes(services: Services) {
             val date = services.profiles.days(user.id).today(services.clock())
             val (target, _) = services.days.nutritionFor(user.id, date)
             call.respond(services.nutrientTargets.settings(user.id, date, target.calories))
+        }
+        // The share of calories from ultra-processed foods, each day and in all, for a range (up to a year).
+        get("/processed") {
+            val user = call.requireUser(services)
+            val days = services.profiles.days(user.id)
+            val today = days.today(services.clock())
+            val to = call.request.queryParameters["to"]?.ifBlank { null }?.let { days.parse(it, services.clock()) } ?: today
+            val from = call.request.queryParameters["from"]?.ifBlank { null }?.let { days.parse(it, services.clock()) } ?: to.minusDays(6)
+            if (from.isAfter(to) || from.plusDays(366).isBefore(to)) throw ApiError.badRequest("A range is up to a year, oldest first")
+            if (!processingShown(services, user.id)) throw ApiError.notFound("The ultra-processed share is turned off")
+            call.respond(processedRange(services, user.id, from, to))
         }
         get("/{date}") {
             val user = call.requireUser(services)
@@ -196,5 +210,19 @@ suspend fun foodDay(services: Services, userId: String, date: LocalDate, pregnan
         waterMl = water.sumOf { it.ml },
         target = target,
         burned = burned,
+        processed = if (entries.isNotEmpty() && processingShown(services, userId)) Nova.share(entries) else null,
     )
+}
+
+/** Whether the ultra-processed share shows for [userId]: its field is on, and amounts of food show (not in eating disorder recovery). */
+suspend fun processingShown(services: Services, userId: String): Boolean {
+    val layout = services.conditions.layout(userId)
+    return layout.foodNumbers && com.health.api.Fields.FOOD_PROCESSING in layout.effective
+}
+
+/** Each day's ultra-processed share in [from]..[to] (days with food only), and the whole range's. */
+suspend fun processedRange(services: Services, userId: String, from: LocalDate, to: LocalDate): ProcessedRange {
+    val days = services.foods.entries(userId, from, to).groupBy { it.date }.toSortedMap()
+        .map { (date, list) -> ProcessedDay(date, Nova.share(list)) }
+    return ProcessedRange(from.toString(), to.toString(), days, days.fold(ProcessedShare()) { sum, d -> sum + d.share })
 }

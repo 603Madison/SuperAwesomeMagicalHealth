@@ -20,6 +20,7 @@ import { CarriedLine, CarriedList, MicrosCard, MoreNutrients } from "./FoodMicro
 import { scaled, typedNutrients, type NutrientKey } from "../lib/micros";
 import { sourceGroups, sourceName } from "../lib/foodSources";
 import { GradeBadge, GradeReasons, MyFoods } from "./FoodGrade";
+import { ProcessingCard, processingMenu, processingNote, useProcessing } from "./FoodProcessing";
 
 const MEALS: { id: Meal; label: string }[] = [
   { id: "BREAKFAST", label: "Breakfast" },
@@ -43,6 +44,8 @@ export function Food() {
   const numbers = useFoodNumbers();
   // Vitamins and minerals: while their field shows, and never in recovery.
   const micros = useMicros(modules);
+  // How processed foods are, and the ultra-processed share: while its field shows, and never in recovery.
+  const processing = useProcessing();
   // "?add=LUNCH" (from the +) opens adding to that meal straight away.
   const asked = params.get("add");
   const [adding, setAdding] = useState<Meal | null>(() => (!readOnly && MEALS.some((m) => m.id === asked) ? (asked as Meal) : null));
@@ -65,13 +68,14 @@ export function Food() {
     // What's planned in Mealie for the day, when it's connected: a card of its own for each day.
     { id: "mealplan", label: "Meal plan", when: !!mealie?.connected, node: <MealPlanCard key={date} date={date} numbers={numbers} readOnly={readOnly} onChanged={reload} /> },
     { id: "totals", label: "Totals", when: numbers, node: data && <Totals day={data} /> },
+    { id: "processed", label: "How processed", when: processing, node: data && <ProcessingCard day={data} /> },
     { id: "micros", label: "Vitamins & minerals", when: micros, node: data && <MicrosCard day={data} /> },
     { id: "water", label: "Water", when: water, node: data && <WaterCard day={data} readOnly={readOnly} onChanged={reload} /> },
     { id: "drinks", label: "Drinks", node: data && <DrinksCard day={drinks.data} date={date} readOnly={readOnly} onChanged={() => { drinks.reload(); reload(); }} /> },
     ...MEALS.map((m) => ({
       id: m.id.toLowerCase(), label: m.label, node: data && (
         <MealCard
-          meal={m} day={data} readOnly={readOnly} numbers={numbers}
+          meal={m} day={data} readOnly={readOnly} numbers={numbers} processing={processing}
           onAdd={() => setAdding(m.id)} onEdit={setEditing} onChanged={reload}
           onRemoved={(id) => setData({ ...data, entries: data.entries.filter((e) => e.id !== id) })}
         />
@@ -210,8 +214,8 @@ function WaterCard({ day, readOnly, onChanged }: { day: FoodDay; readOnly: boole
   );
 }
 
-function MealCard({ meal, day, readOnly, numbers, onAdd, onEdit, onChanged, onRemoved }: {
-  meal: { id: Meal; label: string }; day: FoodDay; readOnly: boolean; numbers: boolean; onAdd: () => void; onEdit: (e: FoodEntry) => void; onChanged: () => void; onRemoved: (id: string) => void;
+function MealCard({ meal, day, readOnly, numbers, processing, onAdd, onEdit, onChanged, onRemoved }: {
+  meal: { id: Meal; label: string }; day: FoodDay; readOnly: boolean; numbers: boolean; processing: boolean; onAdd: () => void; onEdit: (e: FoodEntry) => void; onChanged: () => void; onRemoved: (id: string) => void;
 }) {
   const entries = day.entries.filter((e) => e.meal === meal.id);
   const kcal = entries.reduce((s, e) => s + e.nutrients.calories, 0);
@@ -237,11 +241,13 @@ function MealCard({ meal, day, readOnly, numbers, onAdd, onEdit, onChanged, onRe
               <div className="row-main">
                 <div className="row-title">{e.name}</div>
                 <div className="row-sub">{e.brand ? `${e.brand} · ` : ""}{num(e.servings, e.servings % 1 ? 2 : 0)} × {e.serving}{numbers ? ` · P ${num(e.nutrients.protein)} · C ${num(e.nutrients.carbs)} · F ${num(e.nutrients.fat)}` : ""}</div>
+                {processing && processingNote(e) && <div className="row-sub muted">{processingNote(e)}</div>}
               </div>
               {numbers && <div className="row-end">{num(e.nutrients.calories)}<div className="muted">kcal</div></div>}
               <div className="row-actions">
                 <Menu label={`More for ${e.name}`} trigger={<MoreHorizontal size={18} />} items={[
                   { label: "Change amount", icon: <Pencil size={18} />, onSelect: () => onEdit(e) },
+                  ...(processing ? [processingMenu(e, onChanged)] : []),
                   { label: "Move to", icon: <ArrowRightLeft size={18} />, items: MEALS.filter((m) => m.id !== e.meal).map((m) => ({
                     label: m.label, onSelect: async () => { try { await api.changeEntry(e.id!, { meal: m.id }); onChanged(); } catch (err) { errorToast(err); } },
                   })) },

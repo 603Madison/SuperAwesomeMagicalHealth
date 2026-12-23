@@ -91,6 +91,7 @@ export const F = {
   NUTRITION_WATER: "nutrition.water",
   NUTRITION_MICROS: "nutrition.micros",
   FOOD_GRADES: "food.grades",
+  FOOD_PROCESSING: "food.processing",
 
   // Appointments: a video visit's link, with Join (the person's own, never shared).
   APPOINTMENTS_VIDEO: "appointments.videoLink",
@@ -105,6 +106,7 @@ export const DEFAULT_FIELDS: string[] = [
   F.NUTRITION_WATER,
   F.NUTRITION_MICROS,
   F.FOOD_GRADES,
+  F.FOOD_PROCESSING,
   F.MEDITATION_FELT_AFTER,
   F.APPOINTMENTS_VIDEO,
   F.SYMPTOMS_ILLNESS,
@@ -182,6 +184,7 @@ export const ALL_FIELDS: { key: string; module: Module; label: string }[] = [
   { key: F.NUTRITION_WATER, module: "NUTRITION", label: "Water" },
   { key: F.NUTRITION_MICROS, module: "NUTRITION", label: "Vitamins & minerals" },
   { key: F.FOOD_GRADES, module: "NUTRITION", label: "Food grades" },
+  { key: F.FOOD_PROCESSING, module: "NUTRITION", label: "Ultra-processed share" },
   { key: F.APPOINTMENTS_VIDEO, module: "APPOINTMENTS", label: "Video visit links" },
 ];
 

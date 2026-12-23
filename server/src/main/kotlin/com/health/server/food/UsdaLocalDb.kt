@@ -4,6 +4,8 @@ import com.health.api.Food
 import com.health.api.FoodSource
 import com.health.api.Micronutrient
 import com.health.api.Nutrients
+import com.health.api.Processing
+import com.health.api.ProcessingFrom
 import org.sqlite.SQLiteConfig
 import java.io.File
 import java.nio.file.Files
@@ -51,7 +53,7 @@ object Compact {
 /** Builds a new copy at [file], row by row, then indexes it. Not thread-safe: one import at a time. */
 class UsdaLocalWriter(private val file: File) : AutoCloseable {
     private val connection: Connection = DriverManager.getConnection("jdbc:sqlite:${file.path}")
-    private val insert by lazy { connection.prepareStatement("INSERT OR REPLACE INTO foods (id, kind, type, name, brand, barcode, serving, grams, n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)") }
+    private val insert by lazy { connection.prepareStatement("INSERT OR REPLACE INTO foods (id, kind, type, name, brand, barcode, serving, grams, n, p) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)") }
     private var pending = 0
     var count = 0
         private set
@@ -66,7 +68,7 @@ class UsdaLocalWriter(private val file: File) : AutoCloseable {
             s.execute("PRAGMA synchronous = OFF")
             s.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             s.execute(
-                "CREATE TABLE foods (id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, type TEXT NOT NULL, name TEXT NOT NULL, brand TEXT, barcode TEXT, serving TEXT NOT NULL, grams REAL, n TEXT NOT NULL)",
+                "CREATE TABLE foods (id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, type TEXT NOT NULL, name TEXT NOT NULL, brand TEXT, barcode TEXT, serving TEXT NOT NULL, grams REAL, n TEXT NOT NULL, p TEXT)",
             )
             fts = runCatching {
                 s.execute("CREATE VIRTUAL TABLE foods_fts USING fts5(name, brand, content='foods', content_rowid='id', tokenize='unicode61 remove_diacritics 2')")
@@ -87,6 +89,8 @@ class UsdaLocalWriter(private val file: File) : AutoCloseable {
             setString(7, food.serving)
             food.servingGrams?.let { setDouble(8, it) } ?: setNull(8, java.sql.Types.REAL)
             setString(9, Compact.encode(food.nutrients))
+            // How processed it is, where its ingredient list told (a guess by name is made when it's read).
+            setString(10, food.processing?.takeIf { food.processingFrom == ProcessingFrom.INGREDIENTS }?.name)
             addBatch()
         }
         count++
@@ -110,7 +114,7 @@ class UsdaLocalWriter(private val file: File) : AutoCloseable {
             s.execute("CREATE INDEX foods_kind ON foods (kind)")
         }
         connection.prepareStatement("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").use { st ->
-            (meta + mapOf("micros" to Compact.MICROS.joinToString(",") { it.name }, "fts" to if (fts) "1" else "0", "foods" to count.toString())).forEach { (k, v) ->
+            (meta + mapOf("micros" to Compact.MICROS.joinToString(",") { it.name }, "fts" to if (fts) "1" else "0", "foods" to count.toString(), "processing" to "1")).forEach { (k, v) ->
                 st.setString(1, k); st.setString(2, v); st.addBatch()
             }
             st.executeBatch()
@@ -231,7 +235,10 @@ class UsdaLocalDb(val file: File) {
                     brand = r.getString("brand"),
                     barcode = r.getString("barcode"),
                     source = FoodSource.USDA,
-                ),
+                ).let { food ->
+                    val kept = if (meta["processing"] == "1") r.getString("p")?.let { p -> Processing.entries.firstOrNull { it.name == p } } else null
+                    if (kept != null) food.copy(processing = kept, processingFrom = ProcessingFrom.INGREDIENTS) else Nova.classified(food)
+                },
             )
         }
     }

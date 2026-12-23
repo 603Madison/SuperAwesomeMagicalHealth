@@ -8,6 +8,8 @@ import com.health.api.FoodEntryInput
 import com.health.api.FoodSource
 import com.health.api.Meal
 import com.health.api.Nutrients
+import com.health.api.Processing
+import com.health.api.ProcessingFrom
 import com.health.api.WaterEntry
 import com.health.server.ApiError
 import com.health.server.db.Database
@@ -42,12 +44,14 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
         db.tx {
             if (id != null && one("SELECT 1 FROM foods WHERE id = ? AND user_id = ?", id, userId) { true } == null) throw ApiError.notFound("No such food")
             update(
-                """INSERT INTO foods (id, user_id, name, brand, barcode, serving, serving_grams, nutrients, source, created_at, ref)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO foods (id, user_id, name, brand, barcode, serving, serving_grams, nutrients, source, created_at, ref, processing, processing_from)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (id) DO UPDATE SET name = excluded.name, brand = excluded.brand, barcode = excluded.barcode,
-                     serving = excluded.serving, serving_grams = excluded.serving_grams, nutrients = excluded.nutrients""",
+                     serving = excluded.serving, serving_grams = excluded.serving_grams, nutrients = excluded.nutrients,
+                     processing = excluded.processing, processing_from = excluded.processing_from""",
                 foodId, userId, clean.name, clean.brand, clean.barcode, clean.serving, clean.servingGrams,
                 ApiJson.encodeToString(Nutrients.serializer(), clean.nutrients), clean.source, clock(), clean.ref,
+                clean.processing?.name, clean.processingFrom?.name,
             )
         }
         return db.tx { one("SELECT * FROM foods WHERE id = ?", foodId, map = ::toFood)!! }
@@ -101,30 +105,40 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
         val given = input.food
         val givenNutrients = input.nutrients
         return db.tx {
-            val (food, name, brand, serving, nutrients) = when {
+            val logged = when {
                 given != null -> {
                     val food = validated(given)
                     val saved = remember(this, userId, food)
-                    Logged(saved, food.name, food.brand, food.serving, food.nutrients * servings)
+                    Logged(saved, food.name, food.brand, food.serving, food.nutrients * servings, food.processing, food.processingFrom)
                 }
                 givenNutrients != null -> {
                     val n = checked(givenNutrients)
-                    Logged(null, input.name?.trim()?.take(120)?.ifBlank { null } ?: "Quick add", null, input.serving?.trim()?.take(80)?.ifBlank { null } ?: "1 serving", n * servings)
+                    val name = input.name?.trim()?.take(120)?.ifBlank { null } ?: "Quick add"
+                    val guess = Nova.fromName(name)
+                    Logged(null, name, null, input.serving?.trim()?.take(80)?.ifBlank { null } ?: "1 serving", n * servings, guess, guess?.let { ProcessingFrom.NAME })
                 }
                 else -> throw ApiError.badRequest("Say what was eaten: a food, or its calories")
             }
             val id = Random.id()
             update(
-                """INSERT INTO food_entries (id, user_id, date, meal, name, brand, servings, serving, food_id, nutrients, logged_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                id, userId, date.toString(), input.meal, name, brand, servings, serving, food,
-                ApiJson.encodeToString(Nutrients.serializer(), nutrients), clock(),
+                """INSERT INTO food_entries (id, user_id, date, meal, name, brand, servings, serving, food_id, nutrients, logged_at, processing, processing_from)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                id, userId, date.toString(), input.meal, logged.name, logged.brand, servings, logged.serving, logged.foodId,
+                ApiJson.encodeToString(Nutrients.serializer(), logged.nutrients), clock(), logged.processing?.name, logged.processingFrom?.name,
             )
             one("SELECT * FROM food_entries WHERE id = ?", id, map = ::toEntry)!!
         }
     }
 
-    private data class Logged(val foodId: String?, val name: String, val brand: String?, val serving: String, val nutrients: Nutrients)
+    private data class Logged(
+        val foodId: String?,
+        val name: String,
+        val brand: String?,
+        val serving: String,
+        val nutrients: Nutrients,
+        val processing: Processing?,
+        val processingFrom: ProcessingFrom?,
+    )
 
     /**
      * The person's copy of [food]: theirs already (by id, barcode or [Food.ref]), or a new one;
@@ -143,10 +157,11 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
             ?: food.barcode?.let { code -> one("SELECT id FROM foods WHERE user_id = ? AND barcode = ? AND serving = ?", userId, code, food.serving) { it.string("id") } }
         val id = existing ?: Random.id().also { id ->
             update(
-                """INSERT INTO foods (id, user_id, name, brand, barcode, serving, serving_grams, nutrients, source, created_at, ref)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO foods (id, user_id, name, brand, barcode, serving, serving_grams, nutrients, source, created_at, ref, processing, processing_from)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 id, userId, food.name, food.brand, food.barcode, food.serving, food.servingGrams,
                 ApiJson.encodeToString(Nutrients.serializer(), food.nutrients), food.source, clock(), food.ref,
+                food.processing?.name, food.processingFrom?.name,
             )
         }
         update("UPDATE foods SET uses = uses + 1, last_used_at = ? WHERE id = ?", clock(), id)
@@ -164,6 +179,13 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
             "UPDATE food_entries SET meal = ?, servings = ?, nutrients = ?, date = ? WHERE id = ?",
             change.meal ?: entry.meal, servings, ApiJson.encodeToString(Nutrients.serializer(), nutrients), date, id,
         )
+        // The person's own say on how processed it is: on this entry, and on the food for next time.
+        change.processing?.let { p ->
+            update("UPDATE food_entries SET processing = ?, processing_from = ? WHERE id = ?", p.name, ProcessingFrom.YOU.name, id)
+            entry.foodId?.let { foodId ->
+                update("UPDATE foods SET processing = ?, processing_from = ? WHERE id = ? AND user_id = ?", p.name, ProcessingFrom.YOU.name, foodId, userId)
+            }
+        }
         one("SELECT * FROM food_entries WHERE id = ?", id, map = ::toEntry)!! to entry.date
     }
 
@@ -182,10 +204,10 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
         )
         entries.forEach { e ->
             update(
-                """INSERT INTO food_entries (id, user_id, date, meal, name, brand, servings, serving, food_id, nutrients, logged_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO food_entries (id, user_id, date, meal, name, brand, servings, serving, food_id, nutrients, logged_at, processing, processing_from)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 Random.id(), userId, to.toString(), e.meal, e.name, e.brand, e.servings, e.serving, e.foodId,
-                ApiJson.encodeToString(Nutrients.serializer(), e.nutrients), clock(),
+                ApiJson.encodeToString(Nutrients.serializer(), e.nutrients), clock(), e.processing?.name, e.processingFrom?.name,
             )
         }
         entries.size
@@ -222,7 +244,7 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
         id = row.string("id"),
         uses = row.int("uses"),
         ref = row.stringOrNull("ref"),
-    )
+    ).let { food -> withProcessing(food, row) }
 
     private fun toEntry(row: Row) = FoodEntry(
         date = row.string("date"),
@@ -236,7 +258,16 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
         foodId = row.stringOrNull("food_id"),
         id = row.string("id"),
         loggedAt = row.long("logged_at"),
+        processing = row.stringOrNull("processing")?.let { p -> Processing.entries.firstOrNull { it.name == p } },
+        processingFrom = row.stringOrNull("processing_from")?.let { p -> ProcessingFrom.entries.firstOrNull { it.name == p } },
     )
+
+    /** [food] with its processing as kept, or (kept before processing was, say) a best guess from its name. */
+    private fun withProcessing(food: Food, row: Row): Food {
+        val kept = row.stringOrNull("processing")?.let { p -> Processing.entries.firstOrNull { it.name == p } }
+        val from = row.stringOrNull("processing_from")?.let { p -> ProcessingFrom.entries.firstOrNull { it.name == p } }
+        return if (kept != null && from != null) food.copy(processing = kept, processingFrom = from) else Nova.classified(food)
+    }
 
     companion object {
         fun validated(food: Food): Food {
@@ -251,6 +282,8 @@ class FoodStore(private val db: Database, private val clock: () -> Long = System
                 packageGrams = null,
                 recipeServings = null,
                 grade = null,
+                processing = food.processing.takeIf { food.processingFrom != null },
+                processingFrom = food.processingFrom.takeIf { food.processing != null },
                 servingGrams = food.servingGrams?.takeIf { it.isFinite() && it > 0 && it < 10_000 },
                 // What the person typed must make sense; a food database's odd values are left out.
                 nutrients = checked(food.nutrients, strict = food.source == FoodSource.CUSTOM),

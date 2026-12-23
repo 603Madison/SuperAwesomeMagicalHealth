@@ -611,6 +611,15 @@ object Schema {
         CREATE INDEX ai_insights_user ON ai_insights(user_id, updated_at);
         ALTER TABLE ai_audit ADD COLUMN kind TEXT;
         """,
+        // How processed a food is (NOVA's group, by name: food/Nova.kt) and how that was told
+        // (the person, Open Food Facts, its ingredients, or its name), on each food and kept with
+        // each diary entry as it was logged.
+        """
+        ALTER TABLE foods ADD COLUMN processing TEXT;
+        ALTER TABLE foods ADD COLUMN processing_from TEXT;
+        ALTER TABLE food_entries ADD COLUMN processing TEXT;
+        ALTER TABLE food_entries ADD COLUMN processing_from TEXT;
+        """,
     )
 
     /** The schema version this server's migrations make. */

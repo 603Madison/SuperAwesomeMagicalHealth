@@ -91,6 +91,7 @@ class UrgentRulesAgreeTest {
     @Test
     fun `the thresholds are the server's`() {
         assertEquals(AlertRules.URGENT_HEART_RATE, UrgentRules.URGENT_HEART_RATE, 0.0)
+        assertEquals(AlertRules.URGENT_LOW_HEART_RATE, UrgentRules.URGENT_LOW_HEART_RATE, 0.0)
         assertEquals(AlertRules.SUSTAIN_MS, UrgentRules.SUSTAIN_MS)
         assertEquals(AlertRules.MIN_READINGS, UrgentRules.MIN_READINGS)
         assertEquals(AlertRules.GAP_MS, UrgentRules.GAP_MS)
@@ -170,5 +171,17 @@ class UrgentRulesAgreeTest {
         agree(listOf(temp(1.0, 40.5), temp(1.5, 34.0)), settings = all.copy(extra = ExtraAlerts(thermometer = true)), urgent = 2)
         val phone = UrgentRules.check(UrgentInput(now, listOf(UrgentSample("t", false, Metric.BODY_TEMPERATURE, now - hour, null, 40.3)), settings = all))
         assertTrue(phone.single().advice.contains("emergency number now"))
+    }
+
+    @Test
+    fun `a very low heart rate while awake, seen by a strap or two devices, is urgent on both; one device alone or asleep isn't`() {
+        agree(heart(strap, 32.0), urgent = 1)
+        agree(heart(ring, 33.0) + heart(watch, 33.0), urgent = 1)
+        agree(heart(ring, 32.0), urgent = 0)
+        agree(heart(strap, 38.0), urgent = 0)
+        val server = AlertRules.detect(
+            AlertRules.Input(now, heart(strap, 32.0), emptyList(), emptyList(), devices, emptyList(), false, all, zone),
+        ).single { it.kind == com.health.api.AlertKind.LOW_HEART_RATE }
+        assertTrue(server.advice.contains("call your local emergency number now"))
     }
 }

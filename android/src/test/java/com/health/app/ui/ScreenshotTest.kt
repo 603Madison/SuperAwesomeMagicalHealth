@@ -263,7 +263,10 @@ class ScreenshotTest {
         entries = listOf(
             FoodEntry(today.toString(), Meal.BREAKFAST, "Greek yoghurt", Nutrients(146.0, 20.0, 8.0, 4.0), 1.0, "170 g pot", brand = "Fage", id = "1"),
             FoodEntry(today.toString(), Meal.BREAKFAST, "Blueberries", Nutrients(57.0, 0.7, 14.5, 0.3), 1.0, "100 g", id = "2"),
-            FoodEntry(today.toString(), Meal.BREAKFAST, "Coffee with oat milk", Nutrients(45.0, 1.0, 6.0, 1.5), 1.0, "1 mug", id = "3"),
+            FoodEntry(
+                today.toString(), Meal.BREAKFAST, "Coffee with oat milk", Nutrients(45.0, 1.0, 6.0, 1.5), 1.0, "1 mug", id = "3",
+                processing = com.health.api.Processing.ULTRA_PROCESSED, processingFrom = com.health.api.ProcessingFrom.INGREDIENTS,
+            ),
             FoodEntry(today.toString(), Meal.LUNCH, "Chicken burrito bowl", Nutrients(640.0, 42.0, 72.0, 18.0), 1.0, "1 bowl", brand = "Homemade", id = "4"),
             FoodEntry(today.toString(), Meal.SNACK, "Almonds", Nutrients(352.0, 13.0, 13.0, 30.0), 2.0, "30 g", id = "5"),
         ),
@@ -272,6 +275,7 @@ class ScreenshotTest {
         waterMl = 1250,
         target = NutritionTarget(1950, 120, 210, 65, 2000, "About 2,200 kcal burned · losing ¼ kg a week"),
         burned = 1882.0,
+        processed = com.health.api.ProcessedShare(1240.0, 1180.0, 45.0, 409.0),
     )
 
     @Test
@@ -283,7 +287,7 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = "w411dp-h1800dp-xxhdpi")
     fun foodDarkWhole() {
-        render(dark = true) { Frame("food") { FoodScreen(FoodState(today, today, foodDay, loading = false), Units.METRIC, FoodActions()) } }
+        render(dark = true) { Frame("food") { FoodScreen(FoodState(today, today, foodDay, loading = false), Units.METRIC, FoodActions(), processing = true) } }
         save("food_full_dark")
     }
 

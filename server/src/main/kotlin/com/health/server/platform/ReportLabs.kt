@@ -4,6 +4,7 @@ import com.health.api.LabResult
 import com.health.api.LabTarget
 import com.health.api.Module
 import com.health.api.Point
+import com.health.api.ReportSectionKey
 import com.health.server.care.SharedView
 import com.health.server.modules.fromRecord
 import com.health.server.util.Days
@@ -40,6 +41,27 @@ internal object ReportLabs {
 
     /** Which results this person's Medications section and Hormone therapy section each show. */
     class Split(val medications: List<LabResult>, val hormones: List<LabResult>)
+
+    /**
+     * The sections a report being made has: so a result goes in whichever of Medications and
+     * Hormone therapy is in it (only Medications picked: the hormone results go there too).
+     */
+    class Asked(val keys: Set<ReportSectionKey>) : kotlin.coroutines.AbstractCoroutineContextElement(Asked) {
+        companion object : kotlin.coroutines.CoroutineContext.Key<Asked>
+    }
+
+    /** [split] for the report being made: a section that isn't in it counts as off. */
+    suspend fun splitForReport(labs: List<LabResult>, targets: List<LabTarget>, modules: Set<Module>): Split {
+        val asked = kotlin.coroutines.coroutineContext[Asked]?.keys
+        val shown = if (asked == null) modules else modules.filter { m ->
+            when (m) {
+                Module.MEDICATIONS -> ReportSectionKey.MEDICATIONS in asked
+                Module.HORMONES -> ReportSectionKey.entries.any { it.module == Module.HORMONES && it in asked }
+                else -> true
+            }
+        }.toSet()
+        return split(labs, targets, shown)
+    }
 
     fun split(labs: List<LabResult>, targets: List<LabTarget>, modules: Set<Module>): Split {
         val hormone = labs.filter { isHormone(it, targets) }

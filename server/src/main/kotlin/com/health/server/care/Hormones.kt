@@ -205,7 +205,7 @@ class HormonesService(
         val changes = o.medications.flatMap { m -> m.changes.map { m.medication.name to it } }.filter { (_, c) -> days.dateOf(c.at) <= to }
         // Each result once: the hormone tests are here, the rest in Medications (here too where that's off).
         val targets = o.settings.targets
-        val labs = ReportLabs.split(ReportLabs.inPeriod(meds.labs(userId, 36500), days, from, to), targets, profile.modules)
+        val labs = ReportLabs.splitForReport(ReportLabs.inPeriod(meds.labs(userId, 36500), days, from, to), targets, profile.modules)
         val tests = ReportLabs.tests(labs.hormones, targets)
         val hormoneTests = tests.filter { ReportLabs.isHormone(it.latest, targets) }
         val otherTests = tests - hormoneTests.toSet()

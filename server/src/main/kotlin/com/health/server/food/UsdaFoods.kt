@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
  * USDA FoodData Central (fdc.nal.usda.gov, public domain): everyday foods ("Banana, raw", from
  * Foundation, SR Legacy and the survey foods, FNDDS) and US packaged foods (Branded, with their
  * barcodes). Asked with the server's api.data.gov key, sent in a header; only the words searched
- * (or a barcode) go, never who's asking. Answers are kept a week under "usda1:"; a failed request
+ * (or a barcode) go, never who's asking. Answers are kept a week under "usda2:"; a failed request
  * throws and isn't kept.
  */
 class UsdaFoods(
@@ -45,7 +45,7 @@ class UsdaFoods(
     suspend fun search(text: String, kind: Kind, key: String): List<Food> {
         val query = text.trim().take(100)
         if (query.length < 2 || key.isBlank()) return emptyList()
-        return lookups.cached("usda1:${kind.name.lowercase()}:${query.lowercase()}") {
+        return lookups.cached("usda2:${kind.name.lowercase()}:${query.lowercase()}") {
             ask(query, kind.dataTypes, kind.pageSize, key).distinctBy { it.barcode ?: (it.name.lowercase() to it.brand?.lowercase()) }
         }
     }
@@ -59,7 +59,7 @@ class UsdaFoods(
     suspend fun barcode(code: String, key: String): Food? {
         val bare = code.filter { it.isDigit() }.trimStart('0')
         if (bare.length < 6 || bare.length > 14 || key.isBlank()) return null
-        return lookups.cached("usda1:barcode:$bare", briefMisses = true) {
+        return lookups.cached("usda2:barcode:$bare", briefMisses = true) {
             for (query in barcodeForms(code)) {
                 ask(query, Kind.PACKAGED.dataTypes, 10, key).firstOrNull { it.barcode?.trimStart('0') == bare }?.let { return@cached listOf(it) }
             }
@@ -151,7 +151,7 @@ class UsdaFoods(
             val (serving, grams) = (if (branded) labelServing(item) else portion(item)) ?: ("100 g" to 100.0)
             val name = if (branded) readable(description) else description
             val brand = if (branded) (item.text("brandName") ?: item.text("brandOwner"))?.trim()?.takeIf { it.isNotEmpty() }?.let(::readable) else null
-            return Food(
+            val food = Food(
                 name = name.take(160),
                 nutrients = OpenFoodFacts.round(per100 * (grams / 100.0)),
                 serving = serving,
@@ -160,6 +160,8 @@ class UsdaFoods(
                 barcode = if (branded) item.text("gtinUpc")?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() } else null,
                 source = FoodSource.USDA,
             )
+            // How processed it is: from a packaged food's ingredient list, else a guess from the name.
+            return Nova.classified(food, if (branded) item.text("ingredients") else null)
         }
 
         /**

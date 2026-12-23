@@ -46,6 +46,9 @@ object AlertRules {
     /** Just before a spell, above this, someone was still getting their breath back. */
     const val RECOVERING_STEPS_PER_MIN = 30.0
     const val URGENT_HEART_RATE = 150.0
+
+    /** Awake, a heart rate this low or lower for a spell, seen by a strap or two devices, is an emergency-level alert. */
+    const val URGENT_LOW_HEART_RATE = 35.0
     const val IRREGULAR_SHARE = 50.0
     /** Nights of someone's own usual needed before comparing a night with it. */
     const val BASELINE_MIN = 7
@@ -278,15 +281,26 @@ object AlertRules {
             // Asleep, a low heart rate is often just deep rest: only very low counts, and gently.
             if (asleep && typical > 30) return@mapNotNull null
             val ids = devicesIn(i, Metric.HEART_RATE, spell.start, spell.end + MINUTE) { it <= threshold }
+            // Awake and very low, seen by a chest strap or two devices at once: could need care now.
+            val strap = ids.any { it in Combine.straps(i.devices) }
+            val urgent = !asleep && typical <= URGENT_LOW_HEART_RATE && (strap || ids.size >= 2)
             Candidate(
                 key = "low-heart:${spell.start / (30 * MINUTE)}",
                 kind = AlertKind.LOW_HEART_RATE,
-                level = if (asleep) AlertLevel.WATCH else AlertLevel.DOCTOR,
+                level = when {
+                    urgent -> AlertLevel.URGENT
+                    asleep -> AlertLevel.WATCH
+                    else -> AlertLevel.DOCTOR
+                },
                 title = if (asleep) "Your heart rate was very low in your sleep" else "Your heart rate stayed low while you were awake",
                 body = "It was ${range(spell.values)} bpm for ${minutes(spell.lasted)}, ${span(i, spell.start, spell.end)}." +
                     if (asleep) " That's lower than most hearts go, even asleep, though a device can misread at night." else "",
-                advice = "A low heart rate can be normal for very fit people and with some medicines (beta blockers, for one). " +
-                    "If you felt dizzy, faint, unusually tired or short of breath, contact a doctor soon. If you fainted or have chest pain, call your local emergency number now.",
+                advice = if (urgent) {
+                    com.health.api.UrgentRules.LOW_HEART_ADVICE
+                } else {
+                    "A low heart rate can be normal for very fit people and with some medicines (beta blockers, for one). " +
+                        "If you felt dizzy, faint, unusually tired or short of breath, contact a doctor soon. If you fainted or have chest pain, call your local emergency number now."
+                },
                 evidence = listOf(AlertReading("Lowest", "${spell.values.min().roundToInt()} bpm"), AlertReading("For", minutes(spell.lasted)), AlertReading("Your setting", "${i.settings.lowHeartRate} bpm")),
                 start = spell.start, end = spell.end, devices = names(i, ids),
             )

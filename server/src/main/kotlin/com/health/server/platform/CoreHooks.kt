@@ -623,21 +623,36 @@ private class NutritionHooks(private val services: Services) : FeatureHooks {
                 "${Say.count(logged.avg { it.protein })} g protein, ${Say.count(logged.avg { it.carbs })} g carbohydrate and ${Say.count(logged.avg { it.fat })} g fat on average.",
             recordedFrom(firstDayWith(rows, eaten), from),
         ) + listOfNotNull(rows.avg { it.waterMl?.takeIf { ml -> ml > 0 } }?.takeIf { water }?.let { "Water averaged ${Say.count(it)} ml a day where logged." })
+        // The share of calories from ultra-processed foods (NOVA group 4), where it shows for the person.
+        val processing = if (logged.isNotEmpty() && com.health.server.food.processingShown(services, userId)) {
+            services.foods.entries(userId, from, to).groupBy { it.date }.mapValues { (_, list) -> com.health.server.food.Nova.share(list) }
+        } else {
+            null
+        }
+        val processedTotal = processing?.values?.fold(com.health.api.ProcessedShare()) { a, b -> a + b }
+        val processedLine = processedTotal?.let { com.health.server.food.Nova.say(it) }?.let { "Across the period, $it." }
         val highlights = listOfNotNull(
             logged.takeIf { it.isNotEmpty() }?.let { "Food logged on ${logged.size} of ${rows.size} days; ${Say.count(logged.avg { d -> d.calories })} kcal on an average day logged." },
+            processedTotal?.let { com.health.server.food.Nova.say(it) }?.replaceFirstChar { it.uppercase() },
         )
         val waterColumn: (List<TrendDay>) -> String = { w -> Say.count(w.avg { it.waterMl?.takeIf { ml -> ml > 0 } }) }
+        val processedColumn: (List<TrendDay>) -> String = { w ->
+            val share = w.mapNotNull { processing?.get(it.date) }.fold(com.health.api.ProcessedShare()) { a, b -> a + b }.ultraShare
+            share?.let { "${Math.round(it * 100)}%" } ?: "–"
+        }
         val columns = listOf<(List<TrendDay>) -> String>(
             { w -> Say.count(w.filter { (it.calories ?: 0.0) > 0 }.avg { it.calories }) },
             { w -> Say.count(w.filter { (it.calories ?: 0.0) > 0 }.avg { it.protein }) },
             { w -> Say.count(w.filter { (it.calories ?: 0.0) > 0 }.avg { it.carbs }) },
             { w -> Say.count(w.filter { (it.calories ?: 0.0) > 0 }.avg { it.fat }) },
-        ) + listOfNotNull(waterColumn.takeIf { water })
+        ) + listOfNotNull(waterColumn.takeIf { water }, processedColumn.takeIf { processedLine != null })
         val table = ReportTable(
-            "By week", listOf("Week of", "kcal", "Protein (g)", "Carbs (g)", "Fat (g)") + listOfNotNull("Water (ml)".takeIf { water }),
+            "By week",
+            listOf("Week of", "kcal", "Protein (g)", "Carbs (g)", "Fat (g)") + listOfNotNull("Water (ml)".takeIf { water }, "Ultra-processed".takeIf { processedLine != null }),
             weeklyFrom(rows, dates, eaten, *columns.toTypedArray()),
+            note = "Ultra-processed: the share of the calories whose processing could be told (NOVA group 4).".takeIf { processedLine != null },
         ).compact()
-        return ReportSection(ReportSectionKey.NUTRITION, summary, listOf(table).filter { logged.isNotEmpty() && it.rows.isNotEmpty() }, emptyList(), highlights)
+        return ReportSection(ReportSectionKey.NUTRITION, summary + listOfNotNull(processedLine), listOf(table).filter { logged.isNotEmpty() && it.rows.isNotEmpty() }, emptyList(), highlights)
     }
 
     override suspend fun export(userId: String, profile: Profile, from: LocalDate, to: LocalDate): Map<String, List<List<String>>> {
@@ -645,13 +660,14 @@ private class NutritionHooks(private val services: Services) : FeatureHooks {
         val zone = zoneOf(profile).zone
         val files = mapOf(
             // Vitamins, minerals and the finer fats after the rest: empty where the food didn't carry them.
-            "food.csv" to listOf(listOf("date", "meal", "name", "brand", "servings", "serving", "kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g") + NUTRIENT_COLUMNS.drop(2)) +
+            "food.csv" to listOf(listOf("date", "meal", "name", "brand", "servings", "serving", "kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g") + NUTRIENT_COLUMNS.drop(2) + listOf("nova_group", "nova_from")) +
                 food.map { e ->
                     val n = e.nutrients
                     listOf(
                         e.date, e.meal.name, e.name, e.brand.orEmpty(), Csv.num(e.servings), e.serving, Csv.num(n.calories, 0), Csv.num(n.protein, 1),
                         Csv.num(n.carbs, 1), Csv.num(n.fat, 1), Csv.num(n.fiber, 1), Csv.num(n.sugar, 1),
-                    ) + nutrientCells(n.fiber, n.sugar, n.saturatedFat, n.sodiumMg, n.micros).drop(2)
+                    ) + nutrientCells(n.fiber, n.sugar, n.saturatedFat, n.sodiumMg, n.micros).drop(2) +
+                        listOf(e.processing?.nova?.toString().orEmpty(), e.processingFrom?.name?.lowercase().orEmpty())
                 },
         )
         // Water that was logged is exported even while it's turned off: the export is everything.
@@ -1023,7 +1039,7 @@ private class MedsHooks(private val services: Services) : FeatureHooks {
         val taken = rows.sumOf { it.dosesTaken ?: 0 }
         // Typed in and from a connected record, each result once: the hormone ones are Hormone therapy's (where it's on).
         val targets = tolerate(emptyList()) { services.hormones.settings(userId).targets }
-        val mine = ReportLabs.split(ReportLabs.inPeriod(services.modules.meds.labs(userId, 3650), zone, from, to), targets, profile.modules).medications
+        val mine = ReportLabs.splitForReport(ReportLabs.inPeriod(services.modules.meds.labs(userId, 3650), zone, from, to), targets, profile.modules).medications
         val tests = ReportLabs.tests(mine, targets)
         val dates = ReportDates(from, to, zone.zone)
         val flagged = tests.filter { it.flag().isNotEmpty() }

@@ -42,8 +42,18 @@ class ReportService(private val services: Services) {
 
     suspend fun sections(userId: String, profile: Profile, from: LocalDate, to: LocalDate, keys: List<ReportSectionKey>): List<ReportSection> {
         val hooks = services.hooks.filter { it.module == null || it.module in profile.modules }
-        val made = hooks.mapNotNull { hook ->
-            runCatching { hook.report(userId, profile, from, to) }.onFailure { log.warn("A report section failed: {}", it.message, it) }.getOrNull()
+        // Each hook knows which sections are in this report (ReportLabs.Asked): a lab result goes where it'll be seen.
+        val made = kotlinx.coroutines.withContext(ReportLabs.Asked(keys.toSet())) {
+            hooks.mapNotNull { hook ->
+                try {
+                    hook.report(userId, profile, from, to)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("A report section failed: {}", e.message, e)
+                    null
+                }
+            }
         }
         // Two features can share a section (food and drinks; the cycle and life stages): they go together.
         return keys.mapNotNull { key ->

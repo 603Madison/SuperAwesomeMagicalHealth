@@ -235,8 +235,9 @@ class ReportContentTest {
             s.modules.meds.saveLab(me, LabResult("Ferritin", 18.0, "µg/L", at(today.minusDays(2), 9), low = 30.0, high = 200.0))
             s.modules.meds.saveLab(me, LabResult("Vitamin D", 70.0, "nmol/L", at(today.minusDays(40), 9), low = 50.0, high = 125.0)) // before the period
         }
-        val meds = sections(s, me, profile, ReportSectionKey.MEDICATIONS)!!
-        val hormones = sections(s, me, profile, ReportSectionKey.HORMONES)!!
+        val both = runBlocking { s.platform.reports.sections(me, profile, from, today, listOf(ReportSectionKey.MEDICATIONS, ReportSectionKey.HORMONES)) }
+        val meds = both.single { it.key == ReportSectionKey.MEDICATIONS }
+        val hormones = both.single { it.key == ReportSectionKey.HORMONES }
         val inMeds = meds.tables.single { it.title.startsWith("Lab") }
         val inHormones = hormones.tables.single { it.title.startsWith("Lab") }
         assertEquals(listOf("Ferritin"), inMeds.rows.map { it[inMeds.header.indexOf("Test")] })
@@ -251,6 +252,13 @@ class ReportContentTest {
         // Seen at a glance.
         assertTrue(meds.highlights.joinToString(" "), meds.highlights.any { it.contains("Ferritin 18") && it.contains("Low") })
         assertTrue(hormones.highlights.joinToString(" "), hormones.highlights.any { it.contains("Estradiol 640") && it.contains("High") })
+
+        // Only Medications picked for the report: the hormone result is there, so it appears somewhere.
+        val alone = sections(s, me, profile, ReportSectionKey.MEDICATIONS)!!.tables.single { it.title.startsWith("Lab") }
+        assertEquals(setOf("Ferritin", "Estradiol"), alone.rows.map { it[alone.header.indexOf("Test")] }.toSet())
+        // Only Hormone therapy picked: the other results are there ("Other lab results").
+        val hormonesAlone = sections(s, me, profile, ReportSectionKey.HORMONES)!!
+        assertTrue(hormonesAlone.tables.any { t -> t.title == "Other lab results" && t.rows.any { it.contains("Ferritin") } })
 
         // With Hormone therapy off the hormone result is in Medications, so it still appears once.
         val offProfile = profile.copy(modules = profile.modules - Module.HORMONES)

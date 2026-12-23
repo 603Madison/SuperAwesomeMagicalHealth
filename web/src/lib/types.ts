@@ -740,6 +740,36 @@ export interface Food {
   recipeServings?: number;
   /** How well it fits the person's goals, worked out for them; absent while grades are off. */
   grade?: FoodGrade;
+  /** How processed it is (NOVA), where it can be told, and how that was told. */
+  processing?: Processing;
+  processingFrom?: ProcessingFrom;
+}
+
+/** How processed a food is, on the NOVA scale (groups 1 to 4). A description, never a score. */
+export type Processing = "UNPROCESSED" | "CULINARY" | "PROCESSED" | "ULTRA_PROCESSED";
+
+/** Where a food's processing came from: the person, Open Food Facts, its ingredients, or a best guess from its name. */
+export type ProcessingFrom = "YOU" | "OPEN_FOOD_FACTS" | "INGREDIENTS" | "NAME";
+
+/** The share of calories from ultra-processed foods; unknown calories never count as not ultra-processed. */
+export interface ProcessedShare {
+  calories: number;
+  knownCalories: number;
+  ultraCalories: number;
+  guessedCalories: number;
+}
+
+export interface ProcessedDay {
+  date: string;
+  share: ProcessedShare;
+}
+
+/** GET /api/food/processed?from=&to= */
+export interface ProcessedRange {
+  from: string;
+  to: string;
+  days: ProcessedDay[];
+  total: ProcessedShare;
 }
 
 /** A food's grade for the person (A, B, C, D or F) with two or three reasons in plain words. */
@@ -768,6 +798,8 @@ export interface FoodEntry {
   foodId?: string;
   id?: string;
   loggedAt?: number;
+  processing?: Processing;
+  processingFrom?: ProcessingFrom;
 }
 
 export interface WaterEntry {
@@ -801,6 +833,8 @@ export interface FoodDay {
   waterMl: number;
   target: NutritionTarget;
   burned?: number;
+  /** The share of the day's calories from ultra-processed foods; absent while it's hidden. */
+  processed?: ProcessedShare;
 }
 
 export interface FoodSearch {

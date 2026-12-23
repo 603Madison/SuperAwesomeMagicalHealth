@@ -5,6 +5,8 @@ import com.health.api.Food
 import com.health.api.FoodSource
 import com.health.api.Micronutrient
 import com.health.api.Nutrients
+import com.health.api.Processing
+import com.health.api.ProcessingFrom
 import com.health.server.Services
 import com.health.server.db.Database
 import com.health.server.util.fetchString
@@ -41,8 +43,8 @@ class OpenFoodFacts(
     suspend fun search(text: String): List<Food> {
         val query = text.trim().take(100)
         if (query.length < 2) return emptyList()
-        // "search3:" since searches are in English (the 2 since foods carry vitamins and minerals).
-        return lookups.cached("search3:${query.lowercase()}") {
+        // "search4:" since foods carry how processed they are (3: searches are in English; 2: vitamins and minerals).
+        return lookups.cached("search4:${query.lowercase()}") {
             val url = urls.search.toHttpUrl().newBuilder()
                 .addQueryParameter("q", query)
                 .addQueryParameter("langs", "en")
@@ -57,7 +59,7 @@ class OpenFoodFacts(
     suspend fun barcode(code: String): Food? {
         val clean = code.filter { it.isDigit() }.take(20)
         if (clean.length < 6) return null
-        return lookups.cached("barcode2:$clean", briefMisses = true) {
+        return lookups.cached("barcode3:$clean", briefMisses = true) {
             val json = try {
                 ApiJson.parseToJsonElement(http.fetchString(request("${urls.product}$clean?fields=$FIELDS"))).jsonObject
             } catch (e: com.health.server.util.HttpException) {
@@ -73,7 +75,7 @@ class OpenFoodFacts(
         .build()
 
     companion object {
-        private const val FIELDS = "code,lang,product_name,product_name_en,brands,nutriments,serving_size,serving_quantity,product_quantity,product_quantity_unit"
+        private const val FIELDS = "code,lang,product_name,product_name_en,brands,nutriments,serving_size,serving_quantity,product_quantity,product_quantity_unit,nova_group,ingredients_text_en,ingredients_text"
 
         /**
          * A product as a food: per serving where the label gives one, else per 100 g. Its English
@@ -122,7 +124,7 @@ class OpenFoodFacts(
             } else {
                 per100
             }
-            return Food(
+            val food = Food(
                 name = name.take(160),
                 nutrients = round(nutrients),
                 serving = if (grams != null) label ?: "${grams.roundToInt()} g" else "100 g",
@@ -132,6 +134,10 @@ class OpenFoodFacts(
                 source = FoodSource.OPEN_FOOD_FACTS,
                 packageGrams = pack,
             )
+            // How processed it is: Open Food Facts' own NOVA group where it has one, else from its ingredients or name.
+            val group = Processing.ofNova(product.number("nova_group")?.roundToInt())
+            if (group != null) return food.copy(processing = group, processingFrom = ProcessingFrom.OPEN_FOOD_FACTS)
+            return Nova.classified(food, product.text("ingredients_text_en") ?: product.text("ingredients_text").takeIf { english != null || product.text("lang") == "en" })
         }
 
         /**

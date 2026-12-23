@@ -413,6 +413,7 @@ asked), nothing without a module, and no page the viewer can't open; meals lose 
 | `GET /api/food/{date}` | `FoodDay`: entries, water, totals and the day's target |
 | `POST /api/food/entries` | `FoodEntryInput` → `FoodEntry` (without a `food`: `name`, `nutrients` and an optional `serving` label, like "about 180 g") |
 | `PATCH /api/food/entries/{id}` · `DELETE …` | `FoodEntryChange` → `FoodEntry` |
+| `GET /api/food/processed?from=&to=` | `ProcessedRange`: each day's share of calories from ultra-processed foods, and the range's (up to a year; 404 while `food.processing` is hidden) |
 | `POST /api/food/copy` | `{from, to, meal?}`: copies a day's meal (or whole day) to another day |
 | `GET /api/food/suggestions?date=&meal=` | `FoodSuggestions`: ideas from the last 120 days for `meal` (without one, the meal it is now in the person's time zone: breakfast until 10:30, lunch until 15:00, a snack until 17:00, dinner until 21:30, then a snack) |
 | `GET /api/foods/search?q=` | `FoodSearch`: the person's foods (`mine`), then in `online` USDA FoodData Central's everyday foods (Foundation, SR Legacy, FNDDS; up to 8) and packaged foods (Branded; up to 15), then Open Food Facts' (English names only) where it's switched on and USDA found fewer than 5. Each food once: one with the barcode of a food before it (leading zeros aside) or the same name and brand is left out. The apps put the person's Mealie recipes after `mine`. `onlineError` says, in plain words, when nothing could be asked (no USDA key, turned off, paused) or nothing answered |
@@ -429,6 +430,16 @@ asked), nothing without a module, and no page the viewer can't open; meals lose 
 | `GET /api/mealie/recipes?q=` | `MealieRecipes`: recipes in Mealie (2+ characters, up to 10), each with one serving as a `Food` when it has nutrition there |
 | `GET /api/mealie/recipes/{slug}` | `MealieRecipe` |
 | `GET /api/mealie/plan?date=` | `MealiePlan`: the day's meal plan in Mealie, in meal order, each marked when it's already logged |
+
+**How processed (NOVA).** Foods and diary entries carry `processing` (NOVA group: `UNPROCESSED`,
+`CULINARY`, `PROCESSED`, `ULTRA_PROCESSED`) and `processingFrom` (`YOU`, `OPEN_FOOD_FACTS`,
+`INGREDIENTS`, `NAME`), told on the server (`food/Nova.kt`) from what it already has: the person's own
+say (`FoodEntryChange.processing`, remembered on the food), Open Food Facts' `nova_group`, a packaged
+food's ingredient list (a public list of ultra-processing markers), then a best guess from a clear
+name. Nothing new leaves the server. `FoodDay.processed` and `ProcessedRange` give a `ProcessedShare`:
+ultra-processed calories out of the calories that could be told; unknown calories are never counted
+as not ultra-processed. Shown while `Fields.FOOD_PROCESSING` is on (default) and amounts of food show;
+in the report's Food section and the export's `food.csv` (`nova_group`, `nova_from`).
 
 **Mealie** (mealie.io, the self-hosted recipe manager) is each person's own. Its recipes' nutrition
 is free text per serving ("320 kcal", "12 g", "650 mg"; kilojoules become kilocalories, sodium and

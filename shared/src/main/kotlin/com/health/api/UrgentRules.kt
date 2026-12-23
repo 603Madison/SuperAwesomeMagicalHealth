@@ -59,6 +59,13 @@ object UrgentRules {
     const val ACTIVE_STEPS_PER_MIN = 10.0
     const val RECOVERING_STEPS_PER_MIN = 30.0
     const val URGENT_HEART_RATE = 150.0
+
+    /** Awake, a spell this low or under, from a strap or two devices agreeing (AlertRules.URGENT_LOW_HEART_RATE). */
+    const val URGENT_LOW_HEART_RATE = 35.0
+
+    /** What a very low heart rate while awake says to do (the server's alert says the same). */
+    const val LOW_HEART_ADVICE = "If you feel dizzy, faint, confused, short of breath or have chest pain, or you fainted, call your local emergency number now. " +
+        "If you feel well, it's still worth calling a doctor or a nurse line today: a heart this slow while awake is worth checking."
     const val OXYGEN_LOW = 92.0
     const val OXYGEN_URGENT = 88.0
     const val BP_CRISIS_SYSTOLIC = 180
@@ -107,7 +114,7 @@ object UrgentRules {
     fun check(i: UrgentInput): List<UrgentAlert> {
         if (!i.settings.enabled) return emptyList()
         val x = i.settings.extras
-        return highHeart(i) +
+        return highHeart(i) + lowHeart(i) +
             (if (x.oxygenAtRest) oxygenAtRest(i) else emptyList()) +
             (if (x.bloodPressure) bloodPressure(i) else emptyList()) +
             (if (x.glucose) glucose(i) else emptyList()) +
@@ -212,6 +219,27 @@ object UrgentRules {
                 title = "Your heart rate stayed high at rest",
                 body = "It was around ${typical.roundToInt()} bpm for ${minutes(spell.end - spell.start)}, ${if (asleep) "while you were asleep" else "while you were still"}. Worked out on this phone while your server couldn't be reached.",
                 advice = "$EMERGENCY If you feel well, it's still worth calling a doctor or a nurse line today and telling them about it.",
+                start = spell.start, end = spell.end,
+            )
+        }
+    }
+
+    // ---- Heart rate: very low while awake, from a strap or two devices agreeing ----
+
+    fun lowHeart(i: UrgentInput): List<UrgentAlert> {
+        val threshold = i.settings.lowHeartRate.toDouble()
+        return spells(heartLine(i)) { it <= threshold }.mapNotNull { spell ->
+            if (asleepDuring(i, spell.start, spell.end)) return@mapNotNull null
+            val ids = i.samples.filter { it.metric == Metric.HEART_RATE && it.start in spell.start..spell.end + MINUTE && it.value <= threshold }.map { it.device }.distinct()
+            val strap = i.samples.any { it.strap && it.device in ids }
+            val typical = median(spell.values)
+            if (typical > URGENT_LOW_HEART_RATE || !(strap || ids.size >= 2)) return@mapNotNull null
+            UrgentAlert(
+                key = "low-heart:${spell.start / (30 * MINUTE)}",
+                kind = AlertKind.LOW_HEART_RATE,
+                title = "Your heart rate stayed low while you were awake",
+                body = "It was around ${typical.roundToInt()} bpm for ${minutes(spell.end - spell.start)}. Worked out on this phone while your server couldn't be reached.",
+                advice = LOW_HEART_ADVICE,
                 start = spell.start, end = spell.end,
             )
         }

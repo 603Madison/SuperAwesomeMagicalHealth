@@ -163,6 +163,57 @@ enum class FoodSource {
     USDA,
 }
 
+/**
+ * How processed a food is, on the NOVA scale (group 1 to 4): unprocessed or minimally processed,
+ * culinary ingredients (oil, butter, sugar, salt), processed (made with those), and
+ * ultra-processed (industrial formulations: additives and ingredients not used in home cooking).
+ * A description of what a food is, never a score.
+ */
+@Serializable
+enum class Processing(val nova: Int, val label: String) {
+    UNPROCESSED(1, "Unprocessed or minimally processed"),
+    CULINARY(2, "Cooking ingredient"),
+    PROCESSED(3, "Processed"),
+    ULTRA_PROCESSED(4, "Ultra-processed"),
+    ;
+
+    companion object {
+        fun ofNova(group: Int?): Processing? = entries.firstOrNull { it.nova == group }
+    }
+}
+
+/** Where a food's [Processing] came from, most sure first: the person, Open Food Facts, its ingredient list, or a best guess from its name. */
+@Serializable
+enum class ProcessingFrom { YOU, OPEN_FOOD_FACTS, INGREDIENTS, NAME }
+
+/**
+ * What share of [calories] came from ultra-processed foods: [ultraCalories] of the [knownCalories]
+ * whose processing could be told ([guessedCalories] of those from a best guess by name). Calories
+ * whose processing isn't known are never counted as not ultra-processed.
+ */
+@Serializable
+data class ProcessedShare(
+    val calories: Double = 0.0,
+    val knownCalories: Double = 0.0,
+    val ultraCalories: Double = 0.0,
+    val guessedCalories: Double = 0.0,
+) {
+    /** Ultra-processed, as a share (0 to 1) of the calories that could be told; null when none could. */
+    val ultraShare: Double? get() = if (knownCalories > 0) ultraCalories / knownCalories else null
+
+    /** How much of the calories could be told (0 to 1); null with no calories. */
+    val coverage: Double? get() = if (calories > 0) knownCalories / calories else null
+
+    operator fun plus(o: ProcessedShare) = ProcessedShare(calories + o.calories, knownCalories + o.knownCalories, ultraCalories + o.ultraCalories, guessedCalories + o.guessedCalories)
+}
+
+/** `GET /api/food/processed?from=&to=`: each day's [ProcessedShare] (days with food only), and the whole range's. */
+@Serializable
+data class ProcessedRange(val from: String, val to: String, val days: List<ProcessedDay>, val total: ProcessedShare)
+
+@Serializable
+data class ProcessedDay(val date: String, val share: ProcessedShare)
+
 /** A food that can be logged: [nutrients] are for one [serving] (which weighs [servingGrams], if known). */
 @Serializable
 data class Food(
@@ -187,6 +238,9 @@ data class Food(
     val recipeServings: Double? = null,
     /** How well it fits the person's own goals, worked out for them when it's sent; never kept. Null while grades are off. */
     val grade: FoodGrade? = null,
+    /** How processed it is (NOVA), where it can be told, and how that was told. */
+    val processing: Processing? = null,
+    val processingFrom: ProcessingFrom? = null,
 )
 
 /**
@@ -242,6 +296,9 @@ data class FoodEntry(
     val foodId: String? = null,
     val id: String? = null,
     val loggedAt: Long? = null,
+    /** How processed it was (NOVA), kept with the entry as it was logged or set since. */
+    val processing: Processing? = null,
+    val processingFrom: ProcessingFrom? = null,
 )
 
 /**
@@ -261,7 +318,13 @@ data class FoodEntryInput(
 )
 
 @Serializable
-data class FoodEntryChange(val meal: Meal? = null, val servings: Double? = null, val date: String? = null)
+data class FoodEntryChange(
+    val meal: Meal? = null,
+    val servings: Double? = null,
+    val date: String? = null,
+    /** The person's own say on how processed it is; remembered on the food for next time too. */
+    val processing: Processing? = null,
+)
 
 @Serializable
 data class WaterEntry(val date: String, val ml: Int, val id: String? = null, val at: Long? = null)
@@ -297,6 +360,8 @@ data class FoodDay(
     val target: NutritionTarget,
     /** Calories burned so far that day (resting plus active), where known. */
     val burned: Double? = null,
+    /** The share of the day's calories from ultra-processed foods; null while that's hidden ([Fields.FOOD_PROCESSING]). */
+    val processed: ProcessedShare? = null,
 )
 
 @Serializable

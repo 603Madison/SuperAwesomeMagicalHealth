@@ -192,6 +192,9 @@ object Fields {
     // Food: grades (A to F) on foods, for how well each fits the person's goals. Some find them unhelpful: off turns them off everywhere.
     const val FOOD_GRADES = "food.grades"
 
+    // Food: how processed each food is (NOVA), and the share of calories from ultra-processed foods.
+    const val FOOD_PROCESSING = "food.processing"
+
     /** On for everyone who has the feature, until hidden. */
     val DEFAULTS: Set<String> = setOf(
         CONTINENCE_URGENCY, CONTINENCE_VOLUME, CONTINENCE_LEAK_SIZE, CONTINENCE_TRIGGERS, CONTINENCE_BRISTOL, CONTINENCE_PELVIC_FLOOR,
@@ -201,6 +204,7 @@ object Fields {
         NUTRITION_WATER,
         NUTRITION_MICROS,
         FOOD_GRADES,
+        FOOD_PROCESSING,
         MEDITATION_FELT_AFTER,
         APPOINTMENTS_VIDEO,
         SYMPTOMS_ILLNESS,
@@ -278,6 +282,7 @@ object Fields {
         NUTRITION_WATER to (Module.NUTRITION to "Water"),
         NUTRITION_MICROS to (Module.NUTRITION to "Vitamins & minerals"),
         FOOD_GRADES to (Module.NUTRITION to "Food grades"),
+        FOOD_PROCESSING to (Module.NUTRITION to "Ultra-processed share"),
         APPOINTMENTS_VIDEO to (Module.APPOINTMENTS to "Video visit links"),
     )
 }

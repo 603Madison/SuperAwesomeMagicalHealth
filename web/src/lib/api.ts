@@ -1,6 +1,6 @@
 import type {
   IllnessCheckIn, IllnessEpisode, IllnessOverview, IllnessStart, IllnessTest, IllnessView,
-  AdminSettings, AuthConfig, CheckIn, DayFeed, DaySummary, Device, Food, FoodDay, FoodEntry, FoodSearch, FoodSuggestions, Meal, Metric, Nutrients,
+  AdminSettings, AuthConfig, CheckIn, DayFeed, DaySummary, Device, Food, FoodDay, FoodEntry, FoodSearch, FoodSuggestions, Meal, Processing, ProcessedRange, Metric, Nutrients,
   OidcSettings, Point, Profile, Sample, ServerSettings, SessionInfo, SleepSummary, Trends, User, WaterEntry, Workout,
   ContinenceEntry, ContinenceSummary, ContinenceWearing, ContinenceDiary, MealiePlan, MealieRecipes, MealieStatus, ShoppingList, ProductStats, CrisisResource, CycleDay, CycleOverview, DoseLog, JournalEntry, LabResult, Medication, MedsDay, MedsHistory, RecordProvider, SecurityStatus, UsdaLocalStatus, BackupSchedule, BackupStatus,
   HealthRecords, RecordAuthorize, RecordConnect, RecordConnection, RecordItem, RecordKeyInfo, RecordKind, RecordOrganization,
@@ -275,7 +275,8 @@ export const api = {
   nutrientTargets: () => get<NutrientTargets>("/api/food/targets"),
   saveNutrientTargets: (own: Partial<Record<string, number>>) => put<NutrientTargets>("/api/food/targets", { own }),
   logFood: (entry: { date: string; meal: Meal; servings: number; food?: Food; name?: string; nutrients?: Nutrients; serving?: string }) => post<FoodEntry>("/api/food/entries", entry),
-  changeEntry: (id: string, change: { meal?: Meal; servings?: number; date?: string }) => patch<FoodEntry>(`/api/food/entries/${q(id)}`, change),
+  processed: (from: string, to: string) => get<ProcessedRange>(`/api/food/processed?from=${q(from)}&to=${q(to)}`),
+  changeEntry: (id: string, change: { meal?: Meal; servings?: number; date?: string; processing?: Processing }) => patch<FoodEntry>(`/api/food/entries/${q(id)}`, change),
   deleteEntry: (id: string) => del<unknown>(`/api/food/entries/${q(id)}`),
   copyMeal: (from: string, to: string, meal?: Meal) => post<{ copied: number }>("/api/food/copy", { from, to, meal }),
   /** Ideas from what's been eaten before, for `meal` (the one it is now, without). */
