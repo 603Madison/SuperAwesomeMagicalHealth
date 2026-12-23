@@ -16,6 +16,7 @@ const KIND_LABEL: Record<string, string> = {
   COLMI_RING: "Colmi ring", PEBBLE: "Pebble", GARMIN: "Garmin", HEALTH_CONNECT: "Health Connect", GADGETBRIDGE: "Gadgetbridge",
   FIT_FILE: "FIT files", PHONE: "Phone", HEART_RATE_STRAP: "Heart rate strap", BP_MONITOR: "Blood pressure monitor", GLUCOSE_METER: "Glucose meter",
   SCALE: "Scale", THERMOMETER: "Thermometer", PULSE_OXIMETER: "Pulse oximeter",
+  FITNESS_SENSOR: "Bike or running sensor", FITNESS_MACHINE: "Fitness machine",
   MANUAL: "Entered by hand", OTHER: "Other device",
 };
 

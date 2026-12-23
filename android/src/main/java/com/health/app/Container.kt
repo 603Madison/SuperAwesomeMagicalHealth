@@ -190,8 +190,12 @@ class Container(val context: Context) {
     val strapStore = StrapStore(context)
     val strap = StrapConduit(strapStore, syncStore)
 
+    /** Bike, running and fitness machine sensors paired on this phone, and the workouts they recorded (devices/fitness). */
+    val fitnessStore = com.health.app.devices.fitness.FitnessStore(context)
+    val fitness = com.health.app.devices.fitness.FitnessConduit(fitnessStore, syncStore)
+
     val sync = SyncManager(
-        conduits = listOf(colmi, healthConnect, gadgetbridge, vitalsMonitors, strap),
+        conduits = listOf(colmi, healthConnect, gadgetbridge, vitalsMonitors, strap, fitness),
         store = syncStore,
         outbox = outbox,
         upload = { api.ingest(it) },
@@ -203,9 +207,13 @@ class Container(val context: Context) {
     /** Records the strap (with [StrapService] keeping the app going), sending what it has about every 15 minutes. */
     val strapRecorder = StrapRecorder(context, strapStore, scope, upload = { sync.sync(StrapConduit.ID) })
 
+    /** Records a workout from a fitness sensor (with its service keeping the app going), sending it when it stops. */
+    val fitnessRecorder = com.health.app.devices.fitness.FitnessRecorder(context, fitnessStore, scope, upload = { sync.sync(com.health.app.devices.fitness.FitnessConduit.ID) })
+
     /** A recording the app was closed during (and Android didn't start again) carries on once the app is open. */
     fun resumeStrapRecording() {
         if (settings.value.signedIn && strapStore.recording.value != null && !strapRecorder.running) StrapService.start(context)
+        if (settings.value.signedIn && fitnessStore.recording.value != null && !fitnessRecorder.running) com.health.app.devices.fitness.FitnessService.resume(context)
     }
 
     // ---- Health alerts (ui/alerts): Today's bell, and a notification for each new one after a sync ----
@@ -1044,6 +1052,8 @@ class Container(val context: Context) {
         // the account when the sign-out wasn't asked for (needs the strap's cursor: before the sync store goes).
         strapRecorder.stop(send = false)
         attempt { strap.signedOut(account, keep = !requested, outbox) }
+        fitnessRecorder.stop(send = false)
+        attempt { fitness.signedOut(account, keep = !requested, outbox) }
         attempt { vitalsMonitors.signedOut(account, keep = !requested, outbox, syncStore.cursor(VitalsConduit.ID)) }
         syncStore.clear()
         if (requested && account != null) {

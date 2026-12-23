@@ -276,6 +276,12 @@ fun FoodRow(food: Food, numbers: Boolean = true, micros: Boolean = false, onRemo
                 overflow = TextOverflow.Ellipsis,
             )
             if (micros) CarriedLine(food.nutrients)
+            // Said only where it's ultra-processed: the rest would be noise in a list.
+            if (food.processing == com.health.api.Processing.ULTRA_PROCESSED && showsProcessing()) {
+                ProcessingText.note(food.processing, food.processingFrom)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         if (numbers) {
             Spacer(Modifier.width(12.dp))

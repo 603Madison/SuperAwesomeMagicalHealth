@@ -280,14 +280,16 @@ class ReportContentTest {
             // A test the person set a target for is one of the hormone ones (Hormone therapy's), whatever it's called.
             s.hormones.saveSettings(me, com.health.api.HormoneSettings(targets = listOf(LabTarget("Zinc", "µmol/L", low = 10.0, high = 18.0))))
         }
-        val meds = sections(s, me, profile, ReportSectionKey.MEDICATIONS)!!
+        // Both sections picked, as the hormone results go to Hormone therapy only when it's in the report too.
+        val both = runBlocking { s.platform.reports.sections(me, profile, from, today, listOf(ReportSectionKey.MEDICATIONS, ReportSectionKey.HORMONES)) }
+        val meds = both.single { it.key == ReportSectionKey.MEDICATIONS }
         val table = meds.tables.single { it.title.startsWith("Lab") }
         val ferritin = table.rows.filter { it[table.header.indexOf("Test")] == "Ferritin" }
         assertEquals(1, ferritin.size)
         assertEquals("Low", ferritin.single()[table.header.indexOf("Flag")])
         assertEquals("Example Clinic", ferritin.single()[table.header.indexOf("From")])
         assertTrue(table.rows.none { it[table.header.indexOf("Test")] == "Zinc" })
-        val hormones = sections(s, me, profile, ReportSectionKey.HORMONES)!!.tables.single { it.title.startsWith("Lab") }
+        val hormones = both.single { it.key == ReportSectionKey.HORMONES }.tables.single { it.title.startsWith("Lab") }
         val zinc = hormones.rows.single { it[hormones.header.indexOf("Test")] == "Zinc" }
         assertEquals("10–18", zinc[hormones.header.indexOf("Range")])
         assertEquals("Low", zinc[hormones.header.indexOf("Flag")])

@@ -1,7 +1,9 @@
 package com.health.app.ui.devices
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Bloodtype
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DevicesOther
@@ -31,6 +33,8 @@ object DeviceKinds {
         DeviceKind.SCALE -> Icons.Rounded.MonitorWeight
         DeviceKind.THERMOMETER -> Icons.Rounded.Thermostat
         DeviceKind.PULSE_OXIMETER -> Icons.Rounded.Air
+        DeviceKind.FITNESS_SENSOR -> Icons.AutoMirrored.Rounded.DirectionsBike
+        DeviceKind.FITNESS_MACHINE -> Icons.Rounded.FitnessCenter
         DeviceKind.MANUAL -> Icons.Rounded.EditNote
         DeviceKind.OTHER, null -> Icons.Rounded.DevicesOther
     }

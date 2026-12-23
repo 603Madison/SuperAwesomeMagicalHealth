@@ -337,12 +337,16 @@ function SearchFoods({ numbers, micros, onChoose }: { numbers: boolean; micros: 
 }
 
 function FoodRow({ food, numbers, micros, onChoose }: { food: FoodItem; numbers: boolean; micros: boolean; onChoose: (f: FoodItem) => void }) {
+  // Said only where it's ultra-processed: the rest would be noise in a list.
+  const processing = useProcessing();
+  const ultra = processing && food.processing === "ULTRA_PROCESSED" ? processingNote(food) : null;
   return (
     <button className="row" onClick={() => onChoose(food)}>
       <div className="row-main">
         <div className="row-title">{food.name}</div>
         <div className="row-sub">{food.source === "MEALIE" ? "Mealie · " : ""}{food.brand ? `${food.brand} · ` : ""}{food.serving}{numbers ? ` · P ${num(food.nutrients.protein)} · C ${num(food.nutrients.carbs)} · F ${num(food.nutrients.fat)}` : ""}</div>
         {micros && <CarriedLine nutrients={food.nutrients} />}
+        {ultra && <div className="row-sub muted">{ultra}</div>}
       </div>
       {numbers && <div className="row-end">{num(food.nutrients.calories)}<div className="muted">kcal</div></div>}
       <GradeBadge grade={food.grade} />

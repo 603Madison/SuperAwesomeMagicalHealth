@@ -116,6 +116,7 @@ fun DevicesRoute(
     onAddDevice: () -> Unit = {},
     onRecent: (String) -> Unit = {},
     onFindStrap: () -> Unit = {},
+    onFindSensor: () -> Unit = {},
     onCompare: () -> Unit = {},
     onOpenDevice: (String) -> Unit = {},
 ) {
@@ -151,6 +152,33 @@ fun DevicesRoute(
     val recordBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.all { it }) recordStrap() else c.tell("The app needs Bluetooth permission to record your strap")
     }
+    // Fitness sensors: found and recorded the same way (Bluetooth asked for first, and the notification once).
+    val sensors by c.fitnessStore.sensors.collectAsState()
+    val workout by c.fitnessStore.recording.collectAsState()
+    val fitnessLive by c.fitnessRecorder.live.collectAsState()
+    val sensorBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) onFindSensor() else c.tell("The app needs Bluetooth permission to find your sensor")
+    }
+    var wanted by remember { mutableStateOf<Pair<String, com.health.api.WorkoutType>?>(null) }
+    fun startWorkout() {
+        val (address, type) = wanted ?: return
+        if (!com.health.app.devices.fitness.FitnessService.start(context, address, type)) c.tell("Couldn't start recording. Try again with the app open.")
+    }
+    val notifyThenWorkout = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startWorkout() }
+    val workoutBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) startWorkout() else c.tell("The app needs Bluetooth permission to record your sensor")
+    }
+    fun recordWorkout(address: String, type: com.health.api.WorkoutType) {
+        wanted = address to type
+        when {
+            !ColmiConduit.hasPermission(context) -> workoutBluetooth.launch(ColmiConduit.permissions())
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
+                notifyThenWorkout.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else -> startWorkout()
+        }
+    }
+    val ownOnly = !com.health.app.ui.care.LocalReadOnly.current
     LaunchedEffect(Unit) {
         // Coming back from Health Connect's screens.
         while (true) {
@@ -201,6 +229,20 @@ fun DevicesRoute(
             },
         ),
         zone = c.zone(),
+        fitness = if (!ownOnly) null else {
+            {
+                FitnessCard(
+                    sensors, workout, fitnessLive, imperial = profile?.units == com.health.api.Units.IMPERIAL, zone = c.zone(),
+                    onFind = { if (ColmiConduit.hasPermission(context)) onFindSensor() else sensorBluetooth.launch(ColmiConduit.permissions()) },
+                    onRecord = { sensor, type -> recordWorkout(sensor.address, type) },
+                    onStop = {
+                        val kept = c.fitnessRecorder.stop()
+                        c.tell(if (kept) "Saved the workout; sending it now" else "Stopped: nothing was recorded")
+                    },
+                    onForget = { sensor -> c.fitnessStore.forget(sensor.address) },
+                )
+            }
+        },
     )
 }
 
@@ -211,6 +253,8 @@ fun DevicesScreen(
     now: Long = System.currentTimeMillis(),
     monitors: HealthDevicesUi = HealthDevicesUi(),
     zone: ZoneId = ZoneId.systemDefault(),
+    /** Bike, running and gym sensors (FitnessUi.kt); none while viewing a share. */
+    fitness: (@Composable () -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf<Device?>(null) }
     var forgetting by remember { mutableStateOf<Device?>(null) }
@@ -229,6 +273,7 @@ fun DevicesScreen(
             }
             RingCard(state, actions, now)
             StrapCard(state, actions, now, zone)
+            fitness?.invoke()
             HealthConnectCard(state, actions, now)
             GadgetbridgeCard(state, actions, now)
             // Standard Bluetooth health devices: monitors, meters, scales, thermometers, pulse oximeters (HealthDevices.kt).

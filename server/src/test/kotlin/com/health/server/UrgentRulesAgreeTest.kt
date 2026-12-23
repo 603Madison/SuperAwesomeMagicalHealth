@@ -174,7 +174,7 @@ class UrgentRulesAgreeTest {
     }
 
     @Test
-    fun `a very low heart rate while awake, seen by a strap or two devices, is urgent on both; one device alone or asleep isn't`() {
+    fun `a very low heart rate while awake, seen by a strap or two devices, is urgent on both, and one device alone is not`() {
         agree(heart(strap, 32.0), urgent = 1)
         agree(heart(ring, 33.0) + heart(watch, 33.0), urgent = 1)
         agree(heart(ring, 32.0), urgent = 0)

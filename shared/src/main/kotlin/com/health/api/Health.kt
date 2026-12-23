@@ -141,6 +141,10 @@ enum class DeviceKind(val label: String) {
     THERMOMETER("Thermometer"),
     /** A pulse oximeter using Bluetooth's standard Pulse Oximeter profile. */
     PULSE_OXIMETER("Pulse oximeter"),
+    /** A bike speed and cadence sensor or a running sensor (Bluetooth's CSC and RSC profiles), read by the app itself during a workout. */
+    FITNESS_SENSOR("Bike or running sensor"),
+    /** An indoor bike, treadmill, rower or cross trainer using Bluetooth's Fitness Machine profile (FTMS). */
+    FITNESS_MACHINE("Fitness machine"),
     MANUAL("Entered by hand"),
     OTHER("Other device"),
 }

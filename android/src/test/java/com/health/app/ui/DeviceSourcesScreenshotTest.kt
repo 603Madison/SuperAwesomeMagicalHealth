@@ -293,6 +293,36 @@ class DeviceSourcesScreenshotTest {
     }
 
     @Test
+    fun fitnessSensorsLight() {
+        val bike = com.health.app.devices.fitness.PairedSensor("AA:BB", "Wahoo Speed", com.health.app.devices.fitness.SensorKind.CYCLING, battery = 82)
+        val trainer = com.health.app.devices.fitness.PairedSensor("CC:DD", "Smart trainer", com.health.app.devices.fitness.SensorKind.MACHINE)
+        render {
+            Frame("devices") {
+                com.health.app.ui.devices.FitnessCard(listOf(bike, trainer), null, com.health.app.devices.fitness.FitnessLive(), false, java.time.ZoneOffset.UTC, {}, { _, _ -> }, {}, {})
+            }
+        }
+        compose.onNodeWithText("Wahoo Speed").assertExists()
+        save("devices_fitness_light")
+    }
+
+    @Test
+    fun fitnessRecordingDark() {
+        val bike = com.health.app.devices.fitness.PairedSensor("AA:BB", "Wahoo Speed", com.health.app.devices.fitness.SensorKind.CYCLING)
+        val session = com.health.app.devices.fitness.FitnessSession.start(now - 25 * 60_000, com.health.api.WorkoutType.CYCLE)
+            .copy(distanceM = 8420.0, speedMs = 7.4, cadence = 86.0, heartRate = 141)
+        render(dark = true) {
+            Frame("devices") {
+                com.health.app.ui.devices.FitnessCard(
+                    listOf(bike), com.health.app.devices.fitness.FitnessRecording("AA:BB", session), com.health.app.devices.fitness.FitnessLive(connected = true),
+                    false, java.time.ZoneOffset.UTC, {}, { _, _ -> }, {}, {},
+                )
+            }
+        }
+        compose.onNodeWithText("Stop and save").assertExists()
+        save("devices_fitness_recording_dark")
+    }
+
+    @Test
     fun ringReadingsDark() {
         render(dark = true) { Frame("devices") { DevicesScreen(devicesState, DevicesActions(), now) } }
         save("devices_ring_readings_dark")

@@ -550,7 +550,10 @@ times smaller, which matters on a satellite link): unpacked a stream at a time, 
 is a `DeviceKind`: `COLMI_RING`, `PEBBLE`, `GARMIN`, `HEALTH_CONNECT`, `GADGETBRIDGE`, `FIT_FILE`,
 `PHONE`, `HEART_RATE_STRAP` (any standard Bluetooth heart rate strap, worn on the chest),
 `BP_MONITOR`, `GLUCOSE_METER`, `SCALE`, `THERMOMETER`, `PULSE_OXIMETER` (devices using Bluetooth's
-standard health profiles, read by the phone app itself), `MANUAL` or `OTHER`.
+standard health profiles, read by the phone app itself), `FITNESS_SENSOR` (a bike speed and
+cadence sensor or a running foot pod) and `FITNESS_MACHINE` (a smart trainer, treadmill, rower or
+cross trainer: Bluetooth's fitness machine profile), which the phone records as a workout (source
+`sensor`) with its distance a minute at a time (`DISTANCE` samples), `MANUAL` or `OTHER`.
 
 **Low batteries** (`DeviceBattery` in `shared/…/Health.kt`): a device whose battery, reported in
 the last 6 hours, is at 30% or under is low. After each sync the phone looks at `GET /api/devices`

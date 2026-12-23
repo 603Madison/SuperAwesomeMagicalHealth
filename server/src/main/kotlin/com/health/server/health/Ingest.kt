@@ -159,6 +159,8 @@ class Ingest(
             avgHeartRate = w.avgHeartRate.ok(250.0),
             maxHeartRate = w.maxHeartRate.ok(250.0),
             steps = w.steps?.takeIf { it in 0..500_000 },
+            // How hard it felt is 1 to 10; anything else from a device is left out.
+            effort = w.effort?.takeIf { it in 1..10 },
             note = w.note?.trim()?.take(2000)?.ifBlank { null },
         )
     }

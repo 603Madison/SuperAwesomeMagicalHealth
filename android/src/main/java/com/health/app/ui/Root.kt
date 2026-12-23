@@ -417,6 +417,7 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
                 onAddDevice = { nav.navigate("devices/add") },
                 onRecent = { id -> open("devices/recent?device=${android.net.Uri.encode(id)}") },
                 onFindStrap = { nav.navigate("devices/strap") },
+                onFindSensor = { nav.navigate("devices/sensor") },
                 onCompare = { open("devices/compare") },
                 onOpenDevice = { address -> nav.navigate("devices/health/${android.net.Uri.encode(address)}") },
             )
@@ -425,6 +426,7 @@ private fun Routes(nav: NavHostController, go: (String) -> Unit, bodyAsk: BodySp
         page("devices/compare", nav) { CompareRoute(onBack = ::back) }
         page("devices/ring", nav) { RingPairRoute(onDone = ::back) }
         page("devices/strap", nav) { StrapPairRoute(onDone = ::back) }
+        page("devices/sensor", nav) { com.health.app.ui.devices.FitnessPairRoute(onDone = ::back) }
         page("devices/add", nav) {
             com.health.app.ui.devices.AddDeviceRoute(onBack = ::back, onPaired = { address ->
                 nav.navigate("devices/health/${android.net.Uri.encode(address)}") { popUpTo("devices") }

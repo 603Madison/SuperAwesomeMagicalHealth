@@ -403,11 +403,12 @@ export interface Workout {
 /**
  * Where data comes from. HEART_RATE_STRAP: any standard Bluetooth heart rate strap, worn on the chest.
  * BP_MONITOR, GLUCOSE_METER, SCALE, THERMOMETER, PULSE_OXIMETER: devices using Bluetooth's standard
- * health profiles, read by the phone app itself.
+ * health profiles, read by the phone app itself. FITNESS_SENSOR (bike speed and cadence, running) and
+ * FITNESS_MACHINE (indoor bikes, treadmills, rowers, cross trainers): recorded by the phone during a workout.
  */
 export type DeviceKind =
   | "COLMI_RING" | "PEBBLE" | "GARMIN" | "HEALTH_CONNECT" | "GADGETBRIDGE" | "FIT_FILE" | "PHONE" | "HEART_RATE_STRAP" | "BP_MONITOR" | "GLUCOSE_METER"
-  | "SCALE" | "THERMOMETER" | "PULSE_OXIMETER"
+  | "SCALE" | "THERMOMETER" | "PULSE_OXIMETER" | "FITNESS_SENSOR" | "FITNESS_MACHINE"
   | "MANUAL" | "OTHER";
 
 export interface Device {

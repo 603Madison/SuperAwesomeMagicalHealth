@@ -250,6 +250,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Recording a workout from a bike, running or fitness machine sensor ("Recording a workout", with Stop). -->
+        <service
+            android:name=".devices.fitness.FitnessService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!--
             Standard health devices (monitors, meters, scales, thermometers, pulse oximeters): told
             by Android's background scan when a paired one wakes after a reading, and watching again
