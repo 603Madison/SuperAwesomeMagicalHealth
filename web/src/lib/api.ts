@@ -16,7 +16,7 @@ import type {
   BodyChange, VoiceSession, HairRemovalSession, GenderMoment, Photo, PhotoAlbum, AiSettings, AiStatus, AiConsent, AiMessage, AiProviderKind, AiModelTestResult, AiModelGuide, AiOwnModel, AiOwnModelInput, AiInsights, AiInsightSettings, AiInsightAction, AiInsight,
   AiChatReply, AiBreakdownReply, AiAuditEntry, LayoutPrefs, ScreenLayout, VoicePlan, VoiceProgram, VoiceProgress, DeviceChoices, FoodPhotoEstimate, PortionEstimate, PortionFood,
   NutrientTargets, RecentReadings, LikelyTemperature, LikelyTemperatureInput, DeviceComparison, DataMap, DataPath, HealthAlerts, HealthAlert, AlertSettings, AlertFeedback, IllnessFeedback,
-  AccessHistory, Claim, ClaimStatus, ClaimsSummary, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
+  AccessHistory, Claim, ClaimStatus, ClaimsSummary, DeviceRequest, DisclaimerStatus, IdleSettings, IdleSignOut, Me, RecoveryCodes, SecurityOverview, SignedIn, SignedOut,
   SignInSession, TwoFactorSetup, TwoFactorStatus, PasswordResetLink, ResetCheck, ResetDone, OwnKeySetup, OwnKeyStatus,
   HaConfirm, HaInfo, HaPairRequest, HaPairingCode, HaPause, HaSettingsChange, HaStatus, Passkey, PasskeyConfirm, PasskeyList, PasskeyOptions,
 } from "./types";
@@ -242,6 +242,9 @@ export const api = {
   passkeySignIn: (token: string, credential: Record<string, unknown>) => post<SignedIn>("/api/auth/passkey", { token, credential }),
   logout: () => post<unknown>("/api/auth/logout"),
   appCode: (challenge: string) => post<{ code: string }>("/api/auth/app/code", { challenge }),
+  // Signing in another device with the code it shows (/link).
+  deviceRequest: (code: string) => get<DeviceRequest>(`/api/auth/device/request?code=${q(code)}`),
+  deviceDecide: (userCode: string, allow: boolean) => post<unknown>("/api/auth/device/decide", { userCode, allow }),
 
   me: () => get<Me>("/api/me"),
   // Your own key (Security; docs/API.md "Your own key"): never through a share.

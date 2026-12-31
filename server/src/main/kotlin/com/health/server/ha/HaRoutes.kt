@@ -44,6 +44,7 @@ private fun allowedOnStandby(path: String) =
 /** Signing in and out (a sign-in made on a standby lasts there until the next whole copy), and checking a reset link. */
 private val SIGN_IN = setOf(
     "/api/auth/login", "/api/auth/login/code", "/api/auth/logout", "/api/auth/app/code", "/api/auth/app/token", "/api/auth/orchestrator", "/api/auth/reset/check",
+    "/api/auth/device/start", "/api/auth/device/poll", "/api/auth/device/decide",
 )
 
 private val SAFE = setOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Options)
