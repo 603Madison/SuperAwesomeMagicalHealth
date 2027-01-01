@@ -63,6 +63,8 @@ private const val OIDC_STATE_COOKIE = "samh_oidc"
 fun Route.authRoutes(services: Services) {
     // Password resets: an admin starts one, the person finishes it (security/PasswordResets.kt).
     passwordResetRoutes(services)
+    // A code shown on a flip phone, approved in a browser (DeviceRoutes.kt).
+    deviceRoutes(services) { call, user, deviceName -> signIn(services, call, user, app = true, deviceName, SignInMethod.APP_APPROVAL) }
 
     route("/api/auth") {
         get("/config") {

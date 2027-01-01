@@ -37,6 +37,8 @@ was logged. A bad key is a `400`; with no key, nothing changes.
 | `GET /api/auth/oidc/callback` | And back |
 | `POST /api/auth/app/code` | (cookie only) `AppCodeRequest` → `AppCodeResponse`: the web page hands the app a one-time code. 403 while that browser must still choose a new password or set up two-factor first (the app's sign-in would skip those steps) |
 | `POST /api/auth/app/token` | `AppTokenRequest` → `SignedIn` with the app's token |
+| `POST /api/auth/device/start` · `/poll` | `DeviceStartRequest` → `DeviceStart` · `DevicePollRequest` → `DevicePoll`: signing in with a code (see below) |
+| `GET /api/auth/device/request?code=` · `POST /api/auth/device/decide` | (cookie only) `DeviceRequest` · `DeviceDecision` `{userCode, allow}`: the /link page |
 | `POST /api/auth/orchestrator` | `OrchestratorSignIn` `{ticket, deviceName}` → `SignedIn` with the app's token. 404 when no orchestrator is set up; 401 when the ticket or the account isn't accepted |
 | `GET /api/me` | `Me`: also `showDisclaimer` (show the first-run notice) and `twoFactorSetupRequired` |
 | `PATCH /api/me` | `{displayName}` → `User` |
@@ -49,6 +51,19 @@ was logged. A bad key is a `400`; with no key, nothing changes.
 The app's browser sign-in: open `<server>/connect-app?challenge=<S256 of verifier>&state=<random>&device=<name>`
 in a Custom Tab; the page sends the person to `samhealth://signed-in?code=…&state=…`; the app
 then calls `POST /api/auth/app/token` with the code and its verifier.
+
+Signing in with a code, for a device that's awkward to type on (the flip phone app):
+1. The device posts its name to `/api/auth/device/start`. It shows `userCode` (`BCDF-GHJK`:
+   consonants only) and `verificationUri` (`<server>/link`), or `verificationUriComplete` as a QR code.
+2. The person opens that page in a browser, signed in, checks the device's name and chooses Allow or
+   Deny. The same rules as `POST /api/auth/app/code`: a cookie, a password of their own, two-factor set
+   up where it's asked for. Wrong codes are limited like two-factor codes.
+3. Meanwhile the device posts its `deviceCode` to `/api/auth/device/poll` every `interval` seconds:
+   `pending`, `slow_down` (wait the `interval` it gives), `approved` (with `user` and the app `token`),
+   `denied` or `expired`. A code lasts ten minutes and works once.
+
+It's an app sign-in like any other: in Security's list under the name the device gave, and in the
+access history as approved from a browser. The browser's own key comes along, as with the app's.
 
 Signing in through SuperAwesomeMagicalOrchestrator (when the admin has set its address: Admin ›
 Server, or `SAMH_ORCHESTRATOR_URL`): the app asks the orchestrator's agent on the same device for a

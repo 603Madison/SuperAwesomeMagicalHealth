@@ -1871,6 +1871,8 @@ button.day-row-btn:hover .day-title, a.day-row-btn:hover .day-now { color: var(-
 
 /* The app sign-in's pairing code (ConnectApp): big and easy to compare with the app's. */
 .pairing-code { margin: 6px auto 2px; padding: 10px 18px; border-radius: 14px; background: var(--surface-2); font-size: 2rem; font-weight: var(--w-bold); letter-spacing: 0.08em; text-align: center; font-variant-numeric: tabular-nums; }
+/* The code another device shows, typed on /link. */
+.link-code-input { font-size: 1.6rem; font-weight: var(--w-bold); letter-spacing: 0.08em; text-align: center; text-transform: uppercase; }
 
 /* Food grades (A to F, for the person's own goals): a small letter, softly coloured, with its reasons. */
 .grade { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; font-size: 0.85rem; font-weight: var(--w-bold); background: var(--surface-4); color: var(--text); }

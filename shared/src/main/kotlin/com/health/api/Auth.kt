@@ -131,6 +131,47 @@ data class AppCodeResponse(val code: String)
 @Serializable
 data class AppTokenRequest(val code: String, val verifier: String, val deviceName: String = "")
 
+@Serializable
+data class DeviceStartRequest(val deviceName: String = "")
+
+/** A code sign-in, started: the device shows [userCode] and the address, and asks every [interval] seconds. */
+@Serializable
+data class DeviceStart(
+    /** The device's own secret, to ask with. */
+    val deviceCode: String,
+    val userCode: String,
+    /** Where to type the code: the server's own /link page. */
+    val verificationUri: String,
+    /** The same page with the code filled in (for a QR code). */
+    val verificationUriComplete: String,
+    val interval: Int,
+    val expiresIn: Int,
+)
+
+@Serializable
+data class DevicePollRequest(val deviceCode: String)
+
+/**
+ * How a code sign-in is going: "pending", "slow_down" (ask less often: every [interval] seconds),
+ * "approved" (with the sign-in's [token], as in [SignedIn]), "denied" or "expired".
+ */
+@Serializable
+data class DevicePoll(
+    val status: String,
+    val interval: Int? = null,
+    val user: User? = null,
+    val token: String? = null,
+    val twoFactorSetupRequired: Boolean = false,
+    val message: String? = null,
+)
+
+/** The sign-in waiting under a code, as the person approving it sees it. */
+@Serializable
+data class DeviceRequest(val userCode: String, val deviceName: String, val expiresIn: Int)
+
+@Serializable
+data class DeviceDecision(val userCode: String, val allow: Boolean)
+
 /** A sign-in ticket from SuperAwesomeMagicalOrchestrator on the same device, handed to this server. */
 @Serializable
 data class OrchestratorSignIn(val ticket: String, val deviceName: String = "")

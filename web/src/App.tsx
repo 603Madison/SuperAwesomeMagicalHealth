@@ -46,6 +46,7 @@ const TwoFactorRequired = lazyPage(() => import("./pages/TwoFactorRequired"), "T
 const Claims = lazyPage(() => import("./pages/Claims"), "Claims");
 const Claim = lazyPage(() => import("./pages/Claims"), "Claim");
 const ConnectApp = lazyPage(() => import("./pages/ConnectApp"), "ConnectApp");
+const LinkDevice = lazyPage(() => import("./pages/LinkDevice"), "LinkDevice");
 const WatchSetup = lazyPage(() => import("./pages/WatchSetup"), "WatchSetup");
 const Food = lazyPage(() => import("./pages/Food"), "Food");
 const Shopping = lazyPage(() => import("./pages/Shopping"), "Shopping");
@@ -109,6 +110,7 @@ function Screen() {
   // The admin asks for two-factor sign-in: it's set up before anything else opens.
   if (setupRequired) return <TwoFactorRequired />;
   if (location.pathname === "/connect-app") return <ConnectApp />;
+  if (location.pathname === "/link") return <LinkDevice />;
   if (location.pathname === "/watch-setup") return <WatchSetup />;
   // Calm mode fills the screen, with nothing else around it.
   if (location.pathname === "/calm") return <CalmMode />;

@@ -32,6 +32,13 @@ export interface User {
   ownKey?: boolean;
 }
 
+/** The sign-in waiting under a code another device shows (/link). */
+export interface DeviceRequest {
+  userCode: string;
+  deviceName: string;
+  expiresIn: number;
+}
+
 // ---- Password resets (Security.kt): an admin starts one, the person finishes it at /reset ----
 
 export type PasswordResetState = "STARTED" | "COMPLETED" | "EXPIRED";

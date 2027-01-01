@@ -103,6 +103,8 @@ class Services(
         fetch = orchestratorFetch ?: { url -> http.fetchString(okhttp3.Request.Builder().url(url).build(), max = 256 * 1024) },
         clock = clock,
     )
+    /** Signing in with a code shown on another device (a flip phone), approved in a browser. */
+    val deviceLogins = com.health.server.auth.DeviceLogins(clock)
     val throttle = LoginThrottle(clock = clock)
     /** Wrong two-factor codes: fewer than passwords, since a code has only a million values. */
     val codeThrottle = LoginThrottle(
